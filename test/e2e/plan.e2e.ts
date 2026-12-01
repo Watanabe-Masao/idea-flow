@@ -27,32 +27,45 @@ for (const k of kinds) {
   try { b = await launcher.launch(); } catch { test(`${k}：ブラウザが入っていないので飛ばす`, { skip: true }, () => {}); continue; }
   after(() => b!.close());
 
-  test(`${k}：トークの一覧 → メインの部屋で、質問に選択肢で答える`, async () => {
+  test(`${k}：トーク：アプリ → スレッド → メインで答える。未読と未回答は別、探す・済み・対応一覧`, async () => {
     const { pg, errs } = await open(b!, 390);
     assert.match(await pg.locator('#nb-talk').innerText(), /^\d+$/, '下のタブに未読の数');
-    const main = pg.locator('[data-room="main"]');
-    assert.match(await main.innerText(), /メイン/); assert.ok(await main.locator('.badge').count() === 1, '答え待ちの質問は未読の数になる');
-    const before = Number(await main.locator('.badge').innerText());
+    const app = pg.locator('[data-app]').first();
+    assert.match(await app.innerText(), /未回答/);
+    await app.click();
+    const main = pg.locator('[data-room="@main"]');
+    assert.ok(await main.locator('.badge').count() === 1, '届いた質問は、開くまで未読');
+    const open0 = Number((await main.locator('.t-q').innerText()).replace(/\D/g, ''));
     await main.click();
-    assert.ok(await pg.locator('#room').isVisible(), '部屋が開く');
+    assert.ok(await pg.locator('#room').isVisible(), 'スレッドが開く');
     await pg.locator('#room [data-ans]').first().click();
     await pg.waitForFunction(() => /に答えました/.test(document.querySelector('#msg')?.textContent ?? ''));
-    assert.match(await pg.locator('#room').innerText(), /答えた/);
     assert.ok(await pg.locator('#room .m.r').count() >= 1, '答えは右の吹き出し');
-    // ことばで答える：入力欄が答えの形になる
     await pg.locator('#room [data-free]').first().click();
     assert.match(await pg.locator('#rmT').getAttribute('placeholder') ?? '', /にことばで答える/);
     await pg.fill('#rmT', 'B 案で'); await pg.click('#rmGo');
     await pg.waitForFunction(() => document.querySelector('#room')?.textContent?.includes('B 案で'));
     await pg.click('#rmBack');
     await pg.waitForFunction(() => document.querySelector('#room')?.hasAttribute('hidden'));
-    const left = await pg.locator('[data-room="main"] .badge').count() ? Number(await pg.locator('[data-room="main"] .badge').innerText()) : 0;
-    assert.equal(left, before - 2, '答えた分だけ未読が減る');
-    // チップ：渡辺さんの番
-    await pg.click('[data-chip="mine"]');
-    assert.ok(await pg.locator('[data-room="ui-3"]').isVisible());
-    assert.equal(await pg.locator('[data-room="moon-1"]').count(), 0);
-    await pg.click('[data-chip="all"]');
+    assert.equal(await main.locator('.badge').count(), 0, '開いたので未読は 0');
+    const left = await main.locator('.t-q').count() ? Number((await main.locator('.t-q').innerText()).replace(/\D/g, '')) : 0;
+    assert.equal(left, open0 - 2, '未回答は答えた分だけ減り、読んだだけでは減らない');
+    // 探す：スレッド名・項目・#番号
+    await pg.fill('#tq', '#652');
+    assert.ok(await pg.locator('[data-room="moon"]').isVisible()); assert.equal(await pg.locator('[data-room="ui"]').count(), 0);
+    await pg.fill('#tq', '');
+    await pg.click('[data-done="1"]'); assert.match(await pg.locator('#talk').innerText(), /すべて済み/); await pg.click('[data-done="0"]');
+    // 一覧に戻る → 対応一覧（質問・依頼と工程を分けて出す）
+    await pg.click('#tvBack');
+    await pg.waitForSelector('[data-seg="acts"]');
+    await pg.click('[data-seg="acts"]');
+    const acts = await pg.locator('#talk').innerText();
+    assert.match(acts, /質問・依頼[\s\S]*工程/); assert.match(acts, /渡辺さんの番（工程）/);
+    await pg.click('[data-achip="mine"]');
+    await pg.locator('[data-act-thread="ui"]').first().click();
+    assert.ok(await pg.locator('#room').isVisible(), '対応からスレッドへ');
+    assert.match(await pg.locator('#room .pin').innerText(), /スクリーンショット/);
+    await pg.click('#rmBack');
     const over = await pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(over <= 0, `横にはみ出していない（${over}px）`);
     assert.deepEqual(errs, []);
@@ -69,23 +82,24 @@ for (const k of kinds) {
     await pg.click('#sheet-in .close');
     await pg.click('.gr[data-id="ui-3"]');
     assert.match(await pg.locator('#sheet-in').innerText(), /待っている：気温の立ち位置/);
-    // カードから部屋へ。書き込むと右の吹き出しになり、一覧に「返事待ち」
+    // カードからスレッドへ（工程グループ「1日の画面」）。送り先は ui-3、書くと右の吹き出しに項目の札、一覧に「返事待ち」
     await pg.click('#sheet-in [data-talk]');
     assert.ok(await pg.locator('#room').isVisible());
+    assert.equal(await pg.locator('#rmItem').inputValue(), 'ui-3');
     assert.match(await pg.locator('#room .pin').innerText(), /スクリーンショット/);
     await pg.fill('#rmT', `統計値の欄が長い ${width}`); await pg.click('#rmGo');
     await pg.waitForFunction((w) => document.querySelector('#room')?.textContent?.includes(`統計値の欄が長い ${w}`), width);
+    assert.match(await pg.locator('#room .m.r .itag').last().innerText(), /ui-3/);
     await pg.click('#rmBack');
     await pg.waitForFunction(() => document.querySelector('#room')?.hasAttribute('hidden'));
-    await pg.click('#t-talk');
-    assert.match(await pg.locator('[data-room="ui-3"]').innerText(), /返事待ち/);
-    assert.match(await pg.locator('[data-chip="mine"]').innerText(), /渡辺さんの番1/);
+    await pg.click('#t-talk'); await pg.click('[data-seg="acts"]');
+    assert.match(await pg.locator('#talk').innerText(), /返事待ち/);
     await pg.click('#t-stop'); assert.match(await pg.locator('#kpis').innerText(), /レビュー待ち/);
     for (const t of ['stop', 'link', 'qa']) { await pg.click('#t-' + t); assert.ok(await pg.locator('#v-' + t).isVisible()); }
     const over = await pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(over <= 0, `横にはみ出していない（${over}px）`);
     // 差し込みの部屋に書くと、受け口に出る
-    await pg.click('#t-talk'); await pg.click('[data-room="inbox"]');
+    await pg.click('#t-talk'); await pg.click('[data-seg="apps"]'); await pg.locator('[data-app]').first().click(); await pg.click('[data-room="@inbox"]');
     await pg.fill('#rmT', `字幕を大きく ${width}`); await pg.click('#rmGo');
     await pg.waitForFunction((w) => document.querySelector('#room')?.textContent?.includes(`字幕を大きく ${w}`), width);
     await pg.click('#rmBack'); await pg.click('#t-time');
