@@ -10,7 +10,9 @@ export const MAIN_NAMES = ['メイン', 'main'];
 export const isMain = (as: string) => MAIN_NAMES.includes(as.trim());
 
 /** 状態。review（レビュー待ち）は PR が開いているときに自動で付く（手でも付けられる） */
-export const STATES: Record<string, string> = { done: '済み', doing: '進行中', review: 'レビュー待ち', plan: '予定', wait: '待ち', judge: '判断待ち', date: '決まった日', stop: '中止' };
+export const STATES: Record<string, string> = { done: '済み', doing: '進行中', review: 'レビュー待ち', plan: '予定', wait: '待ち', judge: '判断待ち', hold: '中断', date: '決まった日', stop: '中止' };
+/** 差し込み（まだどのプロジェクトにも入れていないもの）を入れるプロジェクト */
+export const INBOX = 'inbox';
 /** 種類（GitHub の Issue の型の考え方） */
 export const KINDS: Record<string, string> = { feat: '機能', fix: '不具合', research: '調査', ops: '保守・運用', check: '確認', doc: '文書', event: '日付' };
 /** 待っている相手の種類 */
@@ -24,11 +26,14 @@ export type Item = {
   kind?: string; owner?: string; from?: string; to?: string; mile?: string; pr?: string[]; ref?: string;
   wait?: [string, string]; deps?: string[]; prem?: Prem[]; fin?: string; qa?: [string, string][];
   ball?: string; ask?: string; due?: string; later?: boolean; note?: string; closes?: number[];
+  /** 中断：何のために止めたか（差し込みの項目の id）と、いつ */
+  paused?: { for?: string; at: string; why?: string };
+  updated_at?: string;
 };
 export type GhItem = { n: number; pr: boolean; state: string; draft: boolean; merged_at: string | null; created_at: string | null; closed_at: string | null; title: string; tasks: [boolean, string][] };
 export type Eff = { s: string; why?: string; pr?: string[] };
 
-const ITEM_FIELDS = ['t', 's', 'kind', 'owner', 'from', 'to', 'mile', 'pr', 'ref', 'wait', 'deps', 'prem', 'fin', 'qa', 'ball', 'ask', 'due', 'later', 'note', 'closes', 'project', 'ord'] as const;
+const ITEM_FIELDS = ['t', 's', 'kind', 'owner', 'from', 'to', 'mile', 'pr', 'ref', 'wait', 'deps', 'prem', 'fin', 'qa', 'ball', 'ask', 'due', 'later', 'note', 'closes', 'paused', 'project', 'ord'] as const;
 /** ほかのスレッドが書いてよい欄（自分の状態・待っている相手・メモ・渡辺さんへのお願い） */
 export const THREAD_FIELDS = ['s', 'note', 'wait', 'ask'];
 
@@ -38,10 +43,10 @@ export const numsOf = (t: string | undefined) => [...new Set([...String(t ?? '')
 
 export async function loadPlan(env: Env, repo: string) {
   const ps = (await env.DB.prepare('SELECT id, ord, data FROM plan_projects WHERE repo = ? ORDER BY ord, id').bind(repo).all<{ id: string; ord: number; data: string }>()).results;
-  const is = (await env.DB.prepare('SELECT id, project, ord, s, data FROM plan_items WHERE repo = ? ORDER BY ord, id').bind(repo).all<{ id: string; project: string; ord: number; s: string; data: string }>()).results;
+  const is = (await env.DB.prepare('SELECT id, project, ord, s, data, updated_at FROM plan_items WHERE repo = ? ORDER BY ord, id').bind(repo).all<{ id: string; project: string; ord: number; s: string; data: string; updated_at: string }>()).results;
   const meta = (await env.DB.prepare('SELECT key, data FROM plan_meta WHERE repo = ?').bind(repo).all<{ key: string; data: string }>()).results;
   const projects: Project[] = ps.map(p => ({ ...JSON.parse(p.data), id: p.id, ord: p.ord }));
-  const items: Item[] = is.map(i => ({ ...JSON.parse(i.data), id: i.id, project: i.project, ord: i.ord, s: i.s }));
+  const items: Item[] = is.map(i => ({ ...JSON.parse(i.data), id: i.id, project: i.project, ord: i.ord, s: i.s, updated_at: i.updated_at }));
   const m = Object.fromEntries(meta.map(x => [x.key, JSON.parse(x.data)]));
   return { projects, items, qa: (m.qa ?? {}) as Record<string, unknown>, layers: (m.layers ?? []) as unknown[] };
 }
@@ -70,9 +75,16 @@ export function effective(it: Item, G: Map<number, GhItem>): Eff {
     const cs = it.closes.map(n => G.get(n));
     if (cs.every(g => g && g.merged_at)) return { s: 'done', why: `#${it.closes.join('・#')} がマージされた` };
   }
-  const open = prs.filter(g => g.state === 'open');
-  if (open.length) return { s: 'review', why: `PR ${open.map(g => '#' + g.n).join('・')} が開いている${open.some(g => g.draft) ? '（下書き）' : ''}` };
+  // 下書きの PR は数えない（調査の PR のように、ずっと下書きで開いているものがある。12/1）
+  const open = prs.filter(g => g.state === 'open' && !g.draft);
+  if (open.length && it.s !== 'hold') return { s: 'review', why: `PR ${open.map(g => '#' + g.n).join('・')} が開いている` };
   return { s: it.s };
+}
+
+/** 関係する PR が、項目を最後に書いたあとにマージされたのに、項目がまだ済んでいない（状態を見直す候補） */
+export function mergedSince(it: Item, G: Map<number, GhItem>): number[] {
+  if (!it.updated_at) return [];
+  return numsOf(it.ref).map(n => G.get(n)).filter((g): g is GhItem => !!g && g.pr && !!g.merged_at && g.merged_at > it.updated_at!).map(g => g.n);
 }
 
 /** PR を作った日・マージした日（手で書いていなければ GitHub から） */
@@ -93,9 +105,10 @@ export async function planView(env: Env, repo: string, opts: { sync?: boolean } 
   for (const x of p.projects) numsOf(x.issue).forEach(n => nums.add(n));
   for (const x of p.items) { numsOf(x.ref).forEach(n => nums.add(n)); numsOf(x.wait?.[1]).forEach(n => nums.add(n)); (x.closes ?? []).forEach(n => nums.add(n)); }
   const G = await ghMap(env, repo, [...nums]);
-  const items = p.items.map(x => { const e = effective(x, G); return { ...x, eff: e.s, why: e.why, pr: prDates(x, G) }; });
+  const items = p.items.map(x => { const e = effective(x, G); return { ...x, eff: e.s, why: e.why, pr: prDates(x, G), merged: ['done', 'stop'].includes(e.s) ? [] : mergedSince(x, G) }; });
+  const questions = await listQuestions(env, repo);
   const sync = await env.DB.prepare('SELECT synced_at FROM gh_sync WHERE repo = ?').bind(repo).first<{ synced_at: string }>();
-  return { repo, today: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), projects: p.projects, items, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
+  return { repo, today: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), projects: p.projects, items, questions, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
 }
 
 // ---- GitHub の写し ----
@@ -241,4 +254,76 @@ export async function importPlan(env: Env, repo: string, as: string, body: { pro
 export async function history(env: Env, repo: string, target?: string, limit = 20) {
   const q = target ? env.DB.prepare('SELECT * FROM plan_log WHERE repo = ? AND target = ? ORDER BY id DESC LIMIT ?').bind(repo, target, limit) : env.DB.prepare('SELECT * FROM plan_log WHERE repo = ? ORDER BY id DESC LIMIT ?').bind(repo, limit);
   return (await q.all<{ id: number; at: string; by: string; target: string; before: string | null; after: string | null; note: string | null }>()).results;
+}
+
+// ---- 差し込み（作業の合間に入る話）と中断 ----
+
+/** 差し込みを足す。pause に項目の id を渡すと、その項目を「中断」にして、何のために止めたかを残す */
+export async function interrupt(env: Env, repo: string, by: string, t: string, opts: { note?: string; pause?: string; kind?: string } = {}) {
+  if (!t.trim()) throw new Error('t（何の話か）が要ります');
+  if (!(await env.DB.prepare('SELECT 1 FROM plan_projects WHERE repo = ? AND id = ?').bind(repo, INBOX).first()))
+    await env.DB.prepare('INSERT INTO plan_projects (repo, id, ord, data, updated_at, updated_by) VALUES (?,?,?,?,?,?)').bind(repo, INBOX, -1, JSON.stringify({ name: '差し込み（まだ振り分けていない）', goals: [] }), nowIso(), by).run();
+  const max = await env.DB.prepare('SELECT COUNT(*) AS c FROM plan_items WHERE repo = ? AND project = ?').bind(repo, INBOX).first<{ c: number }>();
+  let k = (max?.c ?? 0) + 1, id = '';
+  do id = `${INBOX}-${k++}`; while (await getItem(env, repo, id));
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  const it = { id, project: INBOX, ord: k, t: t.trim().slice(0, 300), s: 'plan', from: today, owner: 'メイン', note: opts.note?.slice(0, 1000), kind: opts.kind } as Item;
+  checkItem(it);
+  await writeItem(env, repo, it, by);
+  await log(env, repo, by, 'item:' + id, null, it, '差し込み');
+  if (opts.pause) {
+    const cur = await getItem(env, repo, opts.pause);
+    if (!cur) throw new Error(`中断する項目 ${opts.pause} はありません`);
+    const next = { ...cur, s: 'hold', paused: { for: id, at: nowIso(), why: it.t } };
+    await writeItem(env, repo, next as Item, by);
+    await log(env, repo, by, 'item:' + cur.id, cur, next, `差し込み ${id} のため中断`);
+  }
+  return it;
+}
+
+/** 中断した項目を戻す（前の状態は履歴から。分からなければ進行中に） */
+export async function resume(env: Env, repo: string, by: string, id: string) {
+  const cur = await getItem(env, repo, id);
+  if (!cur) throw new Error(`項目 ${id} はありません`);
+  if (cur.s !== 'hold') throw new Error(`${id} は中断していません`);
+  const prev = (await history(env, repo, 'item:' + id, 20)).map(r => r.before ? JSON.parse(r.before) as Item : null).find(b => b && b.s !== 'hold');
+  const next = { ...cur, s: prev?.s ?? 'doing' } as Record<string, unknown>;
+  delete next.paused;
+  await writeItem(env, repo, next as Item, by);
+  await log(env, repo, by, 'item:' + id, cur, next, '中断から戻す');
+  return next as Item;
+}
+
+// ---- 渡辺さんへの質問と答え（答えは「決めたこと」の記録になる） ----
+
+export type Question = { id: number; item: string | null; q: string; options: string[]; asked_by: string; asked_at: string; answer: string | null; answered_at: string | null; answered_by: string | null; seen_at: string | null };
+
+export async function ask(env: Env, repo: string, by: string, q: string, opts: { item?: string; options?: string[] } = {}) {
+  if (!by.trim()) throw new Error('as（聞くスレッドの名前）が要ります');
+  if (!q.trim()) throw new Error('q（質問）が要ります');
+  if (opts.item && !(await getItem(env, repo, opts.item))) throw new Error(`項目 ${opts.item} はありません`);
+  const same = await env.DB.prepare('SELECT id FROM plan_questions WHERE repo = ? AND q = ? AND answered_at IS NULL').bind(repo, q.trim()).first<{ id: number }>();
+  if (same) return { id: same.id, dup: true };
+  await env.DB.prepare('INSERT INTO plan_questions (repo, item, q, options, asked_by, asked_at) VALUES (?,?,?,?,?,?)').bind(repo, opts.item ?? null, q.trim().slice(0, 1000), JSON.stringify((opts.options ?? []).slice(0, 4).map(String)), by, nowIso()).run();
+  const r = await env.DB.prepare('SELECT MAX(id) AS id FROM plan_questions WHERE repo = ?').bind(repo).first<{ id: number }>();
+  return { id: r!.id, dup: false };
+}
+
+export async function answer(env: Env, repo: string, id: number, text: string, by = '渡辺さん') {
+  if (!text.trim()) throw new Error('答えが空です');
+  const cur = await env.DB.prepare('SELECT * FROM plan_questions WHERE repo = ? AND id = ?').bind(repo, id).first<Record<string, unknown>>();
+  if (!cur) throw new Error(`質問 ${id} はありません`);
+  await env.DB.prepare('UPDATE plan_questions SET answer = ?, answered_at = ?, answered_by = ?, seen_at = NULL WHERE repo = ? AND id = ?').bind(text.trim().slice(0, 2000), nowIso(), by, repo, id).run();
+  await log(env, repo, by, 'question:' + id, cur.answer ? { answer: cur.answer } : null, { q: cur.q, answer: text.trim() }, '答え');
+}
+
+/** 答え待ちと、答えたもの（新しい順に30） */
+export async function listQuestions(env: Env, repo: string): Promise<Question[]> {
+  const rows = (await env.DB.prepare('SELECT * FROM plan_questions WHERE repo = ? AND (answered_at IS NULL OR id IN (SELECT id FROM plan_questions WHERE repo = ? AND answered_at IS NOT NULL ORDER BY answered_at DESC LIMIT 30)) ORDER BY id DESC').bind(repo, repo).all<Record<string, unknown>>()).results;
+  return rows.map(r => ({ ...r, options: JSON.parse(String(r.options ?? '[]')) })) as Question[];
+}
+
+/** 答えを読んだ（メインが questions を読んだとき） */
+export async function markSeen(env: Env, repo: string) {
+  await env.DB.prepare('UPDATE plan_questions SET seen_at = ? WHERE repo = ? AND answered_at IS NOT NULL AND seen_at IS NULL').bind(nowIso(), repo).run();
 }

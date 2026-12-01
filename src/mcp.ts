@@ -3,7 +3,7 @@
 import type { Env } from './types.ts';
 import { safeEqual } from './util.ts';
 import { REPO_RE } from './gh.ts';
-import { addItem, DEFAULT_REPO, history, importPlan, KINDS, MAIN_NAMES, planView, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
+import { addItem, answer, ask, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
 
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -13,6 +13,8 @@ idea-flow は工程表です。プロジェクトごとの目標（完了条件�
 - メインのスレッド（as="メイン"）は、項目の追加・時期・つながり・前提・終わりの条件など、すべてを書ける。
 - ほかのスレッドが書けるのは、自分の項目の状態・待っている相手・メモ・渡辺さんへのお願い（${THREAD_FIELDS.join('・')}）だけ。工程を足す・日付を変えるのはメインに頼む。
 - 書くと履歴に残る（誰が・いつ・前と後）。action="log" で読める。
+- 渡辺さんが作業の合間に別の話を差し込んだら、action="interrupt"（pause に止めた項目）で残す。差し込みが済んだら action="resume" で戻る。止めたものを忘れないため。
+- 渡辺さんに聞くことは action="ask" で残す（答えは画面かメインから。答えはそのまま決めたことの記録）。返事の最後に毎回聞き直さず、action="questions" で答えを見る。
 - 決めるのは人。状態を「済み」にするのは、終わりの条件を確かめてから。`;
 
 const ACTIONS: Record<string, string> = {
@@ -25,6 +27,11 @@ const ACTIONS: Record<string, string> = {
   project: 'プロジェクトを足す・書き換える（メインだけ）。args: as, id, name?, issue?, goals?（[[文, done|doing|todo]]）, ord?, note?, repo?',
   meta: '品質項目（qa）・層（layers）を書き換える（メインだけ）。args: as, key, data, note?, repo?',
   import: '工程をまとめて入れ直す（メインだけ。最初の取り込み用。前のものは履歴に残る）。args: as, projects, qa?, layers?, repo?',
+  interrupt: '差し込み（作業の合間に入った話）を残す（メインだけ）。args: as, t, note?, kind?, pause?（止めた項目の id。中断にして、何のために止めたかを残す）, repo?',
+  resume: '中断した項目を前の状態に戻す（メインだけ）。args: as, id, repo?',
+  ask: '渡辺さんへの質問を残す（同じ質問が答え待ちなら増やさない）。args: as, q, options?（選択肢、4つまで）, item?, repo?',
+  questions: '質問：答え待ちと、答え（メインが読むと「読んだ」にする）。args: as?, repo?',
+  answer: '渡辺さんの答えを書く（メインが会話で聞いた答えを残すとき）。args: as, id, answer, repo?',
   log: '書き換えの履歴。args: id?（項目の id）, limit?, repo?',
   sync: 'GitHub の Issue・PR を今すぐ読み直す（ふだんは読むときに10分ごと）。args: repo?',
   fields: '項目の欄と、状態・種類・待っている相手の言葉の一覧',
@@ -49,7 +56,8 @@ type VItem = View['items'][number];
 const md = (d?: string) => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
 const when = (x: VItem) => x.mile ? md(x.mile) : x.from ? (x.to && x.to !== x.from ? `${md(x.from)}〜${md(x.to)}` : md(x.from)) : x.later ? '来年・未定' : '時期なし';
 const st = (x: VItem) => `${STATES[x.eff] ?? x.eff}${x.eff !== x.s ? `（自動：${x.why}。手の状態は ${STATES[x.s]}）` : ''}`;
-const line = (x: VItem) => `- [${x.id}] ${x.t}　${st(x)}・${when(x)}${x.kind ? `・${KINDS[x.kind]}` : ''}${x.owner ? `・担当 ${x.owner}` : ''}${x.ref ? `・${x.ref}` : ''}${x.wait && x.eff !== 'done' ? `\n    待っている：${WAITS[x.wait[0]]}（${x.wait[1]}）` : ''}${x.ask && x.eff !== 'done' ? `\n    お願い：${x.ask}` : ''}`;
+const qline = (q: View['questions'][number]) => `- Q${q.id}${q.item ? ` [${q.item}]` : ''} ${q.q}${q.options.length ? `（${q.options.join('／')}）` : ''}　聞いた ${q.asked_by}・${q.asked_at.slice(5, 16).replace('T', ' ')} UTC${q.answer ? `\n    答え：${q.answer}（${q.answered_at!.slice(5, 16).replace('T', ' ')} UTC）` : ''}`;
+const line = (x: VItem) => `- [${x.id}] ${x.t}　${st(x)}・${when(x)}${x.kind ? `・${KINDS[x.kind]}` : ''}${x.owner ? `・担当 ${x.owner}` : ''}${x.ref ? `・${x.ref}` : ''}${x.wait && x.eff !== 'done' ? `\n    待っている：${WAITS[x.wait[0]]}（${x.wait[1]}）` : ''}${x.ask && x.eff !== 'done' ? `\n    お願い：${x.ask}` : ''}${x.merged?.length ? `\n    PR #${x.merged.join('・#')} がマージされた（項目を書いたあと）` : ''}${x.paused ? `\n    中断：${x.paused.why ?? ''}${x.paused.for ? `（[${x.paused.for}]）` : ''}` : ''}`;
 
 function detail(v: View, x: VItem) {
   const p = v.projects.find(q => q.id === x.project);
@@ -122,8 +130,15 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
         ['レビュー待ち（PR が開いている）', live.filter(x => x.eff === 'review')],
         ['3日以内に日付・期限', live.filter(x => soon(x.mile) || soon(x.due) || (x.to && soon(x.to) && x.eff !== 'plan'))],
         ['前提が動いた（確かめ直し）', live.filter(x => (x.prem ?? []).some(q => q.moved && !q.asked))],
+        ['PR がマージされたのに、項目が動いていない（状態を見直す）', live.filter(x => x.merged?.length)],
+        ['中断している（差し込みのため止めた）', live.filter(x => x.eff === 'hold')],
+        ['差し込み（まだ振り分けていない）', live.filter(x => x.project === 'inbox')],
       ];
+      const qs = v.questions;
+      const open = qs.filter(q => !q.answered_at), fresh = qs.filter(q => q.answered_at && !q.seen_at);
       const out = groups.filter(([, xs]) => xs.length).map(([h, xs]) => `■ ${h}（${xs.length}）\n${xs.map(line).join('\n')}`);
+      if (fresh.length) out.unshift(`■ 渡辺さんの答え（まだ読んでいない、${fresh.length}）\n${fresh.map(qline).join('\n')}\n（action="questions" を as="メイン" で読むと「読んだ」になる）`);
+      if (open.length) out.push(`■ 渡辺さんへの質問（答え待ち、${open.length}）\n${open.map(qline).join('\n')}`);
       return text(out.length ? out.join('\n\n') : '今日見るものはありません。');
     }
     case 'set': {
@@ -151,6 +166,31 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
     case 'import': {
       const r = await importPlan(env, repo, as, a as never);
       return text(`取り込みました：プロジェクト ${r.projects}・項目 ${r.items}`);
+    }
+    case 'interrupt': {
+      if (!isMain(as)) return text('差し込みを書けるのはメインだけです', true);
+      const it = await interrupt(env, repo, as, String(a.t ?? ''), { note: a.note ? String(a.note) : undefined, pause: a.pause ? String(a.pause) : undefined, kind: a.kind ? String(a.kind) : undefined });
+      return text(`差し込みを残しました：[${it.id}] ${it.t}${a.pause ? `。[${a.pause}] は中断にしました（済んだら action="resume"）` : ''}`);
+    }
+    case 'resume': {
+      if (!isMain(as)) return text('中断から戻せるのはメインだけです', true);
+      const it = await resume(env, repo, as, String(a.id ?? ''));
+      return text(`戻しました：[${it.id}] ${it.t}（${STATES[it.s]}）`);
+    }
+    case 'ask': {
+      const r = await ask(env, repo, as, String(a.q ?? ''), { item: a.item ? String(a.item) : undefined, options: Array.isArray(a.options) ? a.options as string[] : undefined });
+      return text(r.dup ? `同じ質問が答え待ちです（Q${r.id}）。増やしていません。` : `質問を残しました（Q${r.id}）。答えは action="questions" で。`);
+    }
+    case 'questions': {
+      const qs = await listQuestions(env, repo);
+      if (isMain(as)) await markSeen(env, repo);
+      const open = qs.filter(q => !q.answered_at), done = qs.filter(q => q.answered_at);
+      return text([`答え待ち（${open.length}）`, ...open.map(qline), '', `答え（新しい順）`, ...done.slice(0, 15).map(qline)].join('\n'));
+    }
+    case 'answer': {
+      if (!isMain(as)) return text('答えを書けるのはメインだけです（渡辺さんは画面から）', true);
+      await answer(env, repo, Number(a.id), String(a.answer ?? ''), '渡辺さん（メインが書いた）');
+      return text(`答えを残しました（Q${a.id}）`);
     }
     case 'log': {
       const rows = await history(env, repo, a.id ? 'item:' + String(a.id) : undefined, Math.min(100, Number(a.limit) || 20));

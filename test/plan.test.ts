@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeEnv } from './fakeenv.ts';
 import { REPO, SEED, fakeGitHub } from './fixture.ts';
-import { addItem, effective, history, importPlan, planView, setItem, setProject, tasksOf, type Item } from '../src/plan.ts';
+import { addItem, answer, ask, effective, history, importPlan, interrupt, markSeen, mergedSince, planView, resume, setItem, setProject, tasksOf, type Item } from '../src/plan.ts';
 
 const setup = async () => { const env = fakeEnv() as any; await importPlan(env, REPO, 'メイン', SEED as never); return env; };
 
@@ -13,7 +13,7 @@ test('取り込み：プロジェクトと項目が入り、つながりの id �
   const bad = structuredClone(SEED); bad.projects[0].items[1].deps = ['無い'];
   await assert.rejects(importPlan(env, REPO, 'メイン', bad as never), /deps に無い項目/);
   const r = await importPlan(env, REPO, 'メイン', SEED as never);
-  assert.deepEqual(r, { projects: 2, items: 5 });
+  assert.deepEqual(r, { projects: 2, items: 6 });
 });
 
 test('GitHub から決まる状態：開いている PR はレビュー待ち、closes がマージ済みなら済み、手の状態は変えない', async () => {
@@ -22,7 +22,8 @@ test('GitHub から決まる状態：開いている PR はレビュー待ち、
     const env = await setup();
     const v = await planView(env, REPO);
     const by = Object.fromEntries(v.items.map(x => [x.id, x]));
-    assert.equal(by['moon-1'].eff, 'review'); assert.match(by['moon-1'].why!, /#652.*下書き/);
+    assert.equal(by['moon-1'].eff, 'review'); assert.match(by['moon-1'].why!, /#652/);
+    assert.equal(by['moon-3'].eff, 'date', '下書きの PR（#601）はレビュー待ちに数えない');
     assert.equal(by['moon-1'].s, 'doing', '手の状態はそのまま');
     assert.equal(by['ui-2'].eff, 'done'); assert.match(by['ui-2'].why!, /#649/);
     assert.equal(by['ui-1'].eff, 'done');
@@ -68,4 +69,43 @@ test('項目とプロジェクトを足すのはメインだけ。id は「プ�
 
 test('本文のチェックボックス', () => {
   assert.deepEqual(tasksOf('前\n- [ ] a\n* [x] b\n- [X] c\n- 普通の行'), [[false, 'a'], [true, 'b'], [true, 'c']]);
+});
+
+test('差し込み：受け口のプロジェクトを作り、止めた項目を中断にして、戻すと前の状態', async () => {
+  const env = await setup();
+  const it = await interrupt(env, REPO, 'メイン', 'GitHub の新しい機能を見る', { pause: 'moon-1' });
+  assert.equal(it.id, 'inbox-1'); assert.equal(it.project, 'inbox');
+  let v = await planView(env, REPO, { sync: false });
+  const m = v.items.find(x => x.id === 'moon-1')!;
+  assert.equal(m.s, 'hold'); assert.equal(m.paused!.for, 'inbox-1');
+  assert.ok(v.projects.some(p => p.id === 'inbox'));
+  await interrupt(env, REPO, '渡辺さん（画面）', '字幕を大きく');
+  v = await planView(env, REPO, { sync: false });
+  assert.equal(v.items.filter(x => x.project === 'inbox').length, 2);
+  const back = await resume(env, REPO, 'メイン', 'moon-1');
+  assert.equal(back.s, 'doing'); assert.equal(back.paused, undefined);
+  await assert.rejects(resume(env, REPO, 'メイン', 'moon-1'), /中断していません/);
+});
+
+test('質問と答え：同じ質問は増やさない、答えは履歴に、読んだら既読', async () => {
+  const env = await setup();
+  const a = await ask(env, REPO, 'メイン', '#651 をマージしてよいか', { options: ['はい', 'あとで'], item: 'ui-2' });
+  assert.equal((await ask(env, REPO, '調査', '#651 をマージしてよいか')).dup, true);
+  await assert.rejects(ask(env, REPO, 'メイン', 'x', { item: 'zz' }), /項目 zz/);
+  let v = await planView(env, REPO, { sync: false });
+  assert.equal(v.questions.length, 1); assert.deepEqual(v.questions[0].options, ['はい', 'あとで']);
+  await answer(env, REPO, a.id, 'はい');
+  v = await planView(env, REPO, { sync: false });
+  assert.equal(v.questions[0].answer, 'はい'); assert.equal(v.questions[0].seen_at, null);
+  await markSeen(env, REPO);
+  v = await planView(env, REPO, { sync: false });
+  assert.ok(v.questions[0].seen_at);
+  assert.equal((await history(env, REPO, 'question:' + a.id))[0].by, '渡辺さん');
+});
+
+test('マージされたのに動いていない：項目を書いたあとにマージされた PR', () => {
+  const G = new Map([[5, { n: 5, pr: true, state: 'closed', draft: false, merged_at: '2026-12-01T03:00:00Z', created_at: null, closed_at: null, title: '', tasks: [] }]]);
+  const it = { id: 'a', project: 'p', ord: 0, t: 'x', s: 'judge', ref: '#5', updated_at: '2026-12-01T01:00:00Z' } as Item;
+  assert.deepEqual(mergedSince(it, G), [5]);
+  assert.deepEqual(mergedSince({ ...it, updated_at: '2026-12-01T04:00:00Z' }, G), []);
 });

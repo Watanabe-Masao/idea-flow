@@ -1,7 +1,7 @@
-// 画面の API（読むだけ。書くのはコネクタから）。合言葉（ADMIN_TOKEN）が要る。
+// 画面の API。合言葉（ADMIN_TOKEN）が要る。書くのは基本コネクタから、画面からは差し込みと答えだけ。
 import type { Env } from './types.ts';
 import { errorJson, json, safeEqual } from './util.ts';
-import { DEFAULT_REPO, history, planView, syncGh } from './plan.ts';
+import { answer, DEFAULT_REPO, history, interrupt, planView, syncGh } from './plan.ts';
 import { REPO_RE } from './gh.ts';
 
 const isAdmin = (req: Request, env: Env) => {
@@ -20,6 +20,13 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
     if (req.method === 'GET' && p === '/api/plan') return json(await planView(env, repo));
     if (req.method === 'GET' && p === '/api/log') return json(await history(env, repo, url.searchParams.get('target') || undefined, Math.min(100, Number(url.searchParams.get('limit')) || 30)));
     if (req.method === 'POST' && p === '/api/sync') return json(await syncGh(env, repo, true));
+    // 画面から書けるのは2つだけ：差し込み（スマホからすぐ残す）と、質問への答え
+    if (req.method === 'POST' && (p === '/api/inbox' || p === '/api/answer')) {
+      const b = await req.json().catch(() => ({})) as Record<string, unknown>;
+      if (p === '/api/inbox') return json(await interrupt(env, repo, '渡辺さん（画面）', String(b.t ?? ''), { note: b.note ? String(b.note) : undefined }));
+      await answer(env, repo, Number(b.id), String(b.answer ?? ''));
+      return json({ ok: true });
+    }
     return errorJson('見つかりません', 404);
   } catch (e) {
     console.error(e);
