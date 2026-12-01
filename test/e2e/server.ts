@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { fakeEnv } from '../fakeenv.ts';
 import { handleApi } from '../../src/api.ts';
-import { ask, importPlan } from '../../src/plan.ts';
+import { addComment, ask, importPlan } from '../../src/plan.ts';
 import { REPO, SEED, fakeGitHub } from '../fixture.ts';
 
 export async function start(port = 8788): Promise<Server> {
@@ -16,7 +16,12 @@ export async function start(port = 8788): Promise<Server> {
   const srv = createServer(async (req, res) => {
     const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
     // 試験だけの入口：メインから質問を1つ足す（既読は D1 で共有されるので、ブラウザごとの回に新しい未読を置く）
-    if (req.url!.startsWith('/__test/ask')) { await ask(env, REPO, 'メイン', `試験の質問 ${Date.now()}`, { options: ['はい', 'あとで'] }); res.writeHead(200); res.end('ok'); return; }
+    if (req.url!.startsWith('/__test/')) {
+      const u = new URL(req.url!, 'http://x'), item = u.searchParams.get('item') || undefined;
+      if (u.pathname === '/__test/ask') await ask(env, REPO, 'メイン', `試験の質問 ${Date.now()}`, { options: ['はい', 'あとで'], item });
+      if (u.pathname === '/__test/reply') await addComment(env, REPO, item!, 'メイン', '見ました。直しておきます');
+      res.writeHead(200); res.end('ok'); return;
+    }
     if (req.url!.startsWith('/api/')) {
       const r = new Request(`http://localhost:${port}${req.url}`, { method: req.method, headers: req.headers as HeadersInit, body: ['GET', 'HEAD'].includes(req.method!) ? undefined : Buffer.concat(chunks) });
       const out = await handleApi(r, env);

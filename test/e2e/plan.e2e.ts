@@ -55,7 +55,7 @@ for (const k of kinds) {
     await pg.fill('#tq', '#652');
     assert.ok(await pg.locator('[data-room="moon"]').isVisible()); assert.equal(await pg.locator('[data-room="ui"]').count(), 0);
     await pg.fill('#tq', '');
-    await pg.click('[data-done="1"]'); assert.match(await pg.locator('#talk').innerText(), /すべて済み/); await pg.click('[data-done="0"]');
+    await pg.click('[data-done="1"]'); assert.match(await pg.locator('#talk').innerText(), /閉じたスレッドも/); await pg.click('[data-done="0"]');
     // 一覧に戻る → 対応一覧（質問・依頼と工程を分けて出す）
     await pg.click('#tvBack');
     await pg.waitForSelector('[data-seg="acts"]');
@@ -76,6 +76,49 @@ for (const k of kinds) {
     assert.deepEqual(other.errs, []); await other.pg.close();
     const over = await pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(over <= 0, `横にはみ出していない（${over}px）`);
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
+  test(`${k}：スレッドの保留・閉じる（残りがあれば断る）・依頼の返事を確認・閉じる・再開`, async () => {
+    await fetch(`${URL0}__test/ask?item=moon-1`);
+    const { pg, errs } = await open(b!, 390);
+    const toMoon = async () => { await pg.locator('[data-app]').first().click(); await pg.click('[data-room="moon"]'); };
+    await toMoon();
+    // 保留：未回答のまま、再確認の日が付く
+    await pg.locator('#room [data-hold]').last().click();
+    await pg.locator('#room [data-hold-go]').click();
+    await pg.waitForFunction(() => /保留（再確認/.test(document.querySelector('#room')?.textContent ?? ''));
+    // 閉じる：未回答が残っているので、閉じるボタンが出ず残りが並ぶ
+    await pg.click('#rmOC');
+    assert.match(await pg.locator('.closep').innerText(), /未回答[\s\S]*担当 渡辺さん/); assert.equal(await pg.locator('#clGo').count(), 0);
+    await pg.click('#clNo');
+    await pg.locator('#room [data-ans]').last().click();
+    await pg.waitForFunction(() => /に答えました/.test(document.querySelector('#msg')?.textContent ?? ''));
+    // 依頼を書く → メインの返事 → 要確認 → 確認した → 対応済み
+    await pg.selectOption('#rmItem', 'moon-1');
+    await pg.fill('#rmT', '払う試験の結果を見せて'); await pg.click('#rmGo');
+    await pg.waitForFunction(() => /依頼・返事待ち/.test(document.querySelector('#room')?.textContent ?? ''));
+    await fetch(`${URL0}__test/reply?item=moon-1`);
+    await pg.reload(); await toMoon();
+    assert.match(await pg.locator('#room').innerText(), /依頼・返事あり・要確認/);
+    assert.match(await pg.locator('#room .quote').last().innerText(), /払う試験の結果/);
+    await pg.click('#room [data-confirm]');
+    await pg.waitForFunction(() => /依頼・対応済み/.test(document.querySelector('#room')?.textContent ?? ''));
+    // 閉じる（終了メモ）→ 普段の一覧から外れ、閉じた一覧に出る → 再開
+    await pg.click('#rmOC'); await pg.fill('#clMemo', '結果を見て OK'); await pg.click('#clGo');
+    await pg.waitForFunction(() => /閉じた/.test(document.querySelector('#room .closedp')?.textContent ?? ''));
+    assert.match(await pg.locator('#room').innerText(), /閉じた：結果を見て OK/);
+    await pg.click('#rmBack');
+    await pg.waitForFunction(() => document.querySelector('#room')?.hasAttribute('hidden'));
+    assert.equal(await pg.locator('[data-room="moon"]').count(), 0, '開いている一覧から外れる');
+    await pg.click('[data-done="1"]');
+    assert.match(await pg.locator('[data-room="moon"]').innerText(), /終了メモ：結果を見て OK/);
+    await pg.click('[data-room="moon"]'); await pg.click('#rmOC');
+    await pg.waitForFunction(() => !document.querySelector('#room .closedp'));
+    assert.match(await pg.locator('#room').innerText(), /再開/);
+    await pg.click('#rmBack'); await pg.click('[data-done="0"]');
+    assert.ok(await pg.locator('[data-room="moon"]').isVisible());
     assert.deepEqual(errs, []);
     await pg.close();
   });

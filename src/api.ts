@@ -1,7 +1,7 @@
 // 画面の API。合言葉（ADMIN_TOKEN）が要る。書くのは基本コネクタから、画面からは差し込みと答えだけ。
 import type { Env } from './types.ts';
 import { errorJson, json, safeEqual } from './util.ts';
-import { addComment, answer, DEFAULT_REPO, history, interrupt, listTalkSeen, markTalkSeen, planView, syncGh } from './plan.ts';
+import { addComment, answer, Blocked, closeThread, confirmRequest, DEFAULT_REPO, history, holdQuestion, interrupt, listTalkSeen, markTalkSeen, planView, reopenThread, syncGh } from './plan.ts';
 import { REPO_RE } from './gh.ts';
 
 const isAdmin = (req: Request, env: Env) => {
@@ -22,6 +22,17 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
     // 既読（端末をまたいで共有。読み手は今は渡辺さん一人）
     if (req.method === 'GET' && p === '/api/seen') return json(await listTalkSeen(env));
     if (req.method === 'POST' && p === '/api/seen') { const b = await req.json().catch(() => ({})) as Record<string, unknown>; await markTalkSeen(env, repo, String(b.thread ?? ''), String(b.upto ?? '')); return json({ ok: true }); }
+    // ②：スレッドの閉じる・再開（閉じるのは残りが無いときだけ。サーバーで確かめる）、依頼の確認、質問の保留
+    if (req.method === 'POST' && (p === '/api/thread' || p === '/api/confirm' || p === '/api/hold')) {
+      const b = await req.json().catch(() => ({})) as Record<string, unknown>;
+      if (p === '/api/confirm') { await confirmRequest(env, repo, Number(b.id)); return json({ ok: true }); }
+      if (p === '/api/hold') { await holdQuestion(env, repo, Number(b.id), b.until == null || b.until === '' ? null : String(b.until)); return json({ ok: true }); }
+      const th = String(b.thread ?? '');
+      if (b.action === 'reopen') { await reopenThread(env, repo, th, '渡辺さん（画面）', b.memo ? String(b.memo) : undefined); return json({ ok: true }); }
+      if (b.action !== 'close') return errorJson('action は close か reopen', 400);
+      try { await closeThread(env, repo, th, '渡辺さん（画面）', b.memo ? String(b.memo) : undefined); } catch (e) { if (e instanceof Blocked) return json({ error: e.message, blockers: e.blockers }, 409); throw e; }
+      return json({ ok: true });
+    }
     if (req.method === 'POST' && p === '/api/sync') return json(await syncGh(env, repo, true));
     // 画面から書けるのは3つだけ：差し込み（スマホからすぐ残す）・質問への答え・項目への書き込み
     if (req.method === 'POST' && (p === '/api/inbox' || p === '/api/answer' || p === '/api/comment')) {
