@@ -401,6 +401,25 @@ section:not([hidden]){animation:ef-fade var(--dur-2) var(--ease)}
 .badge{animation:ef-pop var(--dur-2) var(--ease)}
 .m{animation:ef-fade var(--dur-2) var(--ease)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---- de-3・de-4（エンジンの続き） ---- */
+#msg{position:fixed;left:50%;bottom:calc(var(--nav-h) + 28px + env(safe-area-inset-bottom,0px));transform:translate(-50%,12px);z-index:45;max-width:min(520px,calc(100vw - 32px));margin:0;min-height:0;padding:10px 16px;border-radius:var(--r-md);background:var(--ink);color:var(--bg);font-size:var(--fs-sm);font-weight:700;line-height:1.5;box-shadow:var(--sh-2);opacity:0;pointer-events:none;transition:opacity var(--dur-2) var(--ease),transform var(--dur-2) var(--ease)}
+#msg.on{opacity:1;transform:translate(-50%,0)}
+body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@keyframes ef-shim{from{background-position:-200px 0}to{background-position:200px 0}}
+.skrow{display:grid;grid-template-columns:52px 1fr auto;gap:12px;align-items:center;padding:10px 4px;min-height:72px}.skrow .av{width:52px;height:52px;border-radius:50%}
+.skrow .av,.skl-line{background:linear-gradient(90deg,var(--soft) 0,color-mix(in srgb,var(--rule) 70%,var(--soft)) 50%,var(--soft) 100%);background-size:400px 100%;animation:ef-shim 1.2s linear infinite}
+.skrow .av{box-shadow:none}
+.skl-line{display:block;height:12px;border-radius:6px;margin:6px 0;width:70%}.skl-line.short{width:42%}
+.sys .skl-line{margin:6px auto;width:50%}.sys .skl-line.short{width:30%}
+.send:disabled{opacity:.6;position:relative}
+.send:disabled svg{opacity:0}
+.send:disabled::after{content:"";position:absolute;inset:11px;border-radius:50%;border:2.5px solid var(--onfill);border-right-color:transparent;animation:ef-spin .7s linear infinite}
+@keyframes ef-spin{to{transform:rotate(360deg)}}
+.itag{min-height:26px;line-height:22px}
+.sheet .in{touch-action:pan-y}
+.roomv{will-change:transform}
 </style>
 
 <div class="wrap">
@@ -493,7 +512,7 @@ async function boot() {
   if (!REPO || !repos.includes(REPO)) REPO = repos[0] || "Watanabe-Masao/weather-note-cf";
   $("#repo").innerHTML = (repos.length ? repos : [REPO]).map((r) => `<option value="${esc(r)}"${r === REPO ? " selected" : ""}>${esc(r.split("/").pop())}</option>`).join("");
   $("#repo").onchange = () => useRepo($("#repo").value);
-  $("#msg").textContent = "読んでいます…";
+  if (!Object.keys(MODELS).length) { $("#talk").innerHTML = skel(4); }
   // トークの入口と対応一覧はアプリをまたぐので、全部のリポジトリを読む（読めなかったものは飛ばす）
   await loadSeen();
   const vs = await Promise.all((repos.length ? repos : [REPO]).map((r) => fetchPlan(r).catch((e) => (r === REPO ? Promise.reject(e) : null))));
@@ -621,7 +640,7 @@ function renderTalk() {
    const last = ts.filter((t) => t.last).sort((a, b) => b.last.at.localeCompare(a.last.at))[0];
    const sum = { open: ts.reduce((k, t) => k + t.open, 0), check: ts.flatMap((t) => t.check), waiting: ts.flatMap((t) => t.waiting), judge: ts.flatMap((t) => t.judge), ball: ts.flatMap((t) => t.ball) };
    return `<button class="room" data-app="${esc(M.repo)}"><span class="av a-app">${appAv(M.repo)}</span><span class="rm"><b class="rn">${esc(short(M.repo))}</b><span class="rp">${last ? `${last.name}：${last.last.q ? last.last.q.q : last.last.text}` : `スレッド ${ts.filter((t) => t.kind === "group" && t.active).length}`}</span><span class="tgs">${tags(sum)}</span></span><span class="rt"><small>${last ? ago(last.last.at, last.last.dateOnly) : ""}</small>${un ? `<i class="badge">${un}</i>` : ""}</span></button>`;
-  }).join("") || `<p class="empty">読んでいます…</p>`;
+  }).join("") || skel(3);
  } else {
   const f = ACHIP === "mine" ? acts.filter((a) => a.mine) : acts;
   h += `<div class="chips"><button data-achip="all" aria-pressed="${ACHIP === "all"}">すべて<span class="n">${acts.length}</span></button><button data-achip="mine" aria-pressed="${ACHIP === "mine"}">自分の番<span class="n">${acts.filter((a) => a.mine).length}</span></button></div>`;
@@ -685,13 +704,13 @@ function openRoom(key, push = true, pick = null) {
  if (pick) PICK = pick;
  ROOM = key; markSeen(REPO, key);
  if (push) { try { history.pushState({ room: key }, ""); } catch {} }
- document.body.style.overflow = "hidden";
+ document.body.style.overflow = "hidden"; document.body.classList.add("in-room");
  $("#room").hidden = false;
  rebuild(REPO);
  drawRoom(true);
  if (push) loadLog(REPO, key);
 }
-function closeRoom() { ROOM = null; MODE = null; PICK = null; CLOSING = false; HOLDQ = null; $("#room").hidden = true; document.body.style.overflow = ""; renderTalk(); }
+function closeRoom() { ROOM = null; MODE = null; PICK = null; CLOSING = false; HOLDQ = null; $("#room").hidden = true; document.body.style.overflow = ""; document.body.classList.remove("in-room"); renderTalk(); }
 function rebuild(repo) { if (MODELS[repo]) MODELS[repo] = model(MODELS[repo].v); renderTalk(); }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && TOK && Object.keys(MODELS).length && !ROOM) boot(); });
 window.addEventListener("popstate", () => { if (!$("#sheet").hidden) $("#sheet").hidden = true; if (ROOM) closeRoom(); else if (TV === "repo") { TV = "home"; renderTalk(); } });
@@ -723,7 +742,7 @@ function drawRoom(scroll) {
   if (e.ty === "log") { h += `<div class="sys">${logLine(e.L)}</div>`; continue; }
   h += bubble(e, t.kind === "group" && e.item && e.item !== lastItem); if (e.item) lastItem = e.item;
  }
- if (!ev.length) h += `<p class="sys">${t.kind === "group" ? (logs ? "まだ話はありません。下で項目を選んで、聞く・頼むことを書けます。" : "読んでいます…") : t.sub}</p>`;
+ if (!ev.length) h += `<p class="sys">${t.kind === "group" ? (logs ? "まだ話はありません。下で項目を選んで、聞く・頼むことを書けます。" : `<span class="skl-line"></span><span class="skl-line short"></span>`) : t.sub}</p>`;
  if (t.waiting.length) h += `<p class="sys">返事待ち：${[...new Set(t.waiting.map((r) => r.c.item))].join("・")}（メインに一言送ると、読んで返事します）</p>`;
  // 上：このスレッドで判断・依頼が要る項目（工程の状態）
  const need = t.items.filter((x) => !isDone(x) && (x.s === "judge" || x.ball));
@@ -976,11 +995,53 @@ function wire() {
 if (!RENDERED) document.addEventListener("keydown", (e) => { if (e.key !== "Escape") return; if (!sheet.hidden) sheet.hidden = true; else if (ROOM) history.back(); });
 RENDERED = true;
 
+window.__gantt = gantt;
 gantt(); steps(); stop(); link(); qaList();
 document.querySelectorAll("#v-stop [data-id], #v-link [data-id]").forEach((b) => b.onclick = () => open(b.dataset.id));
 if (!RENDERED_TAB) { RENDERED_TAB = true; let t = "talk"; try { t = localStorage.getItem("kotei-tab") || "talk"; } catch {} show(views.includes(t) ? t : "talk"); }
 if (ROOM) openRoom(ROOM, false);
 }
+
+/* ---- de-3・de-4：知らせの帯、読み込み中の形、払う操作、キーボードと入力欄 ---- */
+function skel(n) { return Array.from({ length: n }, () => `<div class="skrow" aria-hidden="true"><span class="av"></span><span class="rm"><span class="skl-line"></span><span class="skl-line short"></span></span><span></span></div>`).join("") + `<span class="sr">読んでいます</span>`; }
+// 知らせ（#msg）は下に出る小さな帯。しばらくすると消える
+(() => {
+ const m = document.getElementById("msg"); let tm = 0;
+ new MutationObserver(() => { clearTimeout(tm); const t = m.textContent.trim(); m.classList.toggle("on", !!t); if (t) tm = setTimeout(() => { m.classList.remove("on"); }, 4200); }).observe(m, { childList: true, characterData: true, subtree: true });
+})();
+// 払う操作：指に付いて動き、十分に払えば決まる（縦の動きが大きいときは何もしない）。入力欄の上では始めない
+function swipe(el, { axis, ok, move, end, start }) {
+ let x0 = 0, y0 = 0, dx = 0, dy = 0, on = false, lock = "";
+ el.addEventListener("touchstart", (e) => { if (e.touches.length !== 1 || e.target.closest("input,textarea,select,.gwrap.scroll")) return; if (start && !start(e)) return; on = true; lock = ""; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = dy = 0; }, { passive: true });
+ el.addEventListener("touchmove", (e) => {
+  if (!on) return; dx = e.touches[0].clientX - x0; dy = e.touches[0].clientY - y0;
+  if (!lock && Math.hypot(dx, dy) > 10) lock = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+  if (lock !== axis) return;
+  if (move) move(axis === "x" ? dx : dy);
+ }, { passive: true });
+ el.addEventListener("touchend", () => { if (!on) return; on = false; const d = axis === "x" ? dx : dy; if (lock === axis && ok(d)) end(true, d); else end(false, d); });
+ el.addEventListener("touchcancel", () => { if (on) { on = false; end(false, 0); } });
+}
+(() => {
+ const room = document.getElementById("room"), sheet = document.getElementById("sheet");
+ // 部屋：右へ払うと一覧に戻る
+ swipe(room, { axis: "x", start: (e) => e.touches[0].clientX < innerWidth * 0.6, ok: (d) => d > 90,
+  move: (d) => { if (d > 0) { room.style.transition = "none"; room.style.transform = `translateX(${d}px)`; } },
+  end: (go) => { room.style.transition = "transform var(--dur-2) var(--ease)"; room.style.transform = go ? "translateX(100%)" : ""; if (go) setTimeout(() => { history.back(); room.style.transform = ""; room.style.transition = ""; }, 200); } });
+ // シート：いちばん上まで来ているとき、下へ払うと閉じる
+ const sin = sheet.querySelector(".in");
+ swipe(sin, { axis: "y", start: () => sin.scrollTop <= 0, ok: (d) => d > 110,
+  move: (d) => { if (d > 0) { sin.style.transition = "none"; sin.style.transform = `translateY(${d}px)`; } },
+  end: (go) => { sin.style.transition = "transform var(--dur-2) var(--ease)"; sin.style.transform = go ? "translateY(110%)" : ""; if (go) setTimeout(() => { sheet.hidden = true; sin.style.transform = ""; sin.style.transition = ""; }, 200); } });
+ // 時系列：1週のとき、横に払うと前後の週へ
+ const tv = document.getElementById("v-time");
+ swipe(tv, { axis: "x", start: (e) => !!e.target.closest(".tcard") && range === "w1", ok: (d) => Math.abs(d) > 60,
+  move: (d) => { const g = document.getElementById("gantt"); if (g) { g.style.transition = "none"; g.style.transform = `translateX(${d * 0.35}px)`; } },
+  end: (go, d) => { const g = document.getElementById("gantt"); if (g) { g.style.transition = "transform var(--dur-2) var(--ease)"; g.style.transform = ""; } if (go && window.__gantt) { OFF += d < 0 ? 1 : -1; window.__gantt(); } } });
+ // キーボードが出たとき、部屋を見えている高さに合わせる（入力欄がキーボードの下に隠れないように）
+ const vv = window.visualViewport;
+ if (vv) { const fit = () => { if (room.hidden) return; room.style.height = vv.height + "px"; room.style.top = vv.offsetTop + "px"; room.style.bottom = "auto"; }; vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); new MutationObserver(fit).observe(room, { attributes: true, attributeFilter: ["hidden"] }); }
+})();
 boot();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 }

@@ -123,6 +123,46 @@ for (const k of kinds) {
     await pg.close();
   });
 
+  // 指の動きを作る Touch は Chromium だけで試す（WebKit の desktop 版は Touch を作れない）
+  if (k === 'chromium') test(`${k}：払う操作（部屋を右へ払って戻る・時系列を横に払って週を動かす・カードを下へ払って閉じる）と知らせの帯`, async () => {
+    const pg = await b!.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: k === 'chromium' }), errs: string[] = [];
+    pg.on('pageerror', e => errs.push(String(e)));
+    await pg.goto(URL0); await pg.waitForSelector('#gate:not([hidden])');
+    await pg.fill('#tok', 'adm'); await pg.click('#saveTok'); await pg.waitForSelector('.room');
+    // 指の動きを送る（touchstart → move → end）
+    const drag = (sel: string, x0: number, y0: number, dx: number, dy: number) => pg.evaluate(([sel, x0, y0, dx, dy]) => {
+      const el = document.querySelector(sel as string)!;
+      const mk = (x: number, y: number) => new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
+      const fire = (type: string, x: number, y: number) => el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [mk(x, y)], changedTouches: [mk(x, y)] }));
+      fire('touchstart', x0 as number, y0 as number);
+      for (let i = 1; i <= 6; i++) fire('touchmove', (x0 as number) + (dx as number) * i / 6, (y0 as number) + (dy as number) * i / 6);
+      fire('touchend', (x0 as number) + (dx as number), (y0 as number) + (dy as number));
+    }, [sel, x0, y0, dx, dy]);
+    await pg.locator('[data-app]').first().click(); await pg.click('[data-room="@main"]');
+    assert.ok(await pg.locator('#room').isVisible());
+    await drag('#rmMsgs', 40, 400, 200, 4);
+    await pg.waitForFunction(() => document.querySelector('#room')?.hasAttribute('hidden'), null, { timeout: 3000 });
+    // 時系列（1週）：左へ払うと次の週
+    await pg.click('#t-time');
+    if (await pg.locator('[data-range="w1"][aria-selected="true"]').count() === 0) await pg.click('[data-range="w1"]');
+    const before = await pg.locator('#rlabel').innerText();
+    await drag('.tcard', 300, 300, -160, 6);
+    await pg.waitForFunction((b) => document.querySelector('#rlabel')?.textContent !== b, before, { timeout: 3000 });
+    assert.ok(await pg.locator('#tToday').isVisible(), '動かすと「今日へ」が出る');
+    await pg.click('#tToday');
+    // カード：下へ払うと閉じる
+    await pg.click('.gr[data-id="moon-1"]');
+    assert.ok(await pg.locator('#sheet').isVisible());
+    await drag('#sheet-in', 200, 600, 2, 180);
+    await pg.waitForFunction(() => document.querySelector('#sheet')?.hasAttribute('hidden'), null, { timeout: 3000 });
+    // 知らせの帯は出て、しばらくすると消える
+    await pg.evaluate(() => { document.querySelector('#msg')!.textContent = '試しの知らせ'; });
+    await pg.waitForFunction(() => document.querySelector('#msg')?.classList.contains('on'));
+    await pg.waitForFunction(() => !document.querySelector('#msg')?.classList.contains('on'), null, { timeout: 7000 });
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
   for (const width of [390, 1024]) test(`${k}・${width}：時系列 → 行を押すとカード（自動の状態・種類・つながり）→ 止まり・つながり・品質項目`, async () => {
     const { pg, errs } = await open(b!, width);
     await pg.click('#t-time');
