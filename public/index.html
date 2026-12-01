@@ -2,7 +2,8 @@
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>idea-flow 工程表</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#14203a">
+<meta name="theme-color" content="#f4f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101613" media="(prefers-color-scheme: dark)">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="工程表">
@@ -125,9 +126,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 select{font:inherit;font-size:14px;min-height:44px;padding:0 8px;border:1px solid var(--rule);border-radius:10px;background:var(--card);color:var(--ink)}
 
 /* ---- LINE のようなトーク（2026-12-01）：一覧＝項目ごとの部屋、未読は緑の数字、下にタブ ---- */
-:root{--line:#06c755;--me:#a6e37c;--me-ink:#14203a;--nav-h:64px}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--me:#2e7d32;--me-ink:#fff}}
-:root[data-theme="dark"]{--me:#2e7d32;--me-ink:#fff}
+:root{--nav-h:64px}
 .wrap{padding-bottom:calc(var(--nav-h) + 40px + env(safe-area-inset-bottom,0px))}
 .top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:4px}
 .top h1{margin:0}
@@ -274,9 +273,134 @@ select{font:inherit;font-size:14px;min-height:44px;padding:0 8px;border:1px soli
 .bx{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:#fff;color:var(--judge);font-size:11px;font-weight:800}
 .gproj{background:var(--soft);border-radius:0;margin:0;padding:8px 10px;border-bottom:1px solid var(--rule);width:100%;position:static;min-height:40px}
 .tsub{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0 0}
-.seg2.sm{margin:0;flex:none}.seg2.sm button{min-height:34px;font-size:13px;padding:0 14px}
+.seg2.sm{margin:0;flex:none}.seg2.sm button{min-height:34px;font-size:13px;padding:0 14px;white-space:nowrap}
 .legend-d{margin-top:8px;font-size:13px;color:var(--mute)}.legend-d summary{cursor:pointer;min-height:36px;display:flex;align-items:center}
 .box .body{white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto;font-size:13.5px;line-height:1.6}
+
+/* =====================================================================
+   デザインエンジン（de-1、2026-12-01）。見た目の決まりはここが正本。
+   方向：見本のガントの落ち着き（生成りの地・深緑・判断待ちは琥珀・余白多め・角丸大きめ・影は薄く広く・ゆっくり止まる動き）。
+   1) 決まり（トークン）→ 2) 土台 → 3) 部品 → 4) 動き。画面ごとの書き方より後ろに置き、ここが勝つ。
+   色を足すときは、ここのトークンを使う（画面の中に色の値を直に書かない）。
+   ===================================================================== */
+/* 1) 決まり */
+:root{
+ --bg:#f4f5f2;--card:#fff;--ink:#1c2b26;--mute:#66736e;--rule:#e3e7e2;--soft:#eef1ed;
+ --accent:#2f6b55;--accent-soft:#e4efe9;--onfill:#fff;
+ --doing:#3b7a62;--doing-soft:#e2efe8;--done:#8fa39a;--done-soft:#eaefec;--plan:#9aa8a1;--plan-bar:#c9d2cc;
+ --judge:#b5793a;--judge-soft:#f8eedf;--wait:#6f739f;--wait-soft:#ebebf4;--review:#4a7896;--review-soft:#e5eef4;
+ --danger:#b4483c;--danger-soft:#f7e6e3;--today:var(--accent);--line:var(--accent);--me:#dcebe2;--me-ink:#1c2b26;
+ --r-sm:10px;--r-md:14px;--r-lg:20px;--r-xl:24px;--r-pill:999px;
+ --sh-1:0 1px 2px rgba(28,43,38,.05),0 6px 18px rgba(28,43,38,.06);--sh-2:0 14px 44px rgba(28,43,38,.18);
+ --ease:cubic-bezier(.2,.8,.2,1);--dur-1:140ms;--dur-2:280ms;
+ --fs-xs:11.5px;--fs-sm:13px;--fs-md:15px;--fs-lg:17px;--fs-xl:28px;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+ --bg:#101613;--card:#171f1b;--ink:#e4eae6;--mute:#93a19a;--rule:#26302b;--soft:#1c2520;
+ --accent:#6fb596;--accent-soft:#1e3129;--onfill:#0f1512;
+ --doing:#5fa788;--doing-soft:#1d3028;--done:#5e7268;--done-soft:#1f2925;--plan:#6f7d76;--plan-bar:#33403a;
+ --judge:#d9a35f;--judge-soft:#33281a;--wait:#a2a6d8;--wait-soft:#24263a;--review:#7fabc8;--review-soft:#1c2a33;
+ --danger:#e0806f;--danger-soft:#3a201c;--me:#24402f;--me-ink:#e4eae6;
+ --sh-1:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.25);--sh-2:0 14px 44px rgba(0,0,0,.5);color-scheme:dark}}
+:root[data-theme="dark"]{
+ --bg:#101613;--card:#171f1b;--ink:#e4eae6;--mute:#93a19a;--rule:#26302b;--soft:#1c2520;
+ --accent:#6fb596;--accent-soft:#1e3129;--onfill:#0f1512;
+ --doing:#5fa788;--doing-soft:#1d3028;--done:#5e7268;--done-soft:#1f2925;--plan:#6f7d76;--plan-bar:#33403a;
+ --judge:#d9a35f;--judge-soft:#33281a;--wait:#a2a6d8;--wait-soft:#24263a;--review:#7fabc8;--review-soft:#1c2a33;
+ --danger:#e0806f;--danger-soft:#3a201c;--me:#24402f;--me-ink:#e4eae6;
+ --sh-1:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.25);--sh-2:0 14px 44px rgba(0,0,0,.5);color-scheme:dark}
+
+/* 2) 土台 */
+html{-webkit-text-size-adjust:100%}
+body{font-size:var(--fs-md);line-height:1.65;letter-spacing:.01em;-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased}
+h1{font-size:var(--fs-xl);font-weight:700;letter-spacing:.02em}
+b,strong,h2,h3,h4{font-weight:700}
+::selection{background:var(--accent-soft)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--r-sm)}
+a,.gl,.link{color:var(--accent)}
+.mute{color:var(--mute)}
+input,textarea,select{font:inherit;color:var(--ink)}
+input[type="search"],input[type="date"],input[type="password"],textarea,select{background:var(--soft);border:1px solid var(--rule);border-radius:var(--r-md);transition:border-color var(--dur-1) var(--ease),background var(--dur-1) var(--ease),box-shadow var(--dur-1) var(--ease)}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);background:var(--card);box-shadow:0 0 0 3px var(--accent-soft)}
+
+/* 3) 部品 */
+/* ボタン：主（塗り）・副（線）・小さな文字ボタン */
+.btn,.gate button{background:var(--accent);border:0;color:var(--onfill);border-radius:var(--r-pill);font-weight:700;padding:0 20px;min-height:44px}
+.seg-b{background:var(--card);border:1px solid color-mix(in srgb,var(--accent) 45%,var(--rule));color:var(--accent);border-radius:var(--r-pill);font-weight:700;min-height:40px;padding:0 16px;cursor:pointer}
+.link{background:none;border:0;font-weight:700;cursor:pointer;padding:6px 2px;min-height:36px}
+.hbtn,.todayb{background:var(--accent-soft);border:0;color:var(--accent);border-radius:var(--r-pill);font-weight:700}
+.close{background:var(--soft);color:var(--ink)}
+.send{background:var(--accent);color:var(--onfill)}
+/* チップ（しぼる） */
+.chips button{background:var(--card);border:1px solid var(--rule);border-radius:var(--r-pill);box-shadow:none;font-weight:700}
+.chips button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--onfill)}
+.chips button[aria-pressed="true"] .n{opacity:.85}
+.chips .n.hotn{background:var(--judge-soft);color:var(--judge)}
+.chips button[aria-pressed="true"] .n.hotn{background:color-mix(in srgb,var(--onfill) 22%,transparent);color:var(--onfill)}
+/* 切り替え（2つ・3つから1つ） */
+.seg2{background:var(--soft);border:1px solid var(--rule);border-radius:var(--r-pill)}
+.seg2 button[aria-selected="true"]{background:var(--card);color:var(--ink);box-shadow:var(--sh-1)}
+.seg button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+/* 面（カード） */
+.card,.tcard,.act,.kpi,.tnav,.box{background:var(--card);border:1px solid var(--rule);box-shadow:var(--sh-1)}
+.card,.tcard,.tnav{border-radius:var(--r-lg)}
+.act,.kpi{border-radius:var(--r-md)}
+.box{border-radius:var(--r-md);box-shadow:none;background:var(--soft);border-color:transparent}
+/* 札（状態） */
+.tg,.pill{border-radius:var(--r-pill);font-weight:700}
+.t-q,.t-judge{background:var(--judge-soft);color:var(--judge);border:0}
+.t-reply{background:var(--review-soft);color:var(--review)}
+.t-check,.t-ball{background:var(--wait-soft);color:var(--wait)}
+.t-done{background:var(--done-soft);color:var(--mute)}
+.p-done{background:var(--done-soft);color:var(--mute)}.p-doing{background:var(--doing-soft);color:var(--doing)}.p-review{background:var(--review-soft);color:var(--review)}
+.p-judge{background:var(--judge-soft);color:var(--judge)}.p-wait{background:var(--wait-soft);color:var(--wait)}
+.badge{background:var(--accent);color:var(--onfill);font-weight:700}
+.nav .badge{background:var(--danger);color:#fff}
+/* 一覧の行 */
+.room{border-radius:var(--r-md)}
+.av{box-shadow:inset 0 0 0 1px color-mix(in srgb,#000 6%,transparent)}
+.a-doing{background:var(--doing)}.a-done{background:var(--done)}.a-review{background:var(--review)}.a-wait,.a-hold{background:var(--wait)}.a-judge{background:var(--judge)}.a-plan,.a-stop{background:var(--plan)}.a-date{background:var(--ink);color:var(--bg)}
+.a-app,.a-inbox{background:var(--accent)}.a-main{background:var(--ink);color:var(--bg)}
+/* 下のタブ */
+.nav{background:color-mix(in srgb,var(--card) 90%,transparent);border:1px solid var(--rule);box-shadow:var(--sh-2)}
+.nav button[aria-selected="true"]{background:var(--accent-soft);color:var(--accent)}
+/* 下から出るカード（シート）：つまみ付き */
+.sheet .in{border-radius:var(--r-xl);border:1px solid var(--rule);box-shadow:var(--sh-2);padding-top:22px;position:relative}
+.sheet .in::before{content:"";position:absolute;top:8px;left:50%;width:40px;height:5px;margin-left:-20px;border-radius:var(--r-pill);background:var(--rule)}
+/* 部屋（会話） */
+.roomv{background:var(--bg)}
+.rh,.compose,.pin{background:color-mix(in srgb,var(--card) 94%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.bb{background:var(--card);border:1px solid var(--rule);border-radius:var(--r-lg);border-top-left-radius:6px;box-shadow:0 1px 1px rgba(28,43,38,.04)}
+.m.r .bb{background:var(--me);color:var(--me-ink);border-color:transparent;border-radius:var(--r-lg);border-top-right-radius:6px}
+.bb .qh{color:var(--judge)}.bb .qh.done{color:var(--mute)}
+.itag{background:var(--accent-soft);color:var(--accent)}
+.dsep span{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--mute)}
+/* 時系列 */
+.bar.doing{background:var(--doing)}.bar.done{background:var(--done);opacity:1}.bar.plan{background:var(--plan-bar)}
+.bar.review{background:var(--review)}.bar.wait,.bar.hold{background:var(--wait)}.bar.judge{background:var(--judge)}
+.tday{background:var(--accent-soft);opacity:.7}
+.hd.now b,.hd.now small{color:var(--accent)}
+.gr.hot .lbl{background:var(--judge-soft)}
+.st-done{color:var(--mute)}.st-doing{color:var(--doing)}.st-judge{color:var(--judge)}.st-wait,.st-hold{color:var(--wait)}.st-review{color:var(--review)}
+.gproj{color:var(--accent);background:var(--soft)}
+.dot{background:var(--review)}.dia{background:var(--doing)}.dia.judge{background:var(--judge)}.dia.date{background:var(--ink)}
+.flag{color:var(--judge)}
+
+/* 4) 動き：押すと少し沈み、出入りはゆっくり止まる。動きを減らす設定では止める */
+.btn,.seg-b,.chips button,.seg button,.seg2 button,.hbtn,.todayb,.close,.send,.kpi,.act,.nav button,.icon,.link,.gate button{transition:transform var(--dur-1) var(--ease),background-color var(--dur-1) var(--ease),color var(--dur-1) var(--ease),box-shadow var(--dur-1) var(--ease),opacity var(--dur-1) var(--ease)}
+.btn:active,.seg-b:active,.chips button:active,.seg button:active,.seg2 button:active,.hbtn:active,.todayb:active,.close:active,.send:active,.kpi:active,.act:active,.nav button:active,.icon:active,.gate button:active{transform:scale(.96)}
+.room,.gr,.gproj{transition:background-color var(--dur-1) var(--ease)}
+.room:active,.gr:active{background:var(--soft)}
+@keyframes ef-in-right{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}
+@keyframes ef-in-up{from{transform:translateY(28px);opacity:0}to{transform:none;opacity:1}}
+@keyframes ef-fade{from{opacity:0}to{opacity:1}}
+@keyframes ef-pop{0%{transform:scale(.6)}70%{transform:scale(1.12)}100%{transform:scale(1)}}
+.roomv:not([hidden]){animation:ef-in-right var(--dur-2) var(--ease)}
+.sheet:not([hidden]) .in{animation:ef-in-up var(--dur-2) var(--ease)}
+section:not([hidden]){animation:ef-fade var(--dur-2) var(--ease)}
+.badge{animation:ef-pop var(--dur-2) var(--ease)}
+.m{animation:ef-fade var(--dur-2) var(--ease)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 
 <div class="wrap">
@@ -600,7 +724,7 @@ function drawRoom(scroll) {
   h += bubble(e, t.kind === "group" && e.item && e.item !== lastItem); if (e.item) lastItem = e.item;
  }
  if (!ev.length) h += `<p class="sys">${t.kind === "group" ? (logs ? "まだ話はありません。下で項目を選んで、聞く・頼むことを書けます。" : "読んでいます…") : t.sub}</p>`;
- if (t.waiting.length) h += `<p class="sys">返事待ち：${t.waiting.map((x) => x.id).join("・")}（メインに一言送ると、読んで返事します）</p>`;
+ if (t.waiting.length) h += `<p class="sys">返事待ち：${[...new Set(t.waiting.map((r) => r.c.item))].join("・")}（メインに一言送ると、読んで返事します）</p>`;
  // 上：このスレッドで判断・依頼が要る項目（工程の状態）
  const need = t.items.filter((x) => !isDone(x) && (x.s === "judge" || x.ball));
  const pin = need.length ? `<div class="pin"><b>${need.some((x) => x.s === "judge") ? "判断・依頼" : "依頼"}</b><span>${need.slice(0, 3).map((x) => `<button class="itag" data-item="${x.id}">${x.id}</button>${x.s === "judge" ? "判断待ち：" : `${BALL[x.ball] || ""}：`}${linkify(x.ask || x.t)}${x.due ? `<span class="mute">（期限 ${md(x.due)}）</span>` : ""}`).join("<br>")}${need.length > 3 ? `<br><span class="mute">ほか ${need.length - 3} 件</span>` : ""}</span></div>` : "";
