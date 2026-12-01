@@ -1,89 +1,40 @@
-// Claude のコネクタ（MCP、Streamable HTTP）。会話の Claude が、決まりの見える化の結果を読んで人と相談するための入口。
-// いまは読むだけ（GitHub にもアプリのデータにも書き込まない）。合言葉は URL の /mcp/<MCP_TOKEN>。
+// Claude のコネクタ（MCP、Streamable HTTP）。工程表を読む・自分の状態を書くための入口。合言葉は URL の /mcp/<MCP_TOKEN>。
+// 道具は idea_flow ひとつ（action と args）。会話は始めた時点の道具の一覧を使い続けるので、入口の形は変えず、action を足す・替える。
 import type { Env } from './types.ts';
-import { rulesView } from './rules.ts';
-import { LIST, PLAIN_APPLIES } from './diagnosis.ts';
-import { embedMany, loadVectors } from './embed.ts';
-import { dot } from './vec.ts';
 import { safeEqual } from './util.ts';
-import { mapAction, setOrigin } from './mcpmap.ts';
+import { REPO_RE } from './gh.ts';
+import { addItem, DEFAULT_REPO, history, importPlan, KINDS, MAIN_NAMES, planView, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
 
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
-const INSTRUCTIONS = `（道具は idea_flow ひとつを使う。action="help" でできることを確かめる。ほかの道具は古い会話のために残しているもの）
-idea-flow は開発の地図です。機能ごとの作業（マージした PR）・Issue の経過とつながり・決まりの文書を、GitHub から読んで見せます。読むだけで、リポジトリにもアプリのデータにも書き込みません。決めるのは人です。
-- 初めてこのリポジトリで作業する AI は、最初に action="rules"（書き方の決まりと、使える機能名）を読む。
-- PR を出す前・Issue を立てる前に action="check"（下書き）、出したあとに action="check"（番号）で自己チェックし、✗ を直してから進む。
-- その日の最初の作業の前に action="review"（毎日の見直し。実装担当者が行う）。自分の書き方の足りないものは自分で直し、人に決めてもらうものだけを案を添えて伝える。
-- 作業を始める前に読む：action="map"（全体）→ 作業する機能の action="feature" → 関係する Issue の action="issue"（つながりと根拠）。どの機能・どの Issue の作業かを決めてから進める。分からなければ、作業の前に人に聞く。
-- つながりの種類：これで閉じた／番号で参照（PR の題・説明か Issue の本文に「#番号」）／引き継ぎ元・引き継ぎ先（「#299 P2」「#142 の続き」）／推測（候補）。推測は同じ機能のファイルを変えた PR を並べただけで、確定ではない。確定のように話さない。
-- 状態（マージの数そのまま）：直近4日に3件以上マージ／直近7日にマージあり／直近7日マージなし。「古くなっている候補」は、つながる機能がすべて直近7日マージなしで7日以上動いていない開いた Issue。閉じるかを決めるのは人。
-- 人に伝えるときは、まず結論から、ふだんの言葉で。件数や一覧は聞かれたら出す。
-- 決まりの文書：action="overview"（診断書と文書の一覧）・findings・read_doc・search。届き方：自動で届く（CLAUDE.md・AGENTS.md）／役割として届く（ROLE.md）／場面に合えば届く（スキル）／渡さないと届かない（それ以外）。
-- 問題の種類（findings の kind）：no_entry 入口が無い / unreferenced 入口からたどれない / duplicate 同じことが2か所 / definition 同じ言葉を2か所で説明 / conflict 食い違いかもしれない / temporary 終わったかもしれない / skill_overlap 似た場面で呼ばれるスキル / dead_ref もう無いファイルを指している / skill_unused 使っていない技術向けのスキル / orphan どこからも案内されていない文書。消す・直すを決めるのは人。`;
+const INSTRUCTIONS = `（道具は idea_flow ひとつ。action="help" でできることを確かめる）
+idea-flow は工程表です。プロジェクトごとの目標（完了条件）と、項目（工程）の状態・時期・待っている相手・前提・つながり・終わりの条件を持ちます。GitHub の Issue・PR の状態を写し、PR が開いていれば「レビュー待ち」、終わらせる PR（closes）がマージされれば「済み」と自動で決めます（手で書いた状態は変えずに重ねる）。
+- 作業を始める前に action="mine"（args.as にスレッドの名前）で自分の担当を、action="read" で全体かプロジェクトを読む。
+- メインのスレッド（as="メイン"）は、項目の追加・時期・つながり・前提・終わりの条件など、すべてを書ける。
+- ほかのスレッドが書けるのは、自分の項目の状態・待っている相手・メモ・渡辺さんへのお願い（${THREAD_FIELDS.join('・')}）だけ。工程を足す・日付を変えるのはメインに頼む。
+- 書くと履歴に残る（誰が・いつ・前と後）。action="log" で読める。
+- 決めるのは人。状態を「済み」にするのは、終わりの条件を確かめてから。`;
 
-const KIND_JA: Record<string, string> = { no_entry: '入口が無い', unreferenced: '入口からたどれない', duplicate: '同じことが2か所', definition: '同じ言葉を2か所で説明', conflict: '食い違いかもしれない', temporary: '終わったかもしれない', skill_overlap: '似た場面で呼ばれるスキル', dead_ref: 'もう無いファイルを指している', skill_unused: '使っていない技術向けのスキル', orphan: 'どこからも案内されていない' };
-const APPLIES_JA = PLAIN_APPLIES;
-
-const TOOLS = [
-  {
-    name: 'rules_overview',
-    description: '取り込んだリポジトリごとの診断書（結論・なぜ困るか・次の一手）を返す。最初に使う。docs=true で文書の一覧（届き方・決まりの数）も付ける。',
-    inputSchema: { type: 'object', properties: { repo: { type: 'string', description: 'owner/name（省略するとすべて）' }, docs: { type: 'boolean', description: '文書の一覧も付ける' } }, additionalProperties: false },
-    annotations: { readOnlyHint: true },
-  },
-  {
-    name: 'list_rule_findings',
-    description: '見つかった問題の一覧。人が「問題ではない」にしたものは含まない。各問題に key（識別子）、関係する決まりの本文、文書と行が付く。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        kind: { type: 'string', enum: Object.keys(KIND_JA), description: '問題の種類で絞る' },
-        repo: { type: 'string' }, limit: { type: 'number', description: '初期値 15、最大 50' }, offset: { type: 'number' },
-      },
-      additionalProperties: false,
-    },
-    annotations: { readOnlyHint: true },
-  },
-  {
-    name: 'read_rule_doc',
-    description: '1つの文書の決まりを、見出しごとに行番号つきで読む。長い文書は heading で見出しを絞るか、offset で続きを読む。',
-    inputSchema: { type: 'object', properties: { repo: { type: 'string' }, path: { type: 'string' }, heading: { type: 'string', description: '見出しの一部（含むものだけ）' }, offset: { type: 'number' }, limit: { type: 'number', description: '初期値 80、最大 200' } }, required: ['repo', 'path'], additionalProperties: false },
-    annotations: { readOnlyHint: true },
-  },
-  {
-    name: 'search_rules',
-    description: '意味の近い決まりを探す。「この話題の決まりはどこに散らばっているか」「この変更で影響しそうな決まりはどれか」を調べるときに使う。',
-    inputSchema: { type: 'object', properties: { query: { type: 'string' }, repo: { type: 'string' }, limit: { type: 'number', description: '初期値 10、最大 30' } }, required: ['query'], additionalProperties: false },
-    annotations: { readOnlyHint: true },
-  },
-];
-
-/**
- * ひとつの入口。会話は始めた時点の道具の一覧を使い続けるので、機能を足しても一覧が変わらないように、
- * 「何をするか（action）」と「中身（args）」を渡す形にする。新しい機能は action を足すだけ。
- */
-const ACTIONS: Record<string, { tool: string; summary: string }> = {
-  help: { tool: '', summary: 'できること（action）の一覧と、それぞれの args' },
-  rules: { tool: 'map', summary: '書き方の決まりと、そのリポジトリで使える機能名の一覧。初めて作業する AI は最初に読む。args: repo?' },
-  check: { tool: 'map', summary: '自己チェック（書き方を守れているか。✓／✗ と直し方）。出す前：kind（pr／issue）・title・body・files?。出したあと：pr か issue の番号。args: repo?' },
-  map: { tool: 'map', summary: '地図の全体：機能ごとの状態・開いている Issue・古くなっている候補・どの機能にも当たらない作業。作業の前に最初に読む。args: repo?, span?（日数）, refresh?' },
-  feature: { tool: 'map', summary: '機能の中身：使うデータ・最近の作業（申告つき）・開いている Issue。args: id か name, repo?' },
-  issue: { tool: 'map', summary: 'Issue の周辺：つながる PR・Issue と、その種類と根拠（どこに書いてあったか）。args: n, repo?' },
-  issues: { tool: 'map', summary: 'Issue の一覧。args: state?（open／closed／stale／all）, repo?' },
-  review: { tool: 'map', summary: '毎日の見直し（実装担当者が、その日の最初の作業の前に読む）：前回からの新しいものを、自分で直すもの／人に決めてもらうもの／待っているもの に分ける。読むと見直した時刻を残す（args.peek=true なら残さない）。args: repo?, peek?' },
-  sync: { tool: 'map', summary: 'GitHub から PR と Issue を読み直す（ふだんは30分ごとに自動）。args: repo?' },
-  overview: { tool: 'rules_overview', summary: '診断書（結論・なぜ困るか・次の一手）。args: repo?, docs?' },
-  findings: { tool: 'list_rule_findings', summary: '問題の一覧。args: repo?, kind?, limit?, offset?' },
-  read_doc: { tool: 'read_rule_doc', summary: '文書を見出しごとに行番号つきで。args: repo, path, heading?, offset?, limit?' },
-  search: { tool: 'search_rules', summary: '意味の近い決まりを探す。args: query, repo?, limit?' },
+const ACTIONS: Record<string, string> = {
+  help: 'できること（action）の一覧',
+  read: '工程を読む。args: repo?, project?（プロジェクトの id）, id?（項目の id で中身を全部）',
+  mine: '担当の項目（済み・中止を除く）。args: as（スレッドの名前。「渡辺さん」なら渡辺さんの番）, repo?',
+  today: '今日見るもの：判断待ち・レビュー待ち・期限が近い・前提が動いた。args: repo?',
+  set: `項目を書き換える。args: as, id, 書く欄（null で消す）, note?（履歴に残す理由）, repo?。メイン以外は ${THREAD_FIELDS.join('・')} だけ`,
+  add: '項目を足す（メインだけ）。args: as, project, item（t は必須。id を省くと「プロジェクト-番号」）, note?, repo?',
+  project: 'プロジェクトを足す・書き換える（メインだけ）。args: as, id, name?, issue?, goals?（[[文, done|doing|todo]]）, ord?, note?, repo?',
+  meta: '品質項目（qa）・層（layers）を書き換える（メインだけ）。args: as, key, data, note?, repo?',
+  import: '工程をまとめて入れ直す（メインだけ。最初の取り込み用。前のものは履歴に残る）。args: as, projects, qa?, layers?, repo?',
+  log: '書き換えの履歴。args: id?（項目の id）, limit?, repo?',
+  sync: 'GitHub の Issue・PR を今すぐ読み直す（ふだんは読むときに10分ごと）。args: repo?',
+  fields: '項目の欄と、状態・種類・待っている相手の言葉の一覧',
 };
 const ENTRY = {
   name: 'idea_flow',
-  description: 'idea-flow のひとつの入口。action と args を渡す。初めてなら action="rules"、出す前と出したあとは action="check" で自己チェック。作業の前に action="map"（地図の全体）→ feature（機能）→ issue（Issue の周辺と根拠）を読む。決まりの文書は overview・findings・read_doc・search。action="help" でできることを確かめる。',
+  description: 'idea-flow（工程表）のひとつの入口。action と args を渡す。作業の前に action="mine"（as にスレッドの名前）か action="read"。書くのは action="set"（ほかのスレッドは自分の状態・メモだけ）。action="help" でできることを確かめる。',
   inputSchema: {
     type: 'object',
-    properties: { action: { type: 'string', description: 'help / rules / check / map / feature / issue / issues / review / sync / overview / findings / read_doc / search（ほかにも増える。help で確かめる）' }, args: { type: 'object', description: 'action ごとの中身（help で確かめる）' } },
+    properties: { action: { type: 'string', description: Object.keys(ACTIONS).join(' / ') }, args: { type: 'object', description: 'action ごとの中身（help で確かめる）' } },
     required: ['action'], additionalProperties: false,
   },
 };
@@ -92,101 +43,131 @@ type Rpc = { jsonrpc: '2.0'; id?: string | number | null; method: string; params
 const ok = (id: Rpc['id'], result: unknown) => ({ jsonrpc: '2.0', id, result });
 const err = (id: Rpc['id'], code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
-const num = (v: unknown, d: number, max: number) => Math.min(max, Math.max(0, Number.isFinite(Number(v)) ? Math.floor(Number(v)) : d));
 
-type View = Awaited<ReturnType<typeof rulesView>>;
-type ItemRow = { id: string; doc: string; n: number; heading: string; text: string; line: number; kind: string };
+type View = Awaited<ReturnType<typeof planView>>;
+type VItem = View['items'][number];
+const md = (d?: string) => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
+const when = (x: VItem) => x.mile ? md(x.mile) : x.from ? (x.to && x.to !== x.from ? `${md(x.from)}〜${md(x.to)}` : md(x.from)) : x.later ? '来年・未定' : '時期なし';
+const st = (x: VItem) => `${STATES[x.eff] ?? x.eff}${x.eff !== x.s ? `（自動：${x.why}。手の状態は ${STATES[x.s]}）` : ''}`;
+const line = (x: VItem) => `- [${x.id}] ${x.t}　${st(x)}・${when(x)}${x.kind ? `・${KINDS[x.kind]}` : ''}${x.owner ? `・担当 ${x.owner}` : ''}${x.ref ? `・${x.ref}` : ''}${x.wait && x.eff !== 'done' ? `\n    待っている：${WAITS[x.wait[0]]}（${x.wait[1]}）` : ''}${x.ask && x.eff !== 'done' ? `\n    お願い：${x.ask}` : ''}`;
 
-function where(v: View, it: ItemRow) {
-  const d = v.docs.find(x => x.id === it.doc)!;
-  return `${d.repo} ${d.path}:${it.line}${it.heading ? `（${it.heading}）` : ''}［${APPLIES_JA[d.applies]}］`;
+function detail(v: View, x: VItem) {
+  const p = v.projects.find(q => q.id === x.project);
+  const deps = (x.deps ?? []).map(d => v.items.find(y => y.id === d)).filter(Boolean) as VItem[];
+  const blocks = v.items.filter(y => (y.deps ?? []).includes(x.id));
+  const out = [`[${x.id}] ${x.t}`, `プロジェクト：${p?.name ?? x.project}`, `状態：${st(x)}`, `時期：${when(x)}${x.due ? `（期限 ${md(x.due)}）` : ''}`];
+  if (x.kind) out.push(`種類：${KINDS[x.kind]}`);
+  if (x.owner) out.push(`担当：${x.owner}`);
+  if (x.ref) out.push(`関係：${x.ref}`);
+  if (x.closes?.length) out.push(`終わらせる PR：#${x.closes.join('・#')}`);
+  if (x.pr) out.push(`PR：作った ${md(x.pr[0])}${x.pr[1] ? `・マージ ${md(x.pr[1])}` : ''}`);
+  if (x.wait) out.push(`待っている相手：${WAITS[x.wait[0]]}（${x.wait[1]}）`);
+  if (x.ball) out.push(`渡辺さんの番：${x.ask ?? ''}`);
+  if (x.fin) out.push(`終わりの目印：${x.fin}`);
+  if (x.prem?.length) out.push('前提：', ...x.prem.map(q => `  ${q.moved ? (q.asked ? '↻ ' : '⚠ ') : '・'}${q.t}${q.note ? `（${q.note}）` : ''}`));
+  if (deps.length) out.push('待っている工程：', ...deps.map(d => `  ← [${d.id}] ${d.t}（${STATES[d.eff]}）`));
+  if (blocks.length) out.push('これが済むと動く：', ...blocks.map(d => `  → [${d.id}] ${d.t}`));
+  if (x.qa?.length) out.push(`品質確認：${x.qa.map(q => `${q[0]} ${q[1]}`).join('・')}`);
+  if (x.note) out.push(`メモ：${x.note}`);
+  const issues = [...new Set([...String(x.ref ?? '').matchAll(/#(\d+)/g)].map(m => Number(m[1])))].map(n => v.gh[n]).filter(Boolean);
+  for (const g of issues) out.push(`#${g.n} ${g.pr ? 'PR' : 'Issue'}「${g.title}」${g.merged_at ? 'マージ済み' : g.state === 'open' ? (g.draft ? '開いている（下書き）' : '開いている') : '閉じた'}${g.tasks.length ? `・小タスク ${g.tasks.filter(t => t[0]).length}/${g.tasks.length}` : ''}`);
+  return out.join('\n');
 }
 
-async function callTool(env: Env, name: string, a: Record<string, unknown>) {
-  const v = await rulesView(env);
-  const items = v.items as unknown as ItemRow[];
-  const repoOk = (r: string) => !a.repo || r === a.repo;
-  switch (name) {
-    case 'rules_overview': {
-      const repos = Object.keys(v.diagnosis).filter(repoOk);
-      if (!v.docs.some(d => repoOk(d.repo))) return text('まだ何も取り込まれていません。アプリの「決まり」タブで取り込んでもらってください。');
-      const out: string[] = [];
-      for (const r of repos) {
-        const s = v.sources.find(x => x.repo === r), ds = v.docs.filter(d => d.repo === r), dg = v.diagnosis[r];
-        if (!ds.length) continue;
-        out.push(`■ ${r} の診断（取り込み ${s?.synced_at ? s.synced_at.slice(0, 16).replace('T', ' ') + ' UTC' : 'まだ'}・文書 ${ds.length}・決まり ${items.filter(i => ds.some(d => d.id === i.doc)).length}）`);
-        if (!dg.conclusions.length) out.push('  問題は見つかっていません。');
-        dg.conclusions.forEach((c, k) => out.push(`  ${k + 1}. ${c.title}`, `     なぜ困るか：${c.why}`, `     次の一手：${c.next}`, ...(c.list ?? []).slice(0, 5).map(l => `     ・${l}`), `     （詳しくは list_rule_findings kind=${c.kind}）`));
-        if (dg.external.length) out.push(`  外から入れた決まり（書き換えないもの。診断から外している）：${dg.external.length}件（${dg.external.slice(0, 3).join('、')}${dg.external.length > 3 ? ' ほか' : ''}）`);
-        if (a.docs) for (const d of ds) out.push(`  - ${d.path}［${APPLIES_JA[d.applies]}${d.external ? '・外から入れたもの' : ''}］決まり ${items.filter(i => i.doc === d.id).length}`);
+async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
+  const repo = String(a.repo ?? DEFAULT_REPO);
+  if (!REPO_RE.test(repo)) return text('repo は owner/name', true);
+  const as = String(a.as ?? '');
+  const note = a.note ? String(a.note).slice(0, 500) : undefined;
+  switch (action) {
+    case 'help':
+      return text('idea_flow の action（args は JSON のオブジェクト）\n' + Object.entries(ACTIONS).map(([k, v]) => `- ${k}：${v}`).join('\n') + `\nメインの名前：${MAIN_NAMES.join('・')}`);
+    case 'fields':
+      return text([
+        '項目の欄：t 題 / s 状態 / kind 種類 / owner 担当のスレッド / from・to 時期（YYYY-MM-DD）/ mile 決まった日 / due 期限 / ref 関係する #番号 / closes これで済む PR の番号の並び / wait [種類, 相手] / ask 渡辺さんへのお願い / ball 渡辺さんの番（now・any・date・after）/ deps 待っている項目の id の並び / prem 前提 [{t, moved?, asked?, note?}] / fin 終わりの目印 / qa [[品質項目, 合格|未確認|不合格]] / later 来年・未定 / note メモ / pr [作った日, マージした日]（書かなければ GitHub から）',
+        `状態：${Object.entries(STATES).map(([k, v]) => `${k}=${v}`).join('・')}`,
+        `種類：${Object.entries(KINDS).map(([k, v]) => `${k}=${v}`).join('・')}`,
+        `待っている相手：${Object.entries(WAITS).map(([k, v]) => `${k}=${v}`).join('・')}`,
+      ].join('\n'));
+    case 'read': {
+      const v = await planView(env, repo);
+      if (!v.projects.length) return text(`${repo} には、まだ工程がありません。`);
+      if (a.id) { const x = v.items.find(y => y.id === String(a.id)); return x ? text(detail(v, x)) : text(`項目 ${a.id} はありません`, true); }
+      const ps = a.project ? v.projects.filter(p => p.id === String(a.project)) : v.projects;
+      if (!ps.length) return text(`プロジェクト ${a.project} はありません（${v.projects.map(p => p.id).join('・')}）`, true);
+      const out = [`${repo} の工程（${v.today}・GitHub を読んだ ${v.synced_at ? v.synced_at.slice(0, 16).replace('T', ' ') + ' UTC' : 'まだ'}）`];
+      for (const p of ps) {
+        const its = v.items.filter(x => x.project === p.id);
+        const open = its.filter(x => !['done', 'stop'].includes(x.eff));
+        out.push('', `■ ${p.name}（${p.id}）${p.issue ? `　${p.issue}` : ''}`, ...p.goals.map(g => `  ${g[1] === 'done' ? '✓' : g[1] === 'doing' ? '◐' : '○'} ${g[0]}`));
+        out.push(...(a.project ? its : open).map(line));
+        if (!a.project && its.length > open.length) out.push(`  （済み・中止 ${its.length - open.length} 件は project を指定すると出る）`);
       }
-      if (v.dismissed) out.push(`（人が「問題ではない」にしたもの ${v.dismissed}件は数えていません）`);
       return text(out.join('\n'));
     }
-    case 'list_rule_findings': {
-      const docRepo = (id: string) => v.docs.find(d => d.id === id)?.repo ?? v.docs.find(d => d.id === items.find(i => i.id === id)?.doc)?.repo ?? (id.endsWith('|') ? id.slice(0, -1) : undefined);
-      const fl = v.findings.filter(f => (!a.kind || f.kind === a.kind) && (!a.repo || docRepo(f.a) === a.repo || (f.b && docRepo(f.b) === a.repo)));
-      const off = num(a.offset, 0, 100000), lim = num(a.limit, 15, 50) || 15;
-      const page = fl.slice(off, off + lim);
-      const lines = [`${fl.length}件中 ${off + 1}〜${off + page.length}件目${a.kind ? `（${KIND_JA[String(a.kind)]}）` : ''}`];
-      for (const f of page) {
-        lines.push('', `[${KIND_JA[f.kind]}] key=${f.key}${f.score != null ? `・近さ ${(+f.score).toFixed(2)}` : ''}`);
-        if (f.kind === 'no_entry') {
-          lines.push(`  渡さないと届かない文書 ${f.detail.docs.length}件（決まり ${f.detail.items}件）：${f.detail.docs.join('、')}`);
-          for (const c of f.detail.candidates ?? []) lines.push(`  入口の候補：${c.path} → 参照をたどって ${c.reaches.join('、')} に届く`);
-          lines.push('  ※候補は参照されている数（まとめ役かどうか）と届く数で選んだもの。入口の決まりは全体に効くので、全体に効いてよい中身かは人が確かめる');
-        } else if (f.kind === 'unreferenced') {
-          const d = v.docs.find(x => x.id === f.a)!;
-          lines.push(`  ${d.repo} ${d.path}（決まり ${items.filter(i => i.doc === d.id).length}）${f.detail.from?.length ? `・参照しているのは ${f.detail.from.join('、')}（どれも入口から届かない）` : '・どこからも参照されていない'}`);
-        } else if (f.kind in LIST) {
-          for (const l of LIST[f.kind](f)) lines.push(`  ${l}`);
-          if (f.kind === 'dead_ref') for (const r of f.detail.refs) lines.push(`    ${r.line}: ${r.text}`);
-        } else if (f.kind === 'skill_overlap') {
-          for (const id of [f.a, f.b]) { const d = v.docs.find(x => x.id === id); if (d) lines.push(`  ${d.path}：${d.description ?? ''}`); }
-        } else {
-          for (const id of [f.a, f.b]) { const it = items.find(i => i.id === id); if (it) lines.push(`  ${where(v, it)}`, `    ${it.text}`); }
-          if (f.kind === 'temporary') lines.push(`  当たった言葉：「${f.detail.word}」`);
-          if (f.kind === 'definition') lines.push(`  同じ言葉：${(f.detail.terms ?? []).join('、')}`);
-        }
-      }
-      if (off + page.length < fl.length) lines.push('', `続きは offset=${off + page.length}`);
-      return text(lines.join('\n'));
+    case 'mine': {
+      if (!as) return text('args.as にスレッドの名前（「渡辺さん」なら渡辺さんの番）', true);
+      const v = await planView(env, repo);
+      const live = v.items.filter(x => !['done', 'stop'].includes(x.eff));
+      const xs = as === '渡辺さん' ? live.filter(x => x.ball) : live.filter(x => x.owner === as);
+      if (!xs.length) return text(`${as} の担当で、済んでいない項目はありません。`);
+      return text(`${as} の担当（${xs.length}）\n` + xs.map(line).join('\n'));
     }
-    case 'read_rule_doc': {
-      const d = v.docs.find(x => x.repo === a.repo && x.path === a.path);
-      if (!d) return text(`${a.repo} ${a.path} は取り込まれていません。rules_overview で文書の一覧を確かめてください。`, true);
-      const all = items.filter(i => i.doc === d.id && (!a.heading || i.heading.includes(String(a.heading))));
-      const off = num(a.offset, 0, 100000), lim = num(a.limit, 80, 200) || 80;
-      const page = all.slice(off, off + lim);
-      const lines = [`${d.repo} ${d.path}「${d.title ?? ''}」［${APPLIES_JA[d.applies]}・効く場所 ${d.scope || 'リポジトリ全体'}］ 決まり ${all.length}件中 ${off + 1}〜${off + page.length}`];
-      if (d.description) lines.push(`説明文：${d.description}`);
-      let h = '';
-      for (const it of page) { if (it.heading !== h) { h = it.heading; lines.push('', `## ${h || '（見出しなし）'}`); } lines.push(`${it.line}: ${it.text}`); }
-      if (off + page.length < all.length) lines.push('', `続きは offset=${off + page.length}`);
-      return text(lines.join('\n'));
+    case 'today': {
+      const v = await planView(env, repo);
+      const live = v.items.filter(x => !['done', 'stop'].includes(x.eff));
+      const soon = (d?: string) => !!d && d <= new Date(Date.parse(v.today) + 3 * 864e5).toISOString().slice(0, 10);
+      const groups: [string, VItem[]][] = [
+        ['判断待ち（人）', live.filter(x => x.eff === 'judge' || x.wait?.[0] === 'human')],
+        ['レビュー待ち（PR が開いている）', live.filter(x => x.eff === 'review')],
+        ['3日以内に日付・期限', live.filter(x => soon(x.mile) || soon(x.due) || (x.to && soon(x.to) && x.eff !== 'plan'))],
+        ['前提が動いた（確かめ直し）', live.filter(x => (x.prem ?? []).some(q => q.moved && !q.asked))],
+      ];
+      const out = groups.filter(([, xs]) => xs.length).map(([h, xs]) => `■ ${h}（${xs.length}）\n${xs.map(line).join('\n')}`);
+      return text(out.length ? out.join('\n\n') : '今日見るものはありません。');
     }
-    case 'search_rules': {
-      const q = String(a.query ?? '').trim().slice(0, 300);
-      if (!q) return text('query が空です', true);
-      const [qv] = await embedMany(env, [q]);
-      const vecs = await loadVectors(env, 'rule');
-      const lim = num(a.limit, 10, 30) || 10;
-      const hits = items.filter(i => vecs.has(i.id) && repoOk(v.docs.find(d => d.id === i.doc)?.repo ?? ''))
-        .map(i => ({ i, s: dot(qv, vecs.get(i.id)!) })).sort((x, y) => y.s - x.s).slice(0, lim);
-      return text(hits.length ? hits.map(({ i, s }) => `近さ ${s.toFixed(2)}  ${where(v, i)}\n  ${i.text}`).join('\n') : '見つかりませんでした。');
+    case 'set': {
+      const id = String(a.id ?? '');
+      const patch = { ...a } as Record<string, unknown>;
+      for (const k of ['as', 'id', 'note', 'repo']) delete patch[k];
+      if (a.note !== undefined && Object.keys(patch).length === 0) patch.note = a.note; // メモだけを書くとき
+      if (!Object.keys(patch).length) return text('書く欄がありません', true);
+      const it = await setItem(env, repo, as, id, patch, note);
+      return text(`書きました：[${it.id}] ${it.t}（${Object.keys(patch).join('・')}）`);
+    }
+    case 'add': {
+      const it = await addItem(env, repo, as, String(a.project ?? ''), (a.item ?? {}) as Record<string, unknown>, note);
+      return text(`足しました：[${it.id}] ${it.t}`);
+    }
+    case 'project': {
+      const patch = { ...a } as Record<string, unknown>;
+      for (const k of ['as', 'id', 'note', 'repo']) delete patch[k];
+      const p = await setProject(env, repo, as, String(a.id ?? ''), patch, note);
+      return text(`書きました：プロジェクト ${p.id}`);
+    }
+    case 'meta':
+      await setMeta(env, repo, as, String(a.key ?? ''), a.data, note);
+      return text(`書きました：${a.key}`);
+    case 'import': {
+      const r = await importPlan(env, repo, as, a as never);
+      return text(`取り込みました：プロジェクト ${r.projects}・項目 ${r.items}`);
+    }
+    case 'log': {
+      const rows = await history(env, repo, a.id ? 'item:' + String(a.id) : undefined, Math.min(100, Number(a.limit) || 20));
+      if (!rows.length) return text('履歴はありません。');
+      return text(rows.map(r => {
+        const b = r.before ? JSON.parse(r.before) : null, f = r.after ? JSON.parse(r.after) : null;
+        const ch = b && f && typeof b === 'object' && typeof f === 'object' && r.target.startsWith('item:') ? Object.keys({ ...b, ...f }).filter(k => JSON.stringify(b[k]) !== JSON.stringify(f[k])).map(k => `${k}: ${JSON.stringify(b[k]) ?? '—'} → ${JSON.stringify(f[k]) ?? '—'}`).join('、') : b ? '書き換え' : '新しく';
+        return `${r.at.slice(0, 16).replace('T', ' ')} UTC ${r.by} ${r.target}：${ch}${r.note ? `（${r.note}）` : ''}`;
+      }).join('\n'));
+    }
+    case 'sync': {
+      const r = await syncGh(env, repo, true);
+      return text(`GitHub を読み直しました（${r.n} 件）`);
     }
     default:
-      throw new Error(`知らない道具です：${name}`);
+      return text(`「${action}」という action はありません。\n` + Object.entries(ACTIONS).map(([k, v]) => `- ${k}：${v}`).join('\n'), true);
   }
-}
-
-async function callEntry(env: Env, action: string, args: Record<string, unknown>) {
-  if (action === 'help' || !ACTIONS[action]) {
-    const head = action === 'help' ? '' : `「${action}」という action はありません。\n\n`;
-    return text(head + 'idea_flow の action（args は JSON のオブジェクトで渡す）\n' + Object.entries(ACTIONS).filter(([k]) => k !== 'help').map(([k, v]) => `- ${k}：${v.summary}`).join('\n'), action !== 'help');
-  }
-  if (ACTIONS[action].tool === 'map') return text(await mapAction(env, action, args));
-  return callTool(env, ACTIONS[action].tool, args);
 }
 
 async function handle(env: Env, m: Rpc) {
@@ -194,18 +175,16 @@ async function handle(env: Env, m: Rpc) {
   switch (m.method) {
     case 'initialize': {
       const want = String(m.params?.protocolVersion ?? '');
-      return ok(id, { protocolVersion: VERSIONS.includes(want) ? want : VERSIONS[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'idea-flow', version: '0.4.0' }, instructions: INSTRUCTIONS });
+      return ok(id, { protocolVersion: VERSIONS.includes(want) ? want : VERSIONS[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'idea-flow', version: '1.0.0' }, instructions: INSTRUCTIONS });
     }
     case 'ping': return ok(id, {});
-    case 'tools/list': return ok(id, { tools: [ENTRY, ...TOOLS] });
+    case 'tools/list': return ok(id, { tools: [ENTRY] });
     case 'tools/call': {
       const name = String(m.params?.name ?? '');
-      if (name !== ENTRY.name && !TOOLS.some(t => t.name === name)) return err(id, -32602, `知らない道具です：${name}`);
-      try {
-        const args = (m.params?.arguments ?? {}) as Record<string, unknown>;
-        if (name === ENTRY.name) return ok(id, await callEntry(env, String(args.action ?? 'help'), (args.args ?? {}) as Record<string, unknown>));
-        return ok(id, await callTool(env, name, args));
-      }
+      const args = (m.params?.arguments ?? {}) as Record<string, unknown>;
+      // 前の道具の名前で呼ばれたとき（古い会話）：工程表に替わったことを伝える
+      if (name !== ENTRY.name) return ok(id, text(`道具「${name}」は、idea-flow を工程表に置き換えたときに無くなりました。idea_flow の action="help" を使ってください。`, true));
+      try { return ok(id, await callEntry(env, String(args.action ?? 'help'), (args.args ?? {}) as Record<string, unknown>)); }
       catch (e) { return ok(id, text(e instanceof Error ? e.message : String(e), true)); }
     }
     case 'resources/list': return ok(id, { resources: [] });
@@ -215,7 +194,6 @@ async function handle(env: Env, m: Rpc) {
 }
 
 export async function handleMcp(req: Request, env: Env, token: string): Promise<Response> {
-  setOrigin(new URL(req.url).origin);
   if (!env.MCP_TOKEN || !safeEqual(token, env.MCP_TOKEN)) return new Response('Not found', { status: 404 });
   if (req.method === 'GET') return new Response('Method Not Allowed', { status: 405, headers: { allow: 'POST' } });
   if (req.method === 'DELETE') return new Response(null, { status: 204 });
@@ -232,3 +210,4 @@ export async function handleMcp(req: Request, env: Env, token: string): Promise<
   if (!out.length) return new Response(null, { status: 202 });
   return Response.json(Array.isArray(msg) ? out : out[0]);
 }
+
