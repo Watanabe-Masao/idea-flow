@@ -1,7 +1,7 @@
 // 画面の API。合言葉（ADMIN_TOKEN）が要る。書くのは基本コネクタから、画面からは差し込みと答えだけ。
 import type { Env } from './types.ts';
 import { errorJson, json, safeEqual } from './util.ts';
-import { addComment, answer, DEFAULT_REPO, history, interrupt, planView, syncGh } from './plan.ts';
+import { addComment, answer, DEFAULT_REPO, history, interrupt, listTalkSeen, markTalkSeen, planView, syncGh } from './plan.ts';
 import { REPO_RE } from './gh.ts';
 
 const isAdmin = (req: Request, env: Env) => {
@@ -19,6 +19,9 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
     if (req.method === 'GET' && p === '/api/repos') return json((await env.DB.prepare('SELECT DISTINCT repo FROM plan_projects ORDER BY repo').all<{ repo: string }>()).results.map(r => r.repo));
     if (req.method === 'GET' && p === '/api/plan') return json(await planView(env, repo));
     if (req.method === 'GET' && p === '/api/log') return json(await history(env, repo, url.searchParams.get('target') || undefined, Math.min(100, Number(url.searchParams.get('limit')) || 30)));
+    // 既読（端末をまたいで共有。読み手は今は渡辺さん一人）
+    if (req.method === 'GET' && p === '/api/seen') return json(await listTalkSeen(env));
+    if (req.method === 'POST' && p === '/api/seen') { const b = await req.json().catch(() => ({})) as Record<string, unknown>; await markTalkSeen(env, repo, String(b.thread ?? ''), String(b.upto ?? '')); return json({ ok: true }); }
     if (req.method === 'POST' && p === '/api/sync') return json(await syncGh(env, repo, true));
     // 画面から書けるのは3つだけ：差し込み（スマホからすぐ残す）・質問への答え・項目への書き込み
     if (req.method === 'POST' && (p === '/api/inbox' || p === '/api/answer' || p === '/api/comment')) {

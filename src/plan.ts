@@ -346,6 +346,20 @@ export async function listComments(env: Env, repo: string): Promise<Comment[]> {
   return (await env.DB.prepare('SELECT id, item, by, text, at FROM plan_comments WHERE repo = ? ORDER BY id').bind(repo).all<Comment>()).results;
 }
 
+/** トークの既読（読み手ごと・スレッドごと）。upto は大きい方を残す */
+export const READER = '渡辺さん';
+const THREAD_RE = /^@?[\w-]{1,64}$/;
+export async function listTalkSeen(env: Env, reader = READER): Promise<{ repo: string; thread: string; upto: string }[]> {
+  return (await env.DB.prepare('SELECT repo, thread, upto FROM talk_seen WHERE reader = ?').bind(reader).all<{ repo: string; thread: string; upto: string }>()).results;
+}
+export async function markTalkSeen(env: Env, repo: string, thread: string, upto: string, reader = READER) {
+  if (!THREAD_RE.test(thread)) throw new Error('thread が正しくありません');
+  const t = Date.parse(upto);
+  if (!/^\d{4}-\d\d-\d\dT/.test(upto) || Number.isNaN(t)) throw new Error('upto は日時（ISO）');
+  if (t > Date.now() + 5 * 60e3) throw new Error('upto が先の日時です');
+  await env.DB.prepare('INSERT INTO talk_seen (reader, repo, thread, upto, at) VALUES (?,?,?,?,?) ON CONFLICT (reader, repo, thread) DO UPDATE SET upto = MAX(upto, excluded.upto), at = excluded.at').bind(reader, repo, thread, upto, nowIso()).run();
+}
+
 /** 返事を待っている項目：いちばん新しい書き込みが渡辺さんのもの */
 export function awaitingReply(cs: Comment[]): Map<string, Comment[]> {
   const by = new Map<string, Comment[]>();
