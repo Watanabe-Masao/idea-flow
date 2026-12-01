@@ -28,6 +28,7 @@ for (const k of kinds) {
   after(() => b!.close());
 
   test(`${k}：トーク：アプリ → スレッド → メインで答える。未読と未回答は別、探す・済み・対応一覧`, async () => {
+    await fetch(`${URL0}__test/ask`);
     const { pg, errs } = await open(b!, 390);
     assert.match(await pg.locator('#nb-talk').innerText(), /^\d+$/, '下のタブに未読の数');
     const app = pg.locator('[data-app]').first();
@@ -66,6 +67,13 @@ for (const k of kinds) {
     assert.ok(await pg.locator('#room').isVisible(), '対応からスレッドへ');
     assert.match(await pg.locator('#room .pin').innerText(), /スクリーンショット/);
     await pg.click('#rmBack');
+    // ほかの端末（別の画面）で開いても、読んだところまでは未読にならない（既読は D1 で共有）
+    await pg.waitForTimeout(300);
+    const other = await open(b!, 1024);
+    await other.pg.locator('[data-app]').first().click();
+    assert.equal(await other.pg.locator('[data-room="@main"] .badge').count(), 0, '別の端末でもメインは既読');
+    assert.ok(await other.pg.locator('[data-room="@main"] .t-q').count() === 1, '未回答の札は残る');
+    assert.deepEqual(other.errs, []); await other.pg.close();
     const over = await pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(over <= 0, `横にはみ出していない（${over}px）`);
     assert.deepEqual(errs, []);

@@ -311,6 +311,7 @@ async function boot() {
   $("#repo").onchange = () => useRepo($("#repo").value);
   $("#msg").textContent = "読んでいます…";
   // トークの入口と対応一覧はアプリをまたぐので、全部のリポジトリを読む（読めなかったものは飛ばす）
+  await loadSeen();
   const vs = await Promise.all((repos.length ? repos : [REPO]).map((r) => fetchPlan(r).catch((e) => (r === REPO ? Promise.reject(e) : null))));
   const next = {};
   vs.forEach((v) => { if (!v) return; TODAY = v.today; next[unesc(v.repo)] = model(v); });
@@ -331,9 +332,17 @@ const fromMe = (c) => c.by.startsWith("渡辺さん");
    未回答（質問）・返事待ち（書き込み）は対応の状態、判断待ち・渡辺さんの番は工程の状態。対応一覧ではこの二つを混ぜない ---- */
 let ROOM = null, MODE = null, PICK = null, TV = "home", SEG = "apps", ACHIP = "all", SHOWDONE = false, QTEXT = "", RENDERED_TAB = false, LOGS = {};
 let MODELS = {};
-let SEEN = {}; try { SEEN = JSON.parse(localStorage.getItem("idea-flow-seen") || "{}"); } catch {}
+try { localStorage.removeItem("idea-flow-seen"); } catch {}
+// 既読は D1 に持つ（③。iPhone と PC で同じ）。値は「そのスレッドで最後に見たメッセージの時刻」（サーバーの時刻）。端末の時計は使わない
+let SEEN = {};
 const seenOf = (repo, k) => SEEN[repo + "|" + k] || "";
-const markSeen = (repo, k) => { SEEN[repo + "|" + k] = new Date().toISOString(); try { localStorage.setItem("idea-flow-seen", JSON.stringify(SEEN)); } catch {} };
+async function loadSeen() { try { const xs = await api("/api/seen"); const m = {}; xs.forEach((r) => { m[r.repo + "|" + r.thread] = r.upto; }); SEEN = m; } catch {} }
+function markSeen(repo, k) {
+ const t = MODELS[repo] && MODELS[repo].threads.find((y) => y.key === k);
+ const upto = t && t.last ? t.last.at : ""; if (!upto || upto <= seenOf(repo, k)) return;
+ SEEN[repo + "|" + k] = upto;
+ fetch("/api/seen?repo=" + encodeURIComponent(repo), { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + TOK }, body: JSON.stringify({ thread: k, upto }) }).catch(() => {});
+}
 const unesc = (t) => String(t).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
 const WD = "日月火水木金土";
 const dkey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -483,6 +492,7 @@ function openRoom(key, push = true, pick = null) {
 }
 function closeRoom() { ROOM = null; MODE = null; PICK = null; $("#room").hidden = true; document.body.style.overflow = ""; renderTalk(); }
 function rebuild(repo) { if (MODELS[repo]) MODELS[repo] = model(MODELS[repo].v); renderTalk(); }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && TOK && Object.keys(MODELS).length && !ROOM) boot(); });
 window.addEventListener("popstate", () => { if (!$("#sheet").hidden) $("#sheet").hidden = true; if (ROOM) closeRoom(); else if (TV === "repo") { TV = "home"; renderTalk(); } });
 const itag = (id) => { const x = MODELS[REPO] && MODELS[REPO].byId[id]; return id && x ? `<button class="itag" data-item="${id}">${id}　${x.t}</button>` : ""; };
 function bubble(m, showTag) {

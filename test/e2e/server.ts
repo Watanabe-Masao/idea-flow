@@ -15,6 +15,8 @@ export async function start(port = 8788): Promise<Server> {
   const pub = new URL('../../public/', import.meta.url);
   const srv = createServer(async (req, res) => {
     const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
+    // 試験だけの入口：メインから質問を1つ足す（既読は D1 で共有されるので、ブラウザごとの回に新しい未読を置く）
+    if (req.url!.startsWith('/__test/ask')) { await ask(env, REPO, 'メイン', `試験の質問 ${Date.now()}`, { options: ['はい', 'あとで'] }); res.writeHead(200); res.end('ok'); return; }
     if (req.url!.startsWith('/api/')) {
       const r = new Request(`http://localhost:${port}${req.url}`, { method: req.method, headers: req.headers as HeadersInit, body: ['GET', 'HEAD'].includes(req.method!) ? undefined : Buffer.concat(chunks) });
       const out = await handleApi(r, env);

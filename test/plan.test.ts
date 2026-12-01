@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeEnv } from './fakeenv.ts';
 import { REPO, SEED, fakeGitHub } from './fixture.ts';
-import { addItem, answer, ask, ciResult, effective, history, importPlan, interrupt, markSeen, mergedSince, planView, resume, setItem, setProject, tasksOf, type Item } from '../src/plan.ts';
+import { addItem, answer, ask, ciResult, effective, history, importPlan, interrupt, listTalkSeen, markSeen, markTalkSeen, mergedSince, planView, resume, setItem, setProject, tasksOf, type Item } from '../src/plan.ts';
 
 const setup = async () => { const env = fakeEnv() as any; await importPlan(env, REPO, 'メイン', SEED as never); return env; };
 
@@ -142,4 +142,18 @@ test('CI の結果のまとめ方', () => {
   assert.equal(ciResult([{ name: 'a', status: 'in_progress', conclusion: null }]).result, '未確認');
   assert.equal(ciResult([{ name: 'a', status: 'completed', conclusion: 'skipped' }]).result, '未確認');
   assert.equal(ciResult([{ name: 'a', status: 'completed', conclusion: 'cancelled' }]).result, '不合格');
+});
+
+test('トークの既読：スレッドごとに大きい方を残し、読み手ごとに分ける。先の日時・変な thread は断る', async () => {
+  const env = fakeEnv();
+  await markTalkSeen(env, REPO, 'ui', '2026-12-01T10:00:00.000Z');
+  await markTalkSeen(env, REPO, 'ui', '2026-12-01T09:00:00.000Z'); // 遅れて届いた古い既読では戻らない
+  await markTalkSeen(env, REPO, '@main', '2026-12-01T08:00:00.000Z');
+  await markTalkSeen(env, REPO, 'ui', '2026-12-01T07:00:00.000Z', 'ほかの人');
+  const xs = (await listTalkSeen(env)).map((r) => ({ ...r }));
+  assert.deepEqual(xs.sort((a, b) => a.thread.localeCompare(b.thread)), [{ repo: REPO, thread: '@main', upto: '2026-12-01T08:00:00.000Z' }, { repo: REPO, thread: 'ui', upto: '2026-12-01T10:00:00.000Z' }]);
+  assert.equal((await listTalkSeen(env, 'ほかの人'))[0].upto, '2026-12-01T07:00:00.000Z');
+  await assert.rejects(markTalkSeen(env, REPO, 'ui', '2099-01-01T00:00:00.000Z'), /先の日時/);
+  await assert.rejects(markTalkSeen(env, REPO, 'a b', '2026-12-01T10:00:00.000Z'), /thread/);
+  await assert.rejects(markTalkSeen(env, REPO, 'ui', 'きのう'), /ISO/);
 });
