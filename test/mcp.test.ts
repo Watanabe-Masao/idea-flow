@@ -1,64 +1,52 @@
+// コネクタ：合言葉・入口は idea_flow ひとつ・読む・書く（ほかのスレッドは自分の状態だけ）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeEnv } from './fakeenv.ts';
-import { saveSource, syncRules } from '../src/rules.ts';
 import { handleMcp } from '../src/mcp.ts';
-import { termsOf } from '../src/rules-parse.ts';
+import { REPO, SEED, fakeGitHub } from './fixture.ts';
 
 const rpc = async (env: never, body: unknown, token = 'tok') => {
   const r = await handleMcp(new Request('https://x/mcp/' + token, { method: 'POST', body: JSON.stringify(body) }), env, token);
   return { status: r.status, json: r.status === 200 ? await r.json() as any : null };
 };
-const call = async (env: never, name: string, args: Record<string, unknown> = {}) =>
-  (await rpc(env, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args } })).json.result;
+const call = async (env: never, action: string, args: Record<string, unknown> = {}) => {
+  const r = (await rpc(env, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'idea_flow', arguments: { action, args } } })).json.result;
+  return { text: r.content[0].text as string, error: !!r.isError };
+};
 
-test('言葉の取り出し：識別子とかぎかっこ', () => {
-  const t = termsOf('慣れ-D は「手前の平均」で、L1・L2 と history.long.mean を使う');
-  assert.ok(t.has('手前の平均') && t.has('L1') && t.has('history.long.mean'));
-  assert.ok(!t.has('D'));
+test('MCP：合言葉・初期化・道具はひとつ', async () => {
+  const env = fakeEnv();
+  assert.equal((await rpc(env, { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, 'bad')).status, 404);
+  const init = await rpc(env, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
+  assert.equal(init.json.result.protocolVersion, '2025-06-18');
+  assert.match(init.json.result.instructions, /工程表/);
+  assert.equal((await rpc(env, { jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
+  const tools = (await rpc(env, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json.result.tools;
+  assert.deepEqual(tools.map((t: { name: string }) => t.name), ['idea_flow']);
+  const old = (await rpc(env, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'rules_overview', arguments: {} } })).json.result;
+  assert.ok(old.isError); assert.match(old.content[0].text, /工程表に置き換えた/);
 });
 
-test('MCP：合言葉・初期化・道具・読むだけの道具で見える化の結果を読める', async () => {
-  const files: Record<string, string> = {
-    'docs/design.md': '# デザイン\n## 文字\n- 文字は Noto Sans JP を使う。小さい文字は出さない\n- 今回は表の列を増やさない\n',
-    'docs/story.md': '# 絵本\n## 文字\n- 文字は Noto Sans JP を使う。小さい文字は出さない\n',
-  };
-  const real = globalThis.fetch;
-  globalThis.fetch = (async (u: string | URL) => {
-    const url = new URL(String(u));
-    if (url.pathname.includes('/git/trees/')) return Response.json({ truncated: false, tree: Object.keys(files).map(p => ({ path: p, type: 'blob', sha: 'x' })) });
-    const m = url.pathname.match(/\/contents\/(.+)$/);
-    return m ? new Response(files[decodeURIComponent(m[1])]) : new Response('nf', { status: 404 });
-  }) as typeof fetch;
+test('MCP：取り込み → 読む → 自分の担当 → 書く → 履歴', async () => {
+  const undo = fakeGitHub();
   try {
     const env = fakeEnv();
-    assert.equal((await rpc(env, { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, 'bad')).status, 404);
-    const init = await rpc(env, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
-    assert.equal(init.json.result.protocolVersion, '2025-06-18');
-    assert.match(init.json.result.instructions, /決めるのは人/);
-    assert.equal((await rpc(env, { jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
-    const tools = (await rpc(env, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json.result.tools;
-    assert.equal(tools[0].name, 'idea_flow');
-    assert.deepEqual(tools.slice(1).map((t: any) => t.name), ['rules_overview', 'list_rule_findings', 'read_rule_doc', 'search_rules']);
-    assert.ok(tools.filter((t: any) => !['propose_scope_change', 'idea_flow'].includes(t.name)).every((t: any) => t.annotations.readOnlyHint));
-    assert.match((await call(env, 'idea_flow', { action: 'help' })).content[0].text, /- search：意味の近い決まり/);
-    assert.equal((await call(env, 'idea_flow', { action: 'nope' })).isError, true);
-    assert.match((await call(env, 'rules_overview')).content[0].text, /まだ何も取り込まれていません/);
-    await saveSource(env, 'o/r', Object.keys(files));
-    await syncRules(env, 'o/r');
-    const ov = (await call(env, 'rules_overview')).content[0].text;
-    assert.match(ov, /1\. 決まりが Claude に自動では届いていません/);
-    assert.match(ov, /次の一手：/);
-    assert.ok(!/docs\/design.md［/.test(ov), '文書の一覧は docs=true のときだけ');
-    assert.match((await call(env, 'rules_overview', { docs: true })).content[0].text, /docs\/design.md［渡さないと届かない］決まり 2/);
-    assert.match((await call(env, 'list_rule_findings', { kind: 'no_entry', repo: 'o/r' })).content[0].text, /渡さないと届かない文書 2件/);
-    const fl = (await call(env, 'list_rule_findings', { kind: 'duplicate' })).content[0].text;
-    assert.match(fl, /\[同じことが2か所\] key=duplicate\|/);
-    assert.match(fl, /docs\/story.md:3/);
-    const rd = (await call(env, 'read_rule_doc', { repo: 'o/r', path: 'docs/design.md' })).content[0].text;
-    assert.match(rd, /## 文字\n3: 文字は Noto Sans JP/);
-    assert.equal((await call(env, 'read_rule_doc', { repo: 'o/r', path: 'x.md' })).isError, true);
-    assert.match((await call(env, 'search_rules', { query: '文字は Noto Sans JP' })).content[0].text, /近さ/);
-    assert.match((await call(env, 'idea_flow', { action: 'read_doc', args: { repo: 'o/r', path: 'docs/design.md' } })).content[0].text, /## 文字/);
-  } finally { globalThis.fetch = real; }
+    assert.match((await call(env, 'read')).text, /まだ工程がありません/);
+    assert.ok((await call(env, 'import', { as: '調査', ...SEED })).error);
+    assert.match((await call(env, 'import', { as: 'メイン', ...SEED })).text, /項目 5/);
+    const all = (await call(env, 'read')).text;
+    assert.match(all, /■ 1日の画面/); assert.match(all, /\[moon-1\] 払う試験を直す　レビュー待ち（自動：PR #652/);
+    assert.doesNotMatch(all, /\[ui-1\]/, '済みは project を指定しないと出ない');
+    assert.match((await call(env, 'read', { id: 'ui-3' })).text, /待っている工程：\n  ← \[ui-2\]/);
+    assert.match((await call(env, 'mine', { as: '満月の物語' })).text, /担当（1）/);
+    assert.match((await call(env, 'mine', { as: '渡辺さん' })).text, /お願い：気になる所/);
+    assert.match((await call(env, 'today')).text, /レビュー待ち/);
+    const no = await call(env, 'set', { as: '満月の物語', id: 'moon-1', from: '2026-12-02' });
+    assert.ok(no.error); assert.match(no.text, /メインに頼む/);
+    assert.match((await call(env, 'set', { as: '満月の物語', id: 'moon-1', s: 'review', note: 'PR を出した' })).text, /書きました/);
+    assert.match((await call(env, 'add', { as: 'メイン', project: 'moon', item: { t: '整理', kind: 'ops' } })).text, /\[moon-3\]/);
+    assert.match((await call(env, 'log', { id: 'moon-1' })).text, /満月の物語 item:moon-1：s: "doing" → "review"/);
+    assert.match((await call(env, 'fields')).text, /review=レビュー待ち/);
+    assert.ok((await call(env, 'nope')).error);
+  } finally { undo(); }
 });

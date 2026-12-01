@@ -1,132 +1,379 @@
 <!DOCTYPE html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>idea-flow</title>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>idea-flow 工程表</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#fff,#1f2327);--ink:light-dark(#0d0f11,#eef1f3);--mute:light-dark(#5b646c,#97a1aa);--line:light-dark(#b7c0c7,#353b41);--red:#e8251a;--soft:light-dark(#eef1f3,#262b30)}
+/* idea-flow：工程表（2026-12-01 に地図から置き換えた）。データは D1（コネクタで Claude が書く）、状態は GitHub の PR からも決まる。
+   時系列（ガント）→ 工程を押すと下のカード（待っている相手・前提・品質確認）→ 品質項目の正本と、それを使った工程。 */
+:root{--bg:#eef2f6;--card:#fff;--ink:#14203a;--mute:#5b6779;--rule:#dfe5ec;--soft:#f3f6fa;--accent:#1d4fb8;--accent-soft:#e6eefb;--done:#1f7a5a;--done-soft:#e3f3ec;--doing:#b7791f;--doing-soft:#fbf0dc;--plan:#8a97a8;--judge:#c0392b;--judge-soft:#fbe7e4;--wait:#6b5fb5;--wait-soft:#ecebf8;--today:#c0392b;--onfill:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d121a;--card:#151c27;--ink:#e6ebf3;--mute:#9aa5b5;--rule:#283142;--soft:#1b2331;--accent:#7aa5ff;--accent-soft:#1c2a44;--done:#4cc79a;--done-soft:#163027;--doing:#f0b43a;--doing-soft:#33280f;--plan:#6f7c8f;--judge:#ff7a6e;--judge-soft:#3a1c19;--wait:#a99cff;--wait-soft:#25223f;--today:#ff7a6e;--onfill:#0d121a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0d121a;--card:#151c27;--ink:#e6ebf3;--mute:#9aa5b5;--rule:#283142;--soft:#1b2331;--accent:#7aa5ff;--accent-soft:#1c2a44;--done:#4cc79a;--done-soft:#163027;--doing:#f0b43a;--doing-soft:#33280f;--plan:#6f7c8f;--judge:#ff7a6e;--judge-soft:#3a1c19;--wait:#a99cff;--wait-soft:#25223f;--today:#ff7a6e;--onfill:#0d121a;color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
-.wrap{max-width:1000px;margin:0 auto;padding:clamp(16px,3vw,32px) max(4vw,12px)}
-h1{font-size:clamp(24px,4vw,34px);line-height:1.1;margin:0 0 4px}
-.sub{color:var(--mute);font-size:14px;margin:0}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:14px}
-.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
-.btn,.tab{font:inherit;font-size:14px;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
-.tab{border-radius:999px;border-color:var(--line);background:var(--panel)}.tab[aria-selected=true],.btn.p{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.btn:disabled{opacity:.5}
-.btn.s{min-height:36px;font-size:13px;padding:0 10px}.badge.k{background:transparent;border:1px dashed var(--line);color:var(--mute)}
-input{font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
-.fig{position:relative}.fig svg{display:block;width:100%}
-.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);padding:6px 4px 0}
-.pop{position:absolute;z-index:5;width:min(360px,calc(100% - 16px));background:var(--panel);border:1px solid var(--ink);border-radius:12px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:14px}
-.pop ul,.items{list-style:none;margin:0;padding:0}.pop ul{max-height:300px;overflow:auto}
-.pop li,.items li{padding:8px 0;border-top:1px solid var(--line);font-size:14px}
-small{display:block;color:var(--mute);font-size:12px}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
-h2{font-size:20px;line-height:1.25;margin:0}h3{font-size:14px;color:var(--mute);font-weight:500;margin:14px 0 4px}
-.badge{font-size:12px;padding:2px 9px;border-radius:999px;background:var(--soft);white-space:nowrap}.badge.r{background:var(--red);color:#fff}
-table{border-collapse:collapse;font-size:13px;width:100%}td,th{padding:4px 6px;border-top:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
-.scroll{overflow-x:auto}a{color:inherit}
-#msg{font-size:14px;min-height:20px;margin-top:8px}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-left:auto}.seg button{font:inherit;font-size:13px;min-height:40px;padding:0 12px;border:0;background:transparent;color:var(--ink);cursor:pointer}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-.q{font-size:18px;line-height:1.45;margin:6px 0 2px}.to{font-size:16px;margin:12px 0 4px}.prog{height:4px;background:var(--soft);border-radius:2px;overflow:hidden;margin:6px 0 10px}.prog i{display:block;height:100%;background:var(--ink)}
-.big{flex:1;min-height:52px;font-size:16px}select{font:inherit;font-size:15px;min-height:44px;padding:0 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);width:100%}
-.alts{display:flex;flex-direction:column;gap:6px;margin-top:6px}.alts .btn{text-align:left;min-height:44px;padding:6px 12px;line-height:1.35}
-</style></head><body><div class="wrap">
-<h1>idea-flow</h1>
-<p class="sub">開発の地図：機能ごとの作業・Issue の経過・決まりの文書を、GitHub から読んで見えるようにする道具。Claude も同じ地図を読んでから作業する。</p>
-<div class="card" id="gate" hidden><label for="tok" class="sub">合言葉（ADMIN_TOKEN）</label><div class="row"><input id="tok" type="password" autocomplete="current-password" style="flex:1"><button class="btn p" id="saveTok">使う</button></div></div>
-<div id="msg" aria-live="polite"></div>
-<section id="v-rules"><div class="card" id="rules"></div></section>
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1180px;margin:0 auto;padding-block:20px 120px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header .app{font-weight:700;font-size:20px;letter-spacing:.01em}
+header .app small{font-weight:500;font-size:12px;color:var(--mute);margin-left:8px;border:1px solid var(--rule);border-radius:999px;padding:1px 8px}
+header .repo{color:var(--mute);font-size:13px;margin-top:10px}
+h1{font-size:clamp(26px,5vw,34px);line-height:1.2;margin:2px 0 4px}
+.asof{color:var(--mute);font-size:13px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:14px 0}
+.kpi{background:var(--card);border-radius:14px;padding:10px 14px;border:1px solid var(--rule);text-align:left;font:inherit;color:inherit;cursor:pointer;min-height:44px}
+.kpi b{display:block;font-size:24px;font-variant-numeric:tabular-nums;line-height:1.2}
+.kpi span{font-size:13px;color:var(--mute)}
+.kpi.judge b{color:var(--judge)}.kpi.wait b{color:var(--wait)}.kpi.stale b{color:var(--doing)}
+.tabs{display:flex;background:var(--soft);border-radius:14px;padding:4px;gap:4px;margin:6px 0 14px;position:sticky;top:env(safe-area-inset-top,0px);z-index:5;border:1px solid var(--rule)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.tabs button{flex:1;border:0;background:transparent;font:inherit;font-size:13.5px;line-height:1.3;font-weight:700;color:var(--mute);border-radius:10px;min-height:44px;cursor:pointer}
+.tabs button[aria-selected="true"]{background:var(--ink);color:var(--bg)}
+.card{background:var(--card);border-radius:18px;border:1px solid var(--rule);padding:14px 16px;margin-bottom:12px}
+.range{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.range b{font-variant-numeric:tabular-nums}
+.icon{border:0;background:transparent;color:var(--accent);font-size:22px;min-width:44px;min-height:44px;cursor:pointer;border-radius:10px}
+.icon:disabled{color:var(--rule);cursor:default}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.seg button{border:1px solid var(--rule);background:var(--card);color:var(--ink);font:inherit;font-size:13px;border-radius:999px;padding:0 12px;min-height:44px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:700}
+.gwrap{overflow-x:auto;margin:0 -4px}
+.gantt{position:relative;min-width:560px;font-size:12px}
+.gh,.gr{display:grid;grid-template-columns:minmax(120px,32%) 1fr;align-items:stretch}
+.gh{color:var(--mute);font-size:11.5px;border-bottom:1px solid var(--rule)}
+.gh .lbl{padding:4px 6px;font-weight:700}
+.gr{cursor:pointer;border-radius:10px}
+.gr:hover{background:var(--soft)}
+.gr.sel{background:var(--accent-soft)}
+.gr .lbl{padding:6px 6px;font-size:12.5px;line-height:1.35}
+.gr .lbl .flag{color:var(--judge);font-weight:700}
+.track{position:relative;min-height:32px}
+.col{position:absolute;top:0;bottom:0;border-left:1px solid var(--rule)}
+.coll{position:absolute;top:4px;transform:translateX(-50%);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tl{position:absolute;top:0;bottom:0;border-left:2px solid var(--today);z-index:2}
+.bar{position:absolute;top:50%;height:12px;margin-top:-6px;border-radius:999px}
+.bar.done{background:var(--done)}.bar.doing{background:var(--doing)}.bar.plan{border:1.5px dashed var(--plan);background:transparent}
+.bar.review{background:var(--accent-soft);border:1.5px solid var(--accent)}.bar.stop{background:var(--soft);border:1.5px solid var(--rule)}.bar.wait{background:var(--wait-soft);border:1.5px solid var(--wait)}.bar.judge{background:var(--judge-soft);border:1.5px solid var(--judge)}
+.dot{position:absolute;top:50%;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:var(--accent);z-index:3}
+.dia{position:absolute;top:50%;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;transform:rotate(45deg);background:var(--done);z-index:3}
+.dia.date{background:var(--ink)}.dia.judge{background:var(--judge)}
+.off{position:absolute;top:50%;transform:translateY(-50%);font-size:11px;color:var(--mute);white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute);margin-top:10px}
+.legend i{display:inline-block;vertical-align:-1px;margin-right:4px}
+.ld{width:10px;height:10px;border-radius:50%;background:var(--accent)}.lm{width:9px;height:9px;transform:rotate(45deg);background:var(--done)}
+.lb{width:18px;height:9px;border-radius:999px}
+/* bottom sheet */
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:20;padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px));padding-bottom:calc(12px + env(safe-area-inset-bottom,0px));pointer-events:none}
+.sheet .in{max-width:760px;margin:0 auto;background:var(--card);border:1px solid var(--rule);border-radius:20px;box-shadow:0 10px 40px rgba(10,20,40,.22);padding:14px 16px;max-height:70vh;overflow:auto;pointer-events:auto}
+.sh-top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.sh-top small{color:var(--accent);font-weight:700}
+.sh-top h3{margin:2px 0 6px;font-size:19px;line-height:1.35;text-wrap:balance}
+.close{border:0;background:var(--soft);color:var(--ink);border-radius:999px;min-width:44px;min-height:44px;font-size:18px;cursor:pointer}
+.pill{display:inline-block;border-radius:999px;padding:1px 10px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.p-done{background:var(--done-soft);color:var(--done)}.p-doing{background:var(--doing-soft);color:var(--doing)}.p-plan{background:var(--soft);color:var(--mute)}
+.p-wait{background:var(--wait-soft);color:var(--wait)}.p-review{background:var(--accent-soft);color:var(--accent)}.kd{display:inline-block;font-size:11.5px;border:1px solid var(--rule);border-radius:6px;padding:0 6px;color:var(--mute);margin-left:4px;white-space:nowrap}.auto{font-size:12px;color:var(--accent)}.p-judge{background:var(--judge-soft);color:var(--judge)}.p-date{background:var(--soft);color:var(--ink)}
+.box{border:1px solid var(--rule);border-radius:14px;padding:10px 12px;margin-top:10px}
+.box h4{margin:0 0 4px;font-size:13px;color:var(--mute);font-weight:700;letter-spacing:.03em}
+.box ul{margin:0;padding-left:1.1em}.box li{margin:2px 0}
+.prem li.moved{color:var(--doing)}.prem li.moved::marker{content:"⚠ "}
+.qrow{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--rule);border-radius:12px;padding:8px 10px;margin-top:6px;cursor:pointer;min-height:44px;background:var(--card);width:100%;font:inherit;color:inherit;text-align:left}
+.qrow:hover{background:var(--soft)}
+.qrow .qid{font-size:12px;color:var(--mute)}
+.qrow b{display:block;font-size:14.5px}
+.mute{color:var(--mute)}
+.list .item{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--rule);border-radius:14px;padding:10px 12px;margin-top:8px;cursor:pointer;min-height:44px}
+.list .item:hover{background:var(--soft)}
+.list .item .row{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
+.list .item small{color:var(--mute)}
+.grp{margin-top:18px}
+.grp h2{font-size:17px;margin:0 0 2px;display:flex;align-items:center;gap:8px}
+.grp p{margin:0;color:var(--mute);font-size:13px;max-width:70ch}
+.edge{font-size:13px;color:var(--mute)}
+.edge a,.link{color:var(--accent);cursor:pointer;text-decoration:none;font-weight:700;background:none;border:0;font:inherit;padding:0}
+.qa-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
+.note{font-size:13px;color:var(--mute);background:var(--soft);border-radius:12px;padding:10px 12px;margin-top:12px}
+.gproj{grid-column:1/-1;display:flex;justify-content:flex-start;align-items:center;gap:4px 12px;flex-wrap:wrap;position:sticky;left:0;width:min(100%,calc(100vw - 56px));border:0;background:transparent;font:inherit;text-align:left;cursor:pointer;min-height:44px;padding:8px 6px 2px;color:var(--accent)}
+.gp-name{font-weight:700;font-size:13.5px}.gp-sum{font-size:12px;color:var(--mute);display:flex;align-items:center;gap:6px}
+.meter{display:inline-flex;gap:2px;vertical-align:middle}.meter i{width:14px;height:7px;border-radius:2px;background:var(--rule)}
+.meter i.done{background:var(--done)}.meter i.doing{background:var(--doing)}
+.step summary{cursor:pointer;list-style:none}.step summary::-webkit-details-marker{display:none}
+.st-head{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline}.st-head span{font-size:12px}
+.st-sum{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);margin-top:4px}
+.st-here{margin-top:6px;font-size:14px;background:var(--accent-soft);color:var(--accent);border-radius:10px;padding:6px 10px;font-weight:700}
+.st-here.done{background:var(--done-soft);color:var(--done)}
+.goals{list-style:none;padding:0;margin:10px 0 6px}.goals li{display:flex;gap:8px;padding:3px 0;font-size:14px}
+.goals li span{width:1.2em;flex:none;text-align:center;font-weight:700}.goals li.done{color:var(--mute)}.goals li.done span{color:var(--done)}.goals li.doing span{color:var(--doing)}
+.st-list{border-top:1px solid var(--rule);margin-top:6px}
+.st-row{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--rule);background:transparent;font:inherit;color:inherit;text-align:left;padding:8px 2px;min-height:44px;cursor:pointer}
+.st-row:hover{background:var(--soft)}.st-t{font-size:13.5px;line-height:1.4}.st-w{font-size:12px;color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+.gl{color:var(--accent);font-weight:700;text-decoration:underline;text-underline-offset:2px;padding:6px 2px;margin:-6px 0}
+.iss{border-top:1px solid var(--rule);padding:6px 0}.iss:first-of-type{border-top:0}.iss summary{cursor:pointer;font-size:14px;line-height:1.5;min-height:32px}
+.iss summary .mute{font-size:12px}
+.tasks{list-style:none;padding:0;margin:4px 0 2px}.tasks li{display:flex;gap:6px;font-size:13.5px;padding:3px 0;line-height:1.45}
+.tasks li > span:first-child{flex:none;width:1.2em}.tasks li .tx{flex:1;min-width:0;overflow-wrap:anywhere}.tasks li.done{color:var(--mute)}.tasks li.done span{color:var(--done)}
+.mg{margin-top:14px}.mg h3{margin:0;font-size:15px}.mg p{margin:2px 0 0;font-size:12.5px}
+.mine{margin:4px 0 12px;border-color:var(--accent)}.mine h2{font-size:17px;margin:0}.mine h2 .mute{font-size:14px}.mine p{margin:2px 0 0;font-size:13px}
+[hidden]{display:none!important}
+.gate{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.gate input{flex:1;font:inherit;font-size:16px;padding:10px;border:1px solid var(--rule);border-radius:10px;background:var(--card);color:var(--ink);min-height:44px}.gate button,.btn{font:inherit;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+#msg{font-size:14px;min-height:20px;margin-top:6px;color:var(--mute)}
+select{font:inherit;font-size:14px;min-height:44px;padding:0 8px;border:1px solid var(--rule);border-radius:10px;background:var(--card);color:var(--ink)}
+</style>
+
+<div class="wrap">
+ <header>
+  <div class="app">idea-flow <small>工程表</small></div>
+  <div class="repo"><select id="repo" aria-label="リポジトリ"></select></div>
+  <h1>工程と進み具合</h1>
+  <div class="asof" id="asof"></div>
+ </header>
+ <div class="card gate" id="gate" hidden><label for="tok" class="mute">合言葉（ADMIN_TOKEN）</label><input id="tok" type="password" autocomplete="current-password"><button id="saveTok">使う</button></div>
+ <div id="msg" aria-live="polite"></div>
+ <div class="kpis" id="kpis"></div>
+ <section class="card mine" id="mine"></section>
+ <div class="tabs" role="tablist">
+  <button role="tab" id="t-time" aria-selected="true">時系列</button>
+  <button role="tab" id="t-stop" aria-selected="false">止まり</button>
+  <button role="tab" id="t-link" aria-selected="false">つながり</button>
+  <button role="tab" id="t-qa" aria-selected="false">品質項目</button>
+ </div>
+ <section id="v-time"></section>
+ <section id="v-stop" hidden></section>
+ <section id="v-link" hidden></section>
+ <section id="v-qa" hidden></section>
 </div>
+<div class="sheet" id="sheet" hidden><div class="in" id="sheet-in"></div></div>
+
 <script>
 {
-const $=s=>document.querySelector(s);
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let TOK='';try{TOK=localStorage.getItem('idea-flow-token')||''}catch(e){}
-async function api(path,opt={}){const r=await fetch(path,{...opt,headers:{'content-type':'application/json',authorization:'Bearer '+TOK,...(opt.headers||{})}});
- if(r.status===401){$('#gate').hidden=false;throw new Error('合言葉を入れてください')}const b=await r.json();if(!r.ok)throw new Error(b.error||r.status);return b}
-const say=t=>{$('#msg').textContent=t};
-// ── 決まりの診断（#7・#8） ──
-let RV=null,RDOC=null,ROPEN=new Set(),RREPO='',RSUB='today';
-const APPLIES={always:'自動で届く',role:'役割として届く',skill:'場面に合えば届く（スキル）',referenced:'渡さないと届かない'};
-const FK={no_entry:'入口が無い',unreferenced:'入口からたどれない',duplicate:'同じことが2か所',definition:'同じ言葉を2か所で説明',conflict:'食い違いかもしれない',temporary:'終わったかもしれない',skill_overlap:'似た場面で呼ばれるスキル',dead_ref:'もう無いファイルを指している',skill_unused:'使っていない技術向けのスキル',orphan:'どこからも案内されていない'};
-let CATS=[];
-async function loadRules(){const [r,c]=await Promise.all([api('/api/rules'),api('/api/catalogs').catch(()=>[])]);RV=r;CATS=c;rulesView()}
-const ritem=id=>RV.items.find(i=>i.id===id),rdoc=id=>RV.docs.find(d=>d.id===id);
-const ghLink=(d,line)=>{const s=RV.sources.find(x=>x.repo===d.repo);return`https://github.com/${d.repo}/blob/${s?s.branch:'main'}/${d.path}${line?'#L'+line:''}`};
-const fRepo=f=>{const d=rdoc(f.a)||rdoc((ritem(f.a)||{}).doc);return d?d.repo:(f.a.includes('|')?f.a.split('|')[0]:null)};
-function ruleCard(it){const d=rdoc(it.doc);return`<div style="padding:6px 0"><p style="margin:0">${esc(it.text)}</p><small>${esc(d.path)}${it.heading?' › '+esc(it.heading):''} ・ <a href="${esc(ghLink(d,it.line))}" target="_blank" rel="noopener">${it.line}行目</a></small></div>`}
-const ghFile=(repo,path,line)=>{const s=(RV.sources||[]).find(x=>x.repo===repo);return`https://github.com/${repo}/blob/${encodeURIComponent((s&&s.branch)||'main')}/${path.split('/').map(encodeURIComponent).join('/')}${line?'#L'+line:''}`};
-// 見つかった問題から、そのリポジトリの Issue の下書きを GitHub で開く（#9）。立てるかどうかは人が GitHub で決める（この道具は書かない）
-function issueDraft(f){const repo=fRepo(f);if(!repo)return'';
- const where=it=>{if(!it)return'';const d=rdoc(it.doc);return d?`- ${d.path} ${it.line}行目：${it.text}\n  ${ghLink(d,it.line)}`:''};
- const A=ritem(f.a),B=f.b?ritem(f.b):null,dA=rdoc(f.a),dB=f.b?rdoc(f.b):null;
- const lines=[A?where(A):'',B?where(B):'',!A&&dA?`- ${dA.path}`:'',!B&&dB?`- ${dB.path}`:'',f.detail&&f.detail.path?`- ${f.detail.path}`:'',...(f.detail&&f.detail.refs||[]).map(r=>`- ${r.line}行目 → ${r.ref} は無い`),...(f.detail&&f.detail.docs||[]).map(x=>`- ${x}`)].filter(Boolean);
- const head=(A&&rdoc(A.doc)||dA||{}).path||(f.detail&&f.detail.path)||'';
- const title=`決まりと文書：「${FK[f.kind]||f.kind}」を確かめて直す${head?`（${head}）`:''}`;
- const body=`機能：決まりと文書\n閉じる条件：この問題が idea-flow の文書の画面に出なくなる（直すか、「問題ではない」にする）\n\nidea-flow の文書の画面で見つかった問題：${FK[f.kind]||f.kind}${f.score?`（近さ ${(+f.score).toFixed(2)}）`:''}\n${lines.join('\n')}`.slice(0,3000);
- return`https://github.com/${repo}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`}
-function findingHtml(f){let body='';
- if(f.kind==='no_entry'){body=`<p style="margin:4px 0">渡さないと届かない文書：${f.detail.docs.map(esc).join('、')}</p>${(f.detail.candidates||[]).map(c=>`<p style="margin:4px 0"><b>入口の候補：${esc(c.path)}</b><small>ここを入口から読ませると、参照をたどって ${c.reaches.map(esc).join('、')} にも届く</small></p>`).join('')}<p class="sub" style="margin:4px 0">候補は「ほかから参照されている数（まとめ役かどうか）」と「届く数」で選んでいます。入口にした文書の決まりはリポジトリ全体に効くので、全体に効いてよい中身かを確かめてください。</p>`}
- else if(f.kind==='unreferenced'){const d=rdoc(f.a);body=`<b>${esc(d.path)}</b><small>${f.detail.from&&f.detail.from.length?'参照しているのは '+f.detail.from.map(esc).join('、')+'（どれも入口から届かない）':'どの文書からも参照されていない'}</small>`}
- else if(f.kind==='dead_ref'){body=`<b>${esc(f.detail.path)}</b>${f.detail.refs.map(r=>`<p style="margin:6px 0 0"><a href="${esc(ghFile(f.a.split('|')[0],f.detail.path,r.line))}" target="_blank" rel="noopener">${r.line}行目</a>${r.heading?`「${esc(r.heading)}」`:''} → <code>${esc(r.ref)}</code> は無い<small>${r.gone?`${esc(r.gone.date)} のコミット ${esc(r.gone.sha)}「${esc(r.gone.message)}」で消えた`:'いつ消えたかは調べていません'}</small><small>${esc(r.text)}</small></p>`).join('')}`}
- else if(f.kind==='skill_unused'){body=`<b>${esc(f.detail.path)}</b><small>説明文の技術：${f.detail.techs.map(esc).join('・')}。どれも package.json に無い</small>`}
- else if(f.kind==='orphan'){body=`<a href="${esc(ghFile(f.a.split('|')[0],f.detail.path))}" target="_blank" rel="noopener"><b>${esc(f.detail.path)}</b></a><small>${f.detail.record?'記録・結果の文書。':''}${f.detail.lines}行。どの文書からも案内されていない</small>`}
- else if(f.kind==='skill_overlap'){const a=rdoc(f.a),b=rdoc(f.b);body=`<b>${esc(a.title||a.path)}</b> と <b>${esc(b.title||b.path)}</b><small>説明文の近さ ${(+f.score).toFixed(2)}</small>`}
- else{const A=ritem(f.a),B=f.b?ritem(f.b):null;body=`${A?ruleCard(A):''}${B?`<p class="sub" style="margin:2px 0">↕ ${f.kind==='duplicate'?'ほぼ同じ':'近い'}（近さ ${(+f.score).toFixed(2)}）</p>${ruleCard(B)}`:''}${f.kind==='temporary'?`<small>当たった言葉：「${esc(f.detail.word)}」</small>`:''}${f.kind==='definition'?`<small>同じ言葉：${f.detail.terms.map(esc).join('、')}</small>`:''}`}
- return`<li>${body}<div class="row"><input data-why="${esc(f.key)}" placeholder="理由（任意）" style="flex:1 1 160px"><button class="btn s" data-dismiss="${esc(f.key)}">問題ではない</button>${issueDraft(f)?`<a class="btn s" href="${esc(issueDraft(f))}" target="_blank" rel="noopener">Issue の下書きを開く</a>`:''}</div></li>`}
-function rulesView(){const el=$('#rules');if(!RV){el.innerHTML='<p class="sub">読み込み中…</p>';return}
- if(RDOC){const d=rdoc(RDOC);if(!d){RDOC=null;return rulesView()}const its=RV.items.filter(i=>i.doc===d.id);
-  const byH={};its.forEach(i=>(byH[i.heading||'（見出しなし）']=byH[i.heading||'（見出しなし）']||[]).push(i));
-  el.innerHTML=`<div class="row" style="margin:0"><button class="btn" data-rback="1">← 文書に戻る</button></div><h2 style="margin-top:10px">${esc(d.title||d.path)}</h2><p class="sub"><a href="${esc(ghLink(d))}" target="_blank" rel="noopener">${esc(d.path)}</a>・${APPLIES[d.applies]}・決まり ${its.length}${d.external?'・外から入れたもの':''}</p>
-  ${d.description?`<p class="sub" style="margin-top:6px">呼ばれる場面（説明文）：${esc(d.description)}</p>`:''}
-  ${Object.entries(byH).map(([h,xs])=>`<h3>${esc(h)}</h3>${xs.map(i=>{const f=RV.findings.filter(x=>x.a===i.id||x.b===i.id);return`<div class="rule" style="padding:6px 0">${esc(i.text)}${f.map(x=>` <span class="badge r">${FK[x.kind]}</span>`).join('')}<small><a href="${esc(ghLink(d,i.line))}" target="_blank" rel="noopener">${i.line}行目</a></small></div>`}).join('')}`).join('')}`;return}
- // 地図のあるもの（プロジェクトは名前の代表のリポジトリ）を先に、決まりの文書だけのものを後に。プロジェクトに入っているリポジトリは、代表の1つにまとめる（#77）
- const inProj=new Set(CATS.flatMap(c=>c.repos.slice(1)));
- const repos=[...new Set([...CATS.map(c=>c.repo),...RV.sources.map(s=>s.repo),...RV.docs.map(d=>d.repo)])].filter(x=>!inProj.has(x));
- if(!RREPO||!repos.includes(RREPO))RREPO=repos.find(x=>RV.docs.some(d=>d.repo===x))||repos[0]||'';
- const head=`<div class="row" style="margin:0">${repos.length>1?`<select id="rrepo" style="flex:1 1 200px" aria-label="リポジトリ">${repos.map(x=>`<option value="${esc(x)}" ${x===RREPO?'selected':''}>${esc((c=>c&&c.repos.length>1?c.repos.map(r=>r.split('/')[1]).join(' ＋ '):x)(CATS.find(c=>c.repo===x)))}</option>`).join('')}</select>`:`<b>${esc(RREPO||'リポジトリはまだありません')}</b>`}</div>
- <div class="tabs" role="tablist" style="margin-top:8px">${[['today','今日'],['map','地図'],['docs','文書']].map(([k,l])=>`<button class="tab" role="tab" data-rsub="${k}" aria-selected="${RSUB===k}">${l}</button>`).join('')}</div>`;
- if(RSUB==='today'&&RREPO){el.innerHTML=head+'<div id="rtoday" style="margin-top:10px"></div>';window.Today.render($('#rtoday'),RREPO);return}
- if(RSUB==='map'&&RREPO){el.innerHTML=head+'<div id="rmap" style="margin-top:10px"></div>';window.WorkMap.render($('#rmap'),RREPO);return}
- el.innerHTML=head+`<h2 style="margin-top:12px">文書</h2><p class="sub">リポジトリの決まりの文書（CLAUDE.md・スキル・docs など）の一覧と、Claude への届き方、気になる所（重複・食い違い・古い決まり・どこからも読まれない文書）。読むだけで、GitHub には書き込みません。</p>
- ${RV.stale?`<div style="border:1px solid var(--red);border-radius:10px;padding:10px 12px;margin-top:10px"><b>診断の仕方が新しくなりました</b><p class="sub" style="margin:4px 0">下の結果は古い仕方のままです。取り込み直すと新しい診断になります。</p><div class="row">${[...new Set(RV.docs.map(d=>d.repo))].map(r=>`<button class="btn s p" data-rsync="${esc(r)}">${esc(r.split('/')[1])} を取り込み直す</button>`).join('')}</div></div>`:''}
- ${repos.filter(x=>x===RREPO||!RREPO).map(r=>{const s=RV.sources.find(x=>x.repo===r),ds=RV.docs.filter(d=>d.repo===r),dg=RV.diagnosis[r]||{conclusions:[],external:[]};const key=r.replace(/[^\w]/g,'_');
-  return`<div class="card" style="margin-top:14px;padding:12px"><div class="row" style="margin:0;justify-content:space-between"><b>${esc(r)}</b><span class="sub">${s&&s.synced_at?esc(s.synced_at.slice(0,10)):'未取り込み'}</span></div>
-  <h3>文書（${ds.length}件）</h3><p class="sub" style="margin:0">押すと、見出しごとの決まりが読めます。</p>
-  <ul class="items">${[...ds].sort((a,b)=>Object.keys(APPLIES).indexOf(a.applies)-Object.keys(APPLIES).indexOf(b.applies)||a.path.localeCompare(b.path)).map(d=>`<li><div data-rdoc="${esc(d.id)}" style="cursor:pointer">${esc(d.path)}${(n=>n?` <span class="badge r">気になる所 ${n}</span>`:'')(RV.findings.filter(f=>f.a===d.id||f.b===d.id||(ritem(f.a)||{}).doc===d.id||(ritem(f.b)||{}).doc===d.id).length)}<small>${APPLIES[d.applies]}・決まり ${RV.items.filter(i=>i.doc===d.id).length}${d.external?`・外から入れたもの${d.external_by==='auto'?'（ライセンスのファイルから判定）':''}`:''}</small></div><div class="row" style="margin-top:4px"><button class="btn s" data-rext="${esc(d.repo+'|'+d.path)}" data-v2="${d.external?0:1}">${d.external?'このリポジトリの決まりとして扱う':'外から入れたもの（診断しない）にする'}</button></div></li>`).join('')}</ul>
-  <div style="margin-top:6px"><div class="row"><button class="btn s" data-rfiles="${esc(r)}">ファイルを選ぶ</button><button class="btn s p" data-rsync="${esc(r)}">取り込む</button></div><div id="rf-${key}"></div></div>
-  <h3>気になる所</h3>
-  ${!ds.length?`<p class="sub" style="margin-top:8px">まだ取り込んでいません。</p>`:dg.conclusions.length?dg.conclusions.map((c,k)=>{const fs=RV.findings.filter(f=>f.kind===c.kind&&fRepo(f)===r),op=ROPEN.has(r+'|'+c.kind);
-   return`<div style="border-top:1px solid var(--line);padding:12px 0 8px;margin-top:8px"><p style="margin:0;font-weight:700;font-size:17px">${k+1}. ${esc(c.title)}</p><p style="margin:4px 0" class="sub">${esc(c.why)}</p>${c.list&&c.list.length?`<ul style="margin:4px 0 0;padding-left:18px;font-size:13px;color:var(--mute)">${c.list.slice(0,3).map(l=>`<li>${esc(l)}</li>`).join('')}${c.list.length>3?`<li>ほか ${c.list.length-3}件</li>`:''}</ul>`:''}<p style="margin:6px 0"><span class="badge k">次の一手</span> ${esc(c.next)}</p>
-   <button class="btn s" data-ropen="${esc(r+'|'+c.kind)}">${op?'閉じる':'詳しく見る'}</button>${op?`<ul class="items" style="margin-top:6px">${fs.slice(0,40).map(findingHtml).join('')}</ul>${fs.length>40?`<p class="sub">ほか ${fs.length-40}件</p>`:''}`:''}</div>`}).join(''):'<p style="margin-top:8px">問題は見つかっていません。</p>'}
-  ${dg.external.length?`<p class="sub" style="margin-top:10px">外から入れた決まり ${dg.external.length}件（書き換えないもの）は診断から外しています。</p>`:''}
-  </div>`}).join('')}
- <div class="row"><input id="newrepo" placeholder="owner/name を足す" style="flex:1 1 180px"><button class="btn s" id="addrepo">足す</button></div>
- ${RV.dismissed?`<p class="sub" style="margin-top:8px">「問題ではない」にしたもの ${RV.dismissed}件は出していません。</p>`:''}`}
-async function pickFiles(repo){const box=$('#rf-'+repo.replace(/[^\w]/g,'_'));box.innerHTML='<p class="sub">一覧を読んでいます…</p>';const r=await api('/api/rules/files?repo='+encodeURIComponent(repo));
- box.innerHTML=`<p class="sub">決まりとして読むファイルを選ぶ（${r.files.length}件の .md）</p><div style="max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin-top:6px">${r.files.map(f=>`<label style="display:flex;gap:8px;align-items:center;min-height:36px;font-size:14px"><input type="checkbox" data-rpick="${esc(f.path)}" ${f.picked?'checked':''} style="width:auto"> ${esc(f.path)} <span class="badge">${APPLIES[f.applies]}</span>${f.external?'<span class="badge">外から入れたもの</span>':''}</label>`).join('')}</div><div class="row"><button class="btn s p" data-rsave="${esc(repo)}">選んだものを保存</button></div>`}
-document.addEventListener('click',e=>{const dd=e.target.closest('[data-rdoc]');if(dd&&!e.target.closest('a,button,input')){RDOC=dd.dataset.rdoc;rulesView();window.scrollTo(0,0)}});
-document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
- try{
- if(b.id==='saveTok'){TOK=$('#tok').value.trim();try{localStorage.setItem('idea-flow-token',TOK)}catch(_){}await load();return}
- if(b.dataset.rback){RDOC=null;rulesView();return}
- if(b.dataset.rsub){RSUB=b.dataset.rsub;rulesView();return}
- if(b.dataset.ropen){const k=b.dataset.ropen;ROPEN.has(k)?ROPEN.delete(k):ROPEN.add(k);rulesView();return}
- if(b.dataset.rext){const [repo,...pp]=b.dataset.rext.split('|');b.disabled=true;await api('/api/rules/external',{method:'POST',body:JSON.stringify({repo,path:pp.join('|'),external:b.dataset.v2==='1'})});await loadRules();say('変えました（次の取り込みからも効きます）');return}
- if(b.dataset.rfiles){await pickFiles(b.dataset.rfiles);return}
- if(b.dataset.rsave){const files=[...document.querySelectorAll('[data-rpick]')].filter(x=>x.checked).map(x=>x.dataset.rpick);await api('/api/rules/source',{method:'POST',body:JSON.stringify({repo:b.dataset.rsave,files})});say(`${files.length}件を選びました。「取り込む」を押してください`);await loadRules();return}
- if(b.dataset.rsync){b.disabled=true;b.textContent='取り込み中…（1〜2分）';say(b.dataset.rsync+' を読んでいます（1〜2分かかることがあります）…');const r=await api('/api/rules/sync',{method:'POST',body:JSON.stringify({repo:b.dataset.rsync})});say(`取り込み：文書 ${r.docs}・決まり ${r.items}（埋め込み ${r.embedded}件）・読んだファイル ${r.read??'—'}件（変わっていない ${r.reused??'—'}件は前回の写し）`);await loadRules();return}
- if(b.dataset.dismiss){b.disabled=true;const w=document.querySelector(`[data-why="${CSS.escape(b.dataset.dismiss)}"]`);await api('/api/rules/dismiss',{method:'POST',body:JSON.stringify({key:b.dataset.dismiss,why:w?w.value:''})});await loadRules();say('問題ではないとしました（取り込み直しても出ません）');return}
- if(b.id==='addrepo'){const r=$('#newrepo').value.trim();if(!/^[\w.-]+\/[\w.-]+$/.test(r))return say('owner/name の形で入れてください');await api('/api/rules/source',{method:'POST',body:JSON.stringify({repo:r,files:[]})});await loadRules();await pickFiles(r);return}
- }catch(err){say(err.message);b.disabled=false}});
-document.addEventListener('change',e=>{if(e.target.id==='rrepo'){RREPO=e.target.value;rulesView()}});
-async function load(){try{$('#gate').hidden=true;await loadRules()}catch(e){say(e.message)}}
-// 地図（map.js）へ渡すもの
-window.IF={api,esc,say,rv:()=>RV,reload:()=>loadRules(),files:r=>pickFiles(r)};
-// 住所（#repo=…&lineage=n）で開かれたら、そのリポジトリの地図の系譜へ（#70）
-function fromHash(){const h=new URLSearchParams(location.hash.slice(1));if(h.get('repo')&&(h.get('lineage')||h.get('feature'))){RREPO=h.get('repo');RSUB='map';return true}return false}
-fromHash();window.addEventListener('hashchange',()=>{if(fromHash()&&RV)rulesView()});
-if(!TOK)$('#gate').hidden=false;else load();
+
+/* データは /api/plan から。状態（s）は GitHub の PR を重ねた値（eff）、手で書いた値は hand に残す */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let TOK = ""; try { TOK = localStorage.getItem("idea-flow-token") || ""; } catch {}
+async function api(path) {
+ const r = await fetch(path, { headers: { authorization: "Bearer " + TOK } });
+ if (r.status === 401) { $("#gate").hidden = false; throw new Error("合言葉を入れてください"); }
+ const b = await r.json(); if (!r.ok) throw new Error(b.error || r.status); return b;
 }
-</script><script src="map.js"></script><script src="lineage.js"></script><script src="today.js"></script></body></html>
+$("#saveTok").onclick = () => { TOK = $("#tok").value.trim(); try { localStorage.setItem("idea-flow-token", TOK); } catch {} $("#gate").hidden = true; boot(); };
+let TODAY, ISS, ISS_AT, GH, LAYERS, QA, P, ALL, KINDS = {};
+const ghUrl = (n) => `${GH}/${ISS[n] && ISS[n].pr ? "pull" : "issues"}/${n}`;
+// 文字の中の #番号 を GitHub への直接のリンクに（題が分かるものは title に）
+const linkify = (t) => String(t || "").replace(/#(\d{1,5})/g, (m, n) => `<a class="gl" href="${ghUrl(n)}" target="_blank" rel="noopener" title="${ISS[n] ? ISS[n].title : "GitHub で開く"}">#${n}</a>`);
+const issNums = (t) => [...new Set([...String(t || "").matchAll(/#(\d{1,5})/g)].map((m) => m[1]))].filter((n) => ISS[n]);
+const taskCount = (n) => { const t = ISS[n].tasks; return t.length ? `${t.filter((x) => x[0]).length}/${t.length}` : ""; };
+function issBox(nums) {
+ if (!nums.length) return "";
+ return `<div class="box"><h4>issue（チェックボックス＝小タスク、${ISS_AT} の写し）</h4>${nums.map((n) => { const I = ISS[n]; return `<details class="iss"${I.tasks.length && I.tasks.some((x) => !x[0]) ? " open" : ""}><summary><a class="gl" href="${ghUrl(n)}" target="_blank" rel="noopener">#${n}</a> ${I.title}<span class="mute">　${I.state === "closed" ? "閉じた" : "開いている"}${I.tasks.length ? `・チェック ${taskCount(n)}` : "・チェックボックスなし"}</span></summary>${I.tasks.length ? `<ul class="tasks">${I.tasks.map(([d, t]) => `<li class="${d ? "done" : ""}"><span>${d ? "☑" : "☐"}</span><span class="tx">${linkify(t.replace(/~~/g, ""))}</span></li>`).join("")}</ul>` : ""}</details>`; }).join("")}</div>`;
+}
+const md = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+const dnum = (d) => Math.round((new Date(d + "T00:00:00") - new Date("2026-01-01T00:00:00")) / 864e5);
+const S = { done: ["済み", "p-done"], doing: ["進行中", "p-doing"], review: ["レビュー待ち", "p-review"], plan: ["予定", "p-plan"], wait: ["待ち", "p-wait"], judge: ["判断待ち", "p-judge"], date: ["決まった日", "p-date"], stop: ["中止", "p-plan"] };
+const W = { human: "人の判断", device: "実機での確認", data: "データ（貼り付け・たまるのを待つ）", date: "決まった日", work: "ほかの作業" };
+const kd = (x) => x.kind && KINDS[x.kind] ? `<span class="kd">${KINDS[x.kind]}</span>` : "";
+const qaOf = (x) => x.qa || [];
+const passCount = (x) => qaOf(x).filter((q) => q[1] === "合格").length;
+let REPO = ""; try { REPO = localStorage.getItem("idea-flow-repo") || ""; } catch {}
+const escAll = (o) => typeof o === "string" ? esc(o) : Array.isArray(o) ? o.map(escAll) : o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, escAll(v)])) : o;
+async function boot() {
+ try {
+  const repos = await api("/api/repos");
+  if (!REPO || !repos.includes(REPO)) REPO = repos[0] || "Watanabe-Masao/weather-note-cf";
+  $("#repo").innerHTML = (repos.length ? repos : [REPO]).map((r) => `<option${r === REPO ? " selected" : ""}>${esc(r)}</option>`).join("");
+  $("#repo").onchange = () => { REPO = $("#repo").value; try { localStorage.setItem("idea-flow-repo", REPO); } catch {} boot(); };
+  $("#msg").textContent = "読んでいます…";
+  // 書くのは Claude だが、画面に出す前に文字はすべてエスケープしておく（描く所では生の文字を使わない）
+  const v = escAll(await api("/api/plan?repo=" + encodeURIComponent(REPO)));
+  TODAY = v.today; GH = "https://github.com/" + v.repo; LAYERS = v.layers || []; QA = v.qa || {}; KINDS = v.kinds || {};
+  ISS = Object.fromEntries(Object.entries(v.gh).map(([n, g]) => [n, { title: g.title, state: g.state, pr: g.pr, merged: !!g.merged_at, tasks: g.tasks }]));
+  ISS_AT = v.synced_at ? new Date(v.synced_at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "まだ";
+  P = v.projects.map((p) => ({ ...p, items: v.items.filter((x) => x.project === p.id).map((x) => ({ ...x, hand: x.s, s: x.eff })) }));
+  P.forEach((p) => p.items.forEach((it) => { it.proj = p; }));
+  ALL = P.flatMap((p) => p.items);
+  const byId = Object.fromEntries(ALL.map((x) => [x.id, x]));
+  ALL.forEach((x) => { x.deps = (x.deps || []).map((id) => byId[id]).filter(Boolean); x.blocks = []; });
+  ALL.forEach((x) => x.deps.forEach((d) => d.blocks.push(x)));
+  $("#asof").textContent = `${TODAY} ・ GitHub の Issue・PR を読んだ ${ISS_AT} ・ 書くのは Claude（コネクタ）、PR が開いていれば自動で「レビュー待ち」`;
+  $("#msg").textContent = "";
+  render();
+ } catch (e) { $("#msg").textContent = String(e.message || e); }
+}
+let range = "near";
+let RENDERED = false;
+function render() {
+/* KPI */
+const stopped = ALL.filter((x) => x.wait && x.s !== "done");
+const judge = stopped.filter((x) => x.wait[0] === "human");
+const stale = ALL.filter((x) => x.s !== "done" && (x.prem || []).some((p) => p.moved && !p.asked));
+const asked = ALL.filter((x) => x.s !== "done" && (x.prem || []).some((p) => p.moved && p.asked));
+const doing = ALL.filter((x) => x.s === "doing");
+const review = ALL.filter((x) => x.s === "review");
+document.getElementById("kpis").innerHTML = [
+ ["", doing.length, "進行中", "time"],
+ ["judge", judge.length, "渡辺さんの判断待ち", "stop"],
+ ["", review.length, "レビュー待ち（PR が開いている）", "time"],
+ ["wait", stopped.length, "止まっている所（全部）", "stop"],
+ ["stale", stale.length, "前提が動いた（確かめ直し）", "stop"],
+].map(([k, n, l, v]) => `<button class="kpi ${k}" data-go="${v}"><b>${n}</b><span>${l}</span></button>`).join("");
+
+/* 渡辺さんの番：待っている相手が渡辺さんで、まだ済んでいないもの（手で書いた分から拾う） */
+(function mine() {
+ const xs = ALL.filter((x) => x.s !== "done" && x.ball);
+ const G = [
+  ["now", "今すぐ", "これが済まないと先へ進めないもの", "p-judge"],
+  ["any", "いつでも", "都合のよいときに。期限があるものは期限つき", "p-wait"],
+  ["date", "日付が来たら", "その日になったら動くもの（それまでは何もしなくてよい）", "p-date"],
+  ["after", "ほかの作業が済んだら", "前の作業が済むと、渡辺さんの番になるもの（それまでは何もしなくてよい）", "p-plan"],
+ ];
+ const key = (x) => x.mile || x.to || x.from || "9999";
+ const sub = (x) => { if (x.ball === "date") return md(x.mile || x.from); if (x.ball === "after") { const d = x.deps.filter((y) => y.s !== "done"); return d.length ? `待っている作業：${d.map((y) => y.t).join("、")}` : (x.wait ? x.wait[1] : ""); } return x.due ? `期限 ${md(x.due)}` : "期限なし"; };
+ document.getElementById("mine").innerHTML = `<h2>渡辺さんの番 <span class="mute">${xs.length}</span></h2><p class="mute">お願いしていることを、いつ動けばよいかで分けた。押すと中身（何のためか・やり方）が開く。</p>
+ ${G.map(([k, name, desc, pill]) => { const ys = xs.filter((x) => x.ball === k).sort((a, b) => key(a).localeCompare(key(b))); return `<div class="mg"><h3><span class="pill ${pill}">${name}</span> <span class="mute">${ys.length}</span></h3><p class="mute">${desc}</p><div class="list">${ys.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.ask || x.t}</b></div><small>${[sub(x), x.proj.name].filter(Boolean).join("　・　")}</small></button>`).join("") || "<p class='mute' style='margin:6px 0 0'>今は無し</p>"}</div></div>`; }).join("")}`;
+})();
+
+/* tabs */
+const views = ["time", "stop", "link", "qa"];
+function show(v) { views.forEach((x) => { document.getElementById("v-" + x).hidden = x !== v; document.getElementById("t-" + x).setAttribute("aria-selected", x === v); }); try { localStorage.setItem("kotei-tab", v); } catch {} }
+views.forEach((v) => document.getElementById("t-" + v).onclick = () => show(v));
+document.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => show(b.dataset.go));
+
+/* 時系列 */
+let folded = new Set(); try { folded = new Set(JSON.parse(localStorage.getItem("kotei-fold") || "[]")); } catch {}
+const saveFold = () => { try { localStorage.setItem("kotei-fold", JSON.stringify([...folded])); } catch {} };
+const gdone = (p) => p.goals.filter((g) => g[1] === "done").length;
+const meter = (p) => `<span class="meter">${p.goals.map((g) => `<i class="${g[1]}"></i>`).join("")}</span>`;
+const here = (p) => p.goals.find((g) => g[1] !== "done");
+const addD = (d, k) => new Date(new Date(d + "T00:00:00Z").getTime() + k * 864e5).toISOString().slice(0, 10);
+ const RANGES = { near: [`${md(addD(TODAY, -4))}〜${md(addD(TODAY, 9))}`, addD(TODAY, -4), addD(TODAY, 9)], month: [`${md(addD(TODAY, -3))}〜${md(addD(TODAY, 31))}`, addD(TODAY, -3), addD(TODAY, 31)], all: [`${md(addD(TODAY, -8))}〜${md(addD(TODAY, 61))}`, addD(TODAY, -8), addD(TODAY, 61)] };
+
+function gantt() {
+ const [lab, a, b] = RANGES[range];
+ const A = dnum(a), B = dnum(b), span = B - A;
+ const x = (d) => ((dnum(d) - A) / span) * 100;
+ const inR = (d) => dnum(d) >= A && dnum(d) <= B;
+ const step = span <= 16 ? 1 : span <= 40 ? 7 : 14;
+ const cols = []; for (let i = 0; i <= span; i += step) { const d = new Date(new Date(a + "T00:00:00").getTime() + i * 864e5); cols.push(d.toISOString().slice(0, 10)); }
+ const colHtml = (lbl) => cols.map((d) => `<div class="col" style="left:${x(d)}%"></div>${lbl ? `<div class="coll" style="left:${x(d) + (step === 1 ? 50 / span : 0)}%">${step === 1 ? +d.slice(8) : md(d)}</div>` : ""}`).join("") + (inR(TODAY) ? `<div class="tl" style="left:${x(TODAY) + (step === 1 ? 50 / span : 0)}%"></div>` : "");
+ let h = `<div class="gh"><div class="lbl">工程</div><div class="track" style="height:24px">${colHtml(true)}</div></div>`;
+ for (const p of P) {
+  const f = folded.has(p.id);
+  h += `<button class="gproj" data-fold="${p.id}" aria-expanded="${!f}"><span class="gp-name">${f ? "▸" : "▾"} ${p.name}</span><span class="gp-sum">${meter(p)} 完了条件 ${gdone(p)}/${p.goals.length}</span></button>`;
+  if (f) continue;
+  for (const it of p.items) {
+   const half = step === 1 ? 50 / span : 0;
+   let marks = "";
+   if (it.mile) {
+    marks = inR(it.mile) ? `<div class="dia ${it.s === "judge" ? "judge" : "date"}" style="left:${x(it.mile) + half}%"></div>` : `<div class="off" style="${dnum(it.mile) > B ? "right:4px" : "left:4px"}">${dnum(it.mile) > B ? md(it.mile) + " →" : "← " + md(it.mile)}</div>`;
+   } else if (it.from) {
+    const f = it.from, t = it.to || it.from;
+    if (dnum(t) >= A && dnum(f) <= B) {
+     const l = Math.max(0, x(f)), r = Math.min(100, x(t) + (step === 1 ? 100 / span : 0.6));
+     const cls = it.s;
+     marks += `<div class="bar ${cls}" style="left:${l}%;width:${Math.max(1.2, r - l)}%"></div>`;
+    } else marks += `<div class="off" style="${dnum(f) > B ? "right:4px" : "left:4px"}">${dnum(f) > B ? md(f) + " →" : "← " + md(t)}</div>`;
+    if (it.pr) { if (it.pr[0] && inR(it.pr[0])) marks += `<div class="dot" style="left:${x(it.pr[0]) + half * 0.6}%"></div>`; if (it.pr[1] && inR(it.pr[1])) marks += `<div class="dia" style="left:${x(it.pr[1]) + half * 1.4}%"></div>`; }
+   } else marks = `<div class="off" style="right:4px">${it.later ? "来年・未定" : "時期なし"}</div>`;
+   const flag = (it.prem || []).some((q) => q.moved && !q.asked) && it.s !== "done" ? ` <span class="flag" title="前提が動いた">⚠</span>` : "";
+   h += `<div class="gr" data-id="${it.id}" role="button" tabindex="0"><div class="lbl">${it.t}${kd(it)}${flag}</div><div class="track">${colHtml(false)}${marks}</div></div>`;
+  }
+ }
+ document.getElementById("gantt").innerHTML = h;
+ document.querySelectorAll("[data-fold]").forEach((b) => b.onclick = () => { const id = b.dataset.fold; folded.has(id) ? folded.delete(id) : folded.add(id); saveFold(); gantt(); });
+ document.querySelectorAll(".gr").forEach((r) => { r.onclick = () => open(r.dataset.id); r.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(r.dataset.id); } }; });
+ document.querySelectorAll("[data-range]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.range === range));
+ document.getElementById("rlabel").textContent = lab;
+}
+document.getElementById("v-time").innerHTML = `<div class="card">
+ <div class="seg">${Object.entries(RANGES).map(([k, v]) => `<button data-range="${k}">${v[0]}</button>`).join("")}</div>
+ <div class="seg"><button id="fold-all">見出しを全部たたむ</button><button id="open-all">全部ひらく</button></div>
+ <div class="range"><b id="rlabel"></b><span class="mute" style="font-size:12px">行を押すと、待っている相手・前提・品質確認</span></div>
+ <div class="gwrap"><div class="gantt" id="gantt"></div></div>
+ <div class="legend"><span><i class="ld"></i>PR を作った</span><span><i class="lm"></i>マージ</span><span><i class="lm" style="background:var(--ink)"></i>決まった日</span><span><i class="lb" style="background:var(--done)"></i>済み</span><span><i class="lb" style="background:var(--doing)"></i>進行中</span><span><i class="lb" style="background:var(--wait-soft);border:1.5px solid var(--wait)"></i>待ち</span><span><i class="lb" style="background:var(--judge-soft);border:1.5px solid var(--judge)"></i>判断待ち</span><span><i class="lb" style="background:var(--accent-soft);border:1.5px solid var(--accent)"></i>レビュー待ち（PR が開いている）</span><span><i class="lb" style="border:1.5px dashed var(--plan)"></i>予定</span><span><b style="color:var(--judge)">⚠</b> 前提が動いた</span></div>
+</div>
+<h2 style="font-size:18px;margin:22px 0 4px">工程ごとの完了条件</h2>
+<p class="mute" style="margin:0 0 6px;font-size:13px">完了条件のどこまで来たか（✓ 済み・◐ 進行中・○ まだ）。「いまここ」は、最初のまだ済んでいない条件。</p>
+<div id="steps"></div>`;
+document.querySelectorAll("[data-range]").forEach((b) => b.onclick = () => { range = b.dataset.range; gantt(); });
+document.getElementById("fold-all").onclick = () => { folded = new Set(P.map((p) => p.id)); saveFold(); gantt(); };
+document.getElementById("open-all").onclick = () => { folded = new Set(); saveFold(); gantt(); };
+function steps() {
+ const mark = { done: "✓", doing: "◐", todo: "○" };
+ const when = (x) => x.mile ? md(x.mile) : x.from ? (x.to && x.to !== x.from ? `${md(x.from)}〜${md(x.to)}` : md(x.from)) : x.later ? "来年・未定" : "—";
+ document.getElementById("steps").innerHTML = P.map((p) => { const h = here(p); return `<details class="step card"${h ? " open" : ""}><summary><div class="st-head"><b>${p.name}</b><span class="mute">${issNums(p.issue).map((n) => `#${n}${taskCount(n) ? `（${taskCount(n)}）` : ""}`).join("・") || p.issue}</span></div><div class="st-sum">${meter(p)} <span>完了条件 ${gdone(p)}/${p.goals.length}</span></div>${h ? `<div class="st-here">いまここ：${h[0]}</div>` : `<div class="st-here done">完了条件はすべて済み</div>`}</summary>
+  ${issBox(issNums(p.issue))}<ul class="goals">${p.goals.map((g) => `<li class="${g[1]}"><span>${mark[g[1]]}</span>${g[0]}</li>`).join("")}</ul>
+  <div class="st-list">${p.items.map((x) => `<button class="st-row" data-id="${x.id}"><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span><span class="st-t">${x.t}${x.ref ? `<br><span class="mute" style="font-size:12px">${linkify(x.ref)}</span>` : ""}</span><span class="st-w">${when(x)}</span></button>`).join("")}</div></details>`; }).join("");
+ document.querySelectorAll("#steps [data-id]").forEach((b) => b.onclick = (e) => { if (e.target.closest("a")) return; open(b.dataset.id); });
+}
+
+/* 止まっている所 */
+function stop() {
+ const order = ["human", "device", "data", "work", "date"];
+ const desc = { human: "決めれば先へ進むもの。上ほど、その先で止まっている工程が多い。", device: "渡辺さんの端末で見てもらうもの。", data: "貼ってもらう・たまるのを待つもの。", work: "ほかのスレッドや CI の作業を待っているもの。", date: "日付が来たら動くもの。" };
+ let h = "";
+ if (stale.length) {
+  h += `<div class="grp"><h2><span class="pill p-doing">⚠</span>前提が動いた（確かめ直し）</h2><p>止まっている間に、頼りにしていたものが変わった工程。止まっている長さではなく、前提の変化で見つける。</p><div class="list">${stale.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div><small>${x.prem.filter((p) => p.moved && !p.asked).map((p) => p.t + (p.note ? "　→ " + p.note : "")).join("／")}</small></button>`).join("")}</div></div>`;
+ }
+ for (const k of order) {
+  const xs = stopped.filter((x) => x.wait[0] === k).sort((a, b) => b.blocks.length - a.blocks.length);
+  if (!xs.length) continue;
+  h += `<div class="grp"><h2>${W[k]} <span class="mute" style="font-size:14px">${xs.length}</span></h2><p>${desc[k]}</p><div class="list">${xs.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div><small>待っている相手：${x.wait[1]}${x.blocks.length ? `　・　この先で止まる工程 ${x.blocks.length}` : ""}　・　${x.proj.name}</small></button>`).join("")}</div></div>`;
+ }
+ if (asked.length) h += `<div class="grp"><h2><span class="pill p-plan">↻</span>確かめ直しを頼んだもの <span class="mute" style="font-size:14px">${asked.length}</span></h2><p>前提が動いたので、確かめ直しを頼んである工程。答えが来たら消える。</p><div class="list">${asked.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div><small>${x.prem.filter((p) => p.asked).map((p) => p.asked).join("／")}</small></button>`).join("")}</div></div>`;
+ document.getElementById("v-stop").innerHTML = h;
+}
+
+/* つながり */
+function link() {
+ const xs = ALL.filter((x) => x.deps.length || x.blocks.length);
+ document.getElementById("v-link").innerHTML = `<div class="card"><p class="mute" style="margin:0">工程どうしのつながり（何を待っているか・何を止めているか）。今は手で書いた分だけで、idea-flow では PR・issue の本文と前提の版から読む想定。</p></div>
+ <div class="list">${xs.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div>
+ ${x.deps.length ? `<div class="edge">← 待っている：${x.deps.map((d) => `${d.t}（${S[d.s][0]}）`).join("、")}</div>` : ""}
+ ${x.blocks.length ? `<div class="edge">→ これが済むと動く：${x.blocks.map((d) => d.t).join("、")}</div>` : ""}</button>`).join("")}</div>`;
+}
+
+/* 品質項目 */
+function qaList() {
+ const row = (id, q) => { const used = ALL.filter((x) => qaOf(x).some((r) => r[0] === id)); const ok = used.filter((x) => qaOf(x).some((r) => r[0] === id && r[1] === "合格")).length; return `<button class="item" data-qa="${id}"><div class="row"><span><span class="mute" style="font-size:12px">${id}・v${q.v}</span><br><b>${q.name}</b></span><span class="pill ${ok === used.length && used.length ? "p-done" : "p-doing"}">${ok} / ${used.length} 合格</span></div><small>効く範囲：${q.scope}</small></button>`; };
+ document.getElementById("v-qa").innerHTML = `<div class="card"><p class="mute" style="margin:0">品質項目は階層で持つ。上の層（全体）はすべての作業に効き、下の層はその範囲の中だけで効く。工程には、その工程の領域の層と、上の層の項目が掛かる。項目は文書の棚卸しの下書きで、数字と言葉はまだ決まりではない。</p></div>
+ ${LAYERS.map((L, i) => { const ids = Object.entries(QA).filter(([, q]) => q.layer === L.id); return `<div class="grp"><h2><span class="pill p-plan">${i === 0 ? "第0層" : "第1層"}</span>${L.name}</h2><p>効く範囲：${L.scope}${i === 0 ? "（下のすべての層が受け継ぐ）" : "（全体の項目も掛かる）"}</p><div class="list">${ids.map(([id, q]) => row(id, q)).join("") || "<p class='mute'>まだ無い</p>"}</div></div>`; }).join("")}
+ <div class="note">次の層（作品ごと・機能ごと）は、たとえば「コールドムーン」「予報の当たり方」のように第1層の下に置き、そこだけの基準（ページごとの秒など）を持たせる想定。上の層と食い違うときは、上の層を直してから下の層を作る。</div>`;
+ document.querySelectorAll("[data-qa]").forEach((b) => b.onclick = () => openQA(b.dataset.qa));
+}
+
+/* 下のカード */
+const sheet = document.getElementById("sheet"), sin = document.getElementById("sheet-in");
+let selected = null;
+function open(id) {
+ const x = ALL.find((y) => y.id === id); if (!x) return;
+ selected = id; document.querySelectorAll(".gr").forEach((r) => r.classList.toggle("sel", r.dataset.id === id));
+ const when = x.mile ? md(x.mile) : x.from ? (x.to && x.to !== x.from ? `${md(x.from)}〜${md(x.to)}` : md(x.from)) : x.later ? "来年・未定" : "—";
+ const q = qaOf(x);
+ sin.innerHTML = `<div class="sh-top"><div><small>選択中 ・ ${x.proj.name}${x.owner ? ` ・ 担当 ${x.owner}` : ""}</small><h3>${x.t}${kd(x)}</h3><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span>${x.why ? ` <span class="auto">自動：${x.why}（手の状態は ${S[x.hand] ? S[x.hand][0] : x.hand}）</span>` : ""} <span class="mute" style="font-size:13px">　${when}　${linkify(x.ref)}</span></div><button class="close" aria-label="閉じる">×</button></div>
+ ${issBox(issNums((x.ref || "") + " " + (x.wait ? x.wait[1] : "")))}
+ ${x.wait && x.s !== "done" ? `<div class="box"><h4>待っている相手</h4>${W[x.wait[0]]}：${x.wait[1]}</div>` : ""}
+ ${x.fin ? `<div class="box"><h4>終わりの目印</h4>${x.fin}</div>` : ""}
+ ${x.prem ? `<div class="box prem"><h4>前提</h4><ul>${x.prem.map((p) => `<li class="${p.moved ? "moved" : ""}">${p.t}${p.note ? `<br><span class="mute" style="font-size:13px">${p.note}</span>` : ""}</li>`).join("")}</ul></div>` : ""}
+ ${x.deps.length || x.blocks.length ? `<div class="box"><h4>つながり</h4>${x.deps.map((d) => `<div>← 待っている：<button class="link" data-open="${d.id}">${d.t}</button></div>`).join("")}${x.blocks.map((d) => `<div>→ 済むと動く：<button class="link" data-open="${d.id}">${d.t}</button></div>`).join("")}</div>` : ""}
+ ${q.length ? `<div class="box"><h4>品質確認　${passCount(x)} / ${q.length} 合格</h4>${[...q].sort((a, b) => LAYERS.findIndex((L) => L.id === QA[a[0]].layer) - LAYERS.findIndex((L) => L.id === QA[b[0]].layer)).map(([id, r]) => `<button class="qrow" data-qa="${id}"><span><span class="qid">${id}・v${QA[id].v}・${LAYERS.find((L) => L.id === QA[id].layer).name}</span><b>${QA[id].name}</b></span><span class="pill ${r === "合格" ? "p-done" : r === "不合格" ? "p-judge" : "p-doing"}">${r}</span></button>`).join("")}</div>` : ""}`;
+ wire(); sheet.hidden = false;
+}
+function openQA(id) {
+ const q = QA[id]; const used = ALL.filter((x) => qaOf(x).some((r) => r[0] === id));
+ sin.innerHTML = `<div class="sh-top"><div><small>品質項目の正本（下書き）・${LAYERS.find((L) => L.id === q.layer).name}</small><h3>${id}・v${q.v}　${q.name}</h3></div><button class="close" aria-label="閉じる">×</button></div>
+ <div class="box"><h4>効く範囲（階層）</h4>${LAYERS.find((L) => L.id === q.layer).name} の中：${q.scope}${q.layer === "all" ? "。すべての層が受け継ぐ" : ""}</div><div class="box"><h4>適用条件</h4>${q.cond}</div><div class="box"><h4>確認方法</h4>${q.how}</div><div class="box"><h4>合格基準</h4>${q.pass}</div><div class="box"><h4>今の出どころ</h4>${q.src}</div>
+ <div class="box"><h4>この項目を使った工程</h4>${used.map((x) => { const r = qaOf(x).find((y) => y[0] === id)[1]; return `<button class="qrow" data-open="${x.id}"><span><span class="qid">${x.ref || x.proj.name}</span><b>${x.t}</b></span><span class="pill ${r === "合格" ? "p-done" : r === "不合格" ? "p-judge" : "p-doing"}">${r}</span></button>`; }).join("") || "<span class='mute'>まだ無い</span>"}</div>`;
+ wire(); sheet.hidden = false;
+}
+function wire() {
+ sin.querySelector(".close").onclick = () => { sheet.hidden = true; selected = null; document.querySelectorAll(".gr").forEach((r) => r.classList.remove("sel")); };
+ sin.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => open(b.dataset.open));
+ sin.querySelectorAll("[data-qa]").forEach((b) => b.onclick = () => openQA(b.dataset.qa));
+ sin.scrollTop = 0;
+}
+if (!RENDERED) document.addEventListener("keydown", (e) => { if (e.key === "Escape") sheet.hidden = true; });
+RENDERED = true;
+
+gantt(); steps(); stop(); link(); qaList();
+document.querySelectorAll("#v-stop [data-id], #v-link [data-id], #mine [data-id]").forEach((b) => b.onclick = () => open(b.dataset.id));
+try { const t = localStorage.getItem("kotei-tab"); if (views.includes(t)) show(t); } catch {}
+}
+boot();
+}
+</script>
+</body></html>
