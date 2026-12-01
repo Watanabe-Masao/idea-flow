@@ -107,8 +107,9 @@ export async function planView(env: Env, repo: string, opts: { sync?: boolean } 
   const G = await ghMap(env, repo, [...nums]);
   const items = p.items.map(x => { const e = effective(x, G); return { ...x, eff: e.s, why: e.why, pr: prDates(x, G), merged: ['done', 'stop'].includes(e.s) ? [] : mergedSince(x, G) }; });
   const questions = await listQuestions(env, repo);
+  const comments = await listComments(env, repo);
   const sync = await env.DB.prepare('SELECT synced_at FROM gh_sync WHERE repo = ?').bind(repo).first<{ synced_at: string }>();
-  return { repo, today: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), projects: p.projects, items, questions, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
+  return { repo, today: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), projects: p.projects, items, questions, comments, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
 }
 
 // ---- GitHub の写し ----
@@ -326,4 +327,35 @@ export async function listQuestions(env: Env, repo: string): Promise<Question[]>
 /** 答えを読んだ（メインが questions を読んだとき） */
 export async function markSeen(env: Env, repo: string) {
   await env.DB.prepare('UPDATE plan_questions SET seen_at = ? WHERE repo = ? AND answered_at IS NOT NULL AND seen_at IS NULL').bind(nowIso(), repo).run();
+}
+
+// ---- 項目への書き込み（渡辺さんが画面から書き、メインが読んで返事をする） ----
+
+export const OWNER_NAME = '渡辺さん';
+export type Comment = { id: number; item: string; by: string; text: string; at: string };
+
+export async function addComment(env: Env, repo: string, item: string, by: string, text: string) {
+  if (!by.trim()) throw new Error('as（書く人の名前）が要ります');
+  if (!text.trim()) throw new Error('書くことが空です');
+  if (!(await getItem(env, repo, item))) throw new Error(`項目 ${item} はありません`);
+  await env.DB.prepare('INSERT INTO plan_comments (repo, item, by, text, at) VALUES (?,?,?,?,?)').bind(repo, item, by.trim(), text.trim().slice(0, 2000), nowIso()).run();
+}
+
+export async function listComments(env: Env, repo: string): Promise<Comment[]> {
+  return (await env.DB.prepare('SELECT id, item, by, text, at FROM plan_comments WHERE repo = ? ORDER BY id').bind(repo).all<Comment>()).results;
+}
+
+/** 返事を待っている項目：いちばん新しい書き込みが渡辺さんのもの */
+export function awaitingReply(cs: Comment[]): Map<string, Comment[]> {
+  const by = new Map<string, Comment[]>();
+  for (const c of cs) by.set(c.item, [...(by.get(c.item) ?? []), c]);
+  const out = new Map<string, Comment[]>();
+  for (const [item, xs] of by) {
+    const last = xs[xs.length - 1];
+    if (last.by.startsWith(OWNER_NAME)) {
+      let k = xs.length - 1; while (k > 0 && xs[k - 1].by.startsWith(OWNER_NAME)) k--;
+      out.set(item, xs.slice(k));
+    }
+  }
+  return out;
 }

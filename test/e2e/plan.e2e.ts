@@ -47,6 +47,9 @@ for (const k of kinds) {
     assert.match(card, /レビュー待ち/); assert.match(card, /自動：PR #652/); assert.match(card, /不具合/); assert.match(card, /担当 満月の物語/);
     await pg.click('#sheet-in .close');
     await pg.click('.gr[data-id="ui-3"]');
+    await pg.fill('#cmT', `統計値の欄が長い ${width}`); await pg.click('#cmGo');
+    await pg.waitForFunction((w) => document.querySelector('#sheet-in')?.textContent?.includes(`統計値の欄が長い ${w}`), width);
+    assert.match(await pg.locator('#mine').innerText(), /返事待ち/);
     assert.match(await pg.locator('#sheet-in').innerText(), /待っている：気温の立ち位置/);
     await pg.click('#sheet-in .close');
     assert.match(await pg.locator('#mine').innerText(), /渡辺さんの番 1/);

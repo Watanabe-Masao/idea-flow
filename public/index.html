@@ -115,6 +115,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .mg{margin-top:14px}.mg h3{margin:0;font-size:15px}.mg p{margin:2px 0 0;font-size:12.5px}
 .mine{margin:4px 0 12px;border-color:var(--accent)}.mine h2{font-size:17px;margin:0}.mine h2 .mute{font-size:14px}.mine p{margin:2px 0 0;font-size:13px}
 [hidden]{display:none!important}
+.talk{font-size:12px;font-weight:700;border-radius:999px;padding:1px 8px;white-space:nowrap}.talk.wait{background:var(--soft);color:var(--mute)}.talk.new{background:var(--accent-soft);color:var(--accent)}
+.th{list-style:none;padding:0;margin:0 0 8px}.th li{padding:6px 10px;border-radius:12px;margin:6px 0;font-size:14px;max-width:88%}.th li.me{background:var(--accent-soft);margin-left:auto}.th li.ai{background:var(--soft)}.th small{display:block;color:var(--mute);font-size:11.5px}
 .ih{font-size:17px;margin:0}.ip{margin:2px 0 8px;font-size:13px}.irow{display:flex;gap:8px;align-items:stretch}.irow textarea{flex:1;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--rule);border-radius:10px;background:var(--card);color:var(--ink);min-height:44px;resize:vertical}
 .qcard{border-color:var(--judge)}.qcard h2{font-size:17px;margin:0}.q{border-top:1px solid var(--rule);padding:10px 0}.q:first-of-type{border-top:0}.q p{margin:2px 0 6px;font-size:15px}.q small{color:var(--mute)}.qopts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.qopts .seg-b{border:1px solid var(--accent);color:var(--accent);background:var(--card);font:inherit;font-size:14px;border-radius:999px;padding:0 14px;min-height:44px;cursor:pointer}
 .ans{font-size:13px;color:var(--done)}.il{list-style:none;padding:0;margin:8px 0 0}.il li{font-size:13.5px;padding:4px 0;border-top:1px solid var(--rule)}
@@ -199,6 +201,7 @@ async function boot() {
   ISS = Object.fromEntries(Object.entries(v.gh).map(([n, g]) => [n, { title: g.title, state: g.state, pr: g.pr, merged: !!g.merged_at, tasks: g.tasks }]));
   ISS_AT = v.synced_at ? new Date(v.synced_at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "まだ";
   window.__qs = v.questions || [];
+  window.__cs = v.comments || [];
   P = v.projects.map((p) => ({ ...p, items: v.items.filter((x) => x.project === p.id).map((x) => ({ ...x, hand: x.s, s: x.eff })) }));
   P.forEach((p) => p.items.forEach((it) => { it.proj = p; }));
   ALL = P.flatMap((p) => p.items);
@@ -212,6 +215,22 @@ async function boot() {
 }
 let range = "near";
 let RENDERED = false;
+
+/* 項目への書き込み（渡辺さん → メインが読んで返事。返事はメインに一言送ったときに書かれる） */
+const CS = () => window.__cs || [];
+const csOf = (id) => CS().filter((c) => c.item === id);
+const fromMe = (c) => c.by.startsWith("渡辺さん");
+function talk(id) { const xs = csOf(id); if (!xs.length) return ""; const last = xs[xs.length - 1]; return fromMe(last) ? `<span class="talk wait">返事待ち</span>` : `<span class="talk new">返事あり</span>`; }
+function thread(id) {
+ const xs = csOf(id);
+ return `<div class="box"><h4>書き込み</h4>${xs.length ? `<ul class="th">${xs.map((c) => `<li class="${fromMe(c) ? "me" : "ai"}">${c.text}<small>${fromMe(c) ? "渡辺さん" : c.by}・${new Date(c.at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</small></li>`).join("")}</ul>` : ""}
+ <div class="irow"><textarea rows="2" id="cmT" placeholder="この項目について聞く・頼む（メインに一言送ると、読んで返事します）"></textarea><button class="btn" id="cmGo">書く</button></div></div>`;
+}
+function wireTalk(id) {
+ const b = document.getElementById("cmGo"); if (!b) return;
+ b.onclick = async () => { const t = document.getElementById("cmT").value.trim(); if (!t) return; b.disabled = true;
+  try { await post("/api/comment", { item: id, text: t }); await boot(); window.__open(id); $("#msg").textContent = "書き込みました。メインに一言送ると、読んで返事します"; } catch (e) { $("#msg").textContent = String(e.message || e); } finally { b.disabled = false; } };
+}
 function render() {
 /* 渡辺さんへの質問（答えはここで。答えはそのまま決めたことの記録になる） */
 const QS = window.__qs || [];
@@ -258,7 +277,7 @@ document.getElementById("kpis").innerHTML = [
  const key = (x) => x.mile || x.to || x.from || "9999";
  const sub = (x) => { if (x.ball === "date") return md(x.mile || x.from); if (x.ball === "after") { const d = x.deps.filter((y) => y.s !== "done"); return d.length ? `待っている作業：${d.map((y) => y.t).join("、")}` : (x.wait ? x.wait[1] : ""); } return x.due ? `期限 ${md(x.due)}` : "期限なし"; };
  document.getElementById("mine").innerHTML = `<h2>渡辺さんの番 <span class="mute">${xs.length}</span></h2><p class="mute">お願いしていることを、いつ動けばよいかで分けた。押すと中身（何のためか・やり方）が開く。</p>
- ${G.map(([k, name, desc, pill]) => { const ys = xs.filter((x) => x.ball === k).sort((a, b) => key(a).localeCompare(key(b))); return `<div class="mg"><h3><span class="pill ${pill}">${name}</span> <span class="mute">${ys.length}</span></h3><p class="mute">${desc}</p><div class="list">${ys.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.ask || x.t}</b></div><small>${[sub(x), x.proj.name].filter(Boolean).join("　・　")}</small></button>`).join("") || "<p class='mute' style='margin:6px 0 0'>今は無し</p>"}</div></div>`; }).join("")}`;
+ ${G.map(([k, name, desc, pill]) => { const ys = xs.filter((x) => x.ball === k).sort((a, b) => key(a).localeCompare(key(b))); return `<div class="mg"><h3><span class="pill ${pill}">${name}</span> <span class="mute">${ys.length}</span></h3><p class="mute">${desc}</p><div class="list">${ys.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.ask || x.t}</b>${talk(x.id)}</div><small>${[sub(x), x.proj.name].filter(Boolean).join("　・　")}</small></button>`).join("") || "<p class='mute' style='margin:6px 0 0'>今は無し</p>"}</div></div>`; }).join("")}`;
 })();
 
 /* tabs */
@@ -376,6 +395,7 @@ function qaList() {
 /* 下のカード */
 const sheet = document.getElementById("sheet"), sin = document.getElementById("sheet-in");
 let selected = null;
+window.__open = (id) => open(id);
 function open(id) {
  const x = ALL.find((y) => y.id === id); if (!x) return;
  selected = id; document.querySelectorAll(".gr").forEach((r) => r.classList.toggle("sel", r.dataset.id === id));
@@ -388,10 +408,11 @@ function open(id) {
  ${x.paused ? `<div class="box"><h4>中断</h4>${x.paused.why || ""}${x.paused.for ? `（${x.paused.for}）` : ""}</div>` : ""}
  ${x.note ? `<div class="box"><h4>メモ</h4>${x.note}</div>` : ""}
  ${x.fin ? `<div class="box"><h4>終わりの目印</h4>${x.fin}</div>` : ""}
+ ${thread(x.id)}
  ${x.prem ? `<div class="box prem"><h4>前提</h4><ul>${x.prem.map((p) => `<li class="${p.moved ? "moved" : ""}">${p.t}${p.note ? `<br><span class="mute" style="font-size:13px">${p.note}</span>` : ""}</li>`).join("")}</ul></div>` : ""}
  ${x.deps.length || x.blocks.length ? `<div class="box"><h4>つながり</h4>${x.deps.map((d) => `<div>← 待っている：<button class="link" data-open="${d.id}">${d.t}</button></div>`).join("")}${x.blocks.map((d) => `<div>→ 済むと動く：<button class="link" data-open="${d.id}">${d.t}</button></div>`).join("")}</div>` : ""}
  ${q.length ? `<div class="box"><h4>品質確認　${passCount(x)} / ${q.length} 合格</h4>${[...q].sort((a, b) => LAYERS.findIndex((L) => L.id === QA[a[0]].layer) - LAYERS.findIndex((L) => L.id === QA[b[0]].layer)).map(([id, r]) => `<button class="qrow" data-qa="${id}"><span><span class="qid">${id}・v${QA[id].v}・${LAYERS.find((L) => L.id === QA[id].layer).name}</span><b>${QA[id].name}</b></span><span class="pill ${r === "合格" ? "p-done" : r === "不合格" ? "p-judge" : "p-doing"}">${r}</span></button>`).join("")}</div>` : ""}`;
- wire(); sheet.hidden = false;
+ wireTalk(x.id); wire(); sheet.hidden = false;
 }
 function openQA(id) {
  const q = QA[id]; const used = ALL.filter((x) => qaOf(x).some((r) => r[0] === id));
