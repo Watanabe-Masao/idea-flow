@@ -32,6 +32,7 @@ for (const k of kinds) {
     assert.match(await pg.locator('#nb-talk').innerText(), /^\d+$/, '下のタブに未読の数');
     const main = pg.locator('[data-room="main"]');
     assert.match(await main.innerText(), /メイン/); assert.ok(await main.locator('.badge').count() === 1, '答え待ちの質問は未読の数になる');
+    const before = Number(await main.locator('.badge').innerText());
     await main.click();
     assert.ok(await pg.locator('#room').isVisible(), '部屋が開く');
     await pg.locator('#room [data-ans]').first().click();
@@ -45,7 +46,8 @@ for (const k of kinds) {
     await pg.waitForFunction(() => document.querySelector('#room')?.textContent?.includes('B 案で'));
     await pg.click('#rmBack');
     await pg.waitForFunction(() => document.querySelector('#room')?.hasAttribute('hidden'));
-    assert.equal(await pg.locator('[data-room="main"] .badge').count(), 0, '答えたら未読が消える');
+    const left = await pg.locator('[data-room="main"] .badge').count() ? Number(await pg.locator('[data-room="main"] .badge').innerText()) : 0;
+    assert.equal(left, before - 2, '答えた分だけ未読が減る');
     // チップ：渡辺さんの番
     await pg.click('[data-chip="mine"]');
     assert.ok(await pg.locator('[data-room="ui-3"]').isVisible());
