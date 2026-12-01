@@ -116,7 +116,7 @@ for (const k of kinds) {
     assert.match(await pg.locator('[data-room="moon"]').innerText(), /終了メモ：結果を見て OK/);
     await pg.click('[data-room="moon"]'); await pg.click('#rmOC');
     await pg.waitForFunction(() => !document.querySelector('#room .closedp'));
-    assert.match(await pg.locator('#room').innerText(), /再開/);
+    await pg.waitForFunction(() => /再開/.test(document.querySelector('#room .msgs')?.textContent ?? ''), null, { timeout: 5000 });
     await pg.click('#rmBack'); await pg.click('[data-done="0"]');
     assert.ok(await pg.locator('[data-room="moon"]').isVisible());
     assert.deepEqual(errs, []);
