@@ -10,7 +10,8 @@ export async function start(port = 8788): Promise<Server> {
   fakeGitHub();
   const env = fakeEnv() as any;
   await importPlan(env, REPO, 'メイン', SEED as never);
-  for (const q of ['見本の B 案でよいか', '#651 をマージしてよいか']) await ask(env, REPO, 'メイン', q, { options: ['はい', 'あとで'] });
+  // ブラウザごとに同じサーバーで答えるので、答え待ちが残るよう多めに置く
+  for (const q of ['見本の B 案でよいか', '#651 をマージしてよいか', '色は緑でよいか', '字幕を大きくするか']) await ask(env, REPO, 'メイン', q, { options: ['はい', 'あとで'] });
   const pub = new URL('../../public/', import.meta.url);
   const srv = createServer(async (req, res) => {
     const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
