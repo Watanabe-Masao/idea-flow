@@ -27,9 +27,20 @@ for (const k of kinds) {
   try { b = await launcher.launch(); } catch { test(`${k}：ブラウザが入っていないので飛ばす`, { skip: true }, () => {}); continue; }
   after(() => b!.close());
 
+  test(`${k}：渡辺さんへの質問に、選択肢で答える`, async () => {
+    const { pg, errs } = await open(b!, 390);
+    await pg.evaluate(async () => {});
+    assert.ok(await pg.locator('#qcard').isVisible(), '答え待ちの質問がある');
+    await pg.locator('[data-ans]').first().click();
+    await pg.waitForFunction(() => /に答えました/.test(document.querySelector('#msg')?.textContent ?? ''));
+    assert.match(await pg.locator('#qcard').innerText(), /答えたもの/);
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
   for (const width of [390, 1024]) test(`${k}・${width}：時系列 → 行を押すとカード（自動の状態・種類・つながり）→ 止まり・つながり・品質項目`, async () => {
     const { pg, errs } = await open(b!, width);
-    assert.equal(await pg.locator('.gr').count(), 5, '項目が5つ');
+    assert.ok(await pg.locator('.gr').count() >= 6, '項目が6つ以上（ほかの試験の差し込みが足されることがある）');
     assert.match(await pg.locator('#kpis').innerText(), /レビュー待ち/);
     await pg.click('.gr[data-id="moon-1"]');
     const card = await pg.locator('#sheet-in').innerText();
@@ -42,6 +53,13 @@ for (const k of kinds) {
     for (const t of ['stop', 'link', 'qa']) { await pg.click('#t-' + t); assert.ok(await pg.locator('#v-' + t).isVisible()); }
     const over = await pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(over <= 0, `横にはみ出していない（${over}px）`);
+    // 差し込みを残すと、受け口に出る
+    await pg.fill('#inT', `字幕を大きく ${width}`); await pg.click('#inGo');
+    await pg.waitForFunction((w) => document.querySelector('#inList')?.textContent?.includes(`字幕を大きく ${w}`), width);
+    assert.ok(await pg.locator('.gr', { hasText: `字幕を大きく ${width}` }).count() >= 1, '差し込みは時系列にも出る');
+    // PWA：マニフェストとアイコン
+    const mf = await pg.evaluate(async () => (await fetch('/manifest.webmanifest')).json());
+    assert.equal(mf.display, 'standalone');
     assert.deepEqual(errs, []);
     await pg.close();
   });

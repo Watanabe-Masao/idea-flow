@@ -33,7 +33,7 @@ test('MCP：取り込み → 読む → 自分の担当 → 書く → 履歴', 
     const env = fakeEnv();
     assert.match((await call(env, 'read')).text, /まだ工程がありません/);
     assert.ok((await call(env, 'import', { as: '調査', ...SEED })).error);
-    assert.match((await call(env, 'import', { as: 'メイン', ...SEED })).text, /項目 5/);
+    assert.match((await call(env, 'import', { as: 'メイン', ...SEED })).text, /項目 6/);
     const all = (await call(env, 'read')).text;
     assert.match(all, /■ 1日の画面/); assert.match(all, /\[moon-1\] 払う試験を直す　レビュー待ち（自動：PR #652/);
     assert.doesNotMatch(all, /\[ui-1\]/, '済みは project を指定しないと出ない');
@@ -44,9 +44,19 @@ test('MCP：取り込み → 読む → 自分の担当 → 書く → 履歴', 
     const no = await call(env, 'set', { as: '満月の物語', id: 'moon-1', from: '2026-12-02' });
     assert.ok(no.error); assert.match(no.text, /メインに頼む/);
     assert.match((await call(env, 'set', { as: '満月の物語', id: 'moon-1', s: 'review', note: 'PR を出した' })).text, /書きました/);
-    assert.match((await call(env, 'add', { as: 'メイン', project: 'moon', item: { t: '整理', kind: 'ops' } })).text, /\[moon-3\]/);
+    assert.match((await call(env, 'add', { as: 'メイン', project: 'moon', item: { t: '整理', kind: 'ops' } })).text, /\[moon-4\]/);
     assert.match((await call(env, 'log', { id: 'moon-1' })).text, /満月の物語 item:moon-1：s: "doing" → "review"/);
     assert.match((await call(env, 'fields')).text, /review=レビュー待ち/);
+    assert.ok((await call(env, 'interrupt', { as: '調査', t: 'x' })).error);
+    assert.match((await call(env, 'interrupt', { as: 'メイン', t: 'GitHub の新機能', pause: 'moon-1' })).text, /\[inbox-1\].*\[moon-1\] は中断/);
+    assert.match((await call(env, 'ask', { as: 'メイン', q: 'マージしてよいか', options: ['はい', 'いいえ'] })).text, /Q1/);
+    const td = (await call(env, 'today')).text;
+    assert.match(td, /中断している/); assert.match(td, /差し込み/); assert.match(td, /答え待ち、1/);
+    assert.match((await call(env, 'answer', { as: 'メイン', id: 1, answer: 'はい' })).text, /答えを残しました/);
+    assert.match((await call(env, 'today')).text, /渡辺さんの答え（まだ読んでいない、1）/);
+    assert.match((await call(env, 'questions', { as: 'メイン' })).text, /答え：はい/);
+    assert.doesNotMatch((await call(env, 'today')).text, /まだ読んでいない/);
+    assert.match((await call(env, 'resume', { as: 'メイン', id: 'moon-1' })).text, /戻しました/);
     assert.ok((await call(env, 'nope')).error);
   } finally { undo(); }
 });

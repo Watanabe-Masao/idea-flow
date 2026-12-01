@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>idea-flow 工程表</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#14203a">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="工程表">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
 <style>
 /* idea-flow：工程表（2026-12-01 に地図から置き換えた）。データは D1（コネクタで Claude が書く）、状態は GitHub の PR からも決まる。
@@ -110,6 +115,9 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .mg{margin-top:14px}.mg h3{margin:0;font-size:15px}.mg p{margin:2px 0 0;font-size:12.5px}
 .mine{margin:4px 0 12px;border-color:var(--accent)}.mine h2{font-size:17px;margin:0}.mine h2 .mute{font-size:14px}.mine p{margin:2px 0 0;font-size:13px}
 [hidden]{display:none!important}
+.ih{font-size:17px;margin:0}.ip{margin:2px 0 8px;font-size:13px}.irow{display:flex;gap:8px;align-items:stretch}.irow textarea{flex:1;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--rule);border-radius:10px;background:var(--card);color:var(--ink);min-height:44px;resize:vertical}
+.qcard{border-color:var(--judge)}.qcard h2{font-size:17px;margin:0}.q{border-top:1px solid var(--rule);padding:10px 0}.q:first-of-type{border-top:0}.q p{margin:2px 0 6px;font-size:15px}.q small{color:var(--mute)}.qopts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.qopts .seg-b{border:1px solid var(--accent);color:var(--accent);background:var(--card);font:inherit;font-size:14px;border-radius:999px;padding:0 14px;min-height:44px;cursor:pointer}
+.ans{font-size:13px;color:var(--done)}.il{list-style:none;padding:0;margin:8px 0 0}.il li{font-size:13.5px;padding:4px 0;border-top:1px solid var(--rule)}
 .gate{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.gate input{flex:1;font:inherit;font-size:16px;padding:10px;border:1px solid var(--rule);border-radius:10px;background:var(--card);color:var(--ink);min-height:44px}.gate button,.btn{font:inherit;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
 #msg{font-size:14px;min-height:20px;margin-top:6px;color:var(--mute)}
 select{font:inherit;font-size:14px;min-height:44px;padding:0 8px;border:1px solid var(--rule);border-radius:10px;background:var(--card);color:var(--ink)}
@@ -125,6 +133,8 @@ select{font:inherit;font-size:14px;min-height:44px;padding:0 8px;border:1px soli
  <div class="card gate" id="gate" hidden><label for="tok" class="mute">合言葉（ADMIN_TOKEN）</label><input id="tok" type="password" autocomplete="current-password"><button id="saveTok">使う</button></div>
  <div id="msg" aria-live="polite"></div>
  <div class="kpis" id="kpis"></div>
+ <section class="card qcard" id="qcard" hidden></section>
+ <section class="card" id="inbox"><h2 class="ih">差し込み</h2><p class="mute ip">作業の合間に思いついたこと・頼みたいことを、ここに残す。メインが工程に振り分ける。</p><div class="irow"><textarea id="inT" rows="2" placeholder="例：満月の物語の字幕をもう少し大きく"></textarea><button class="btn" id="inGo">残す</button></div><div id="inList"></div></section>
  <section class="card mine" id="mine"></section>
  <div class="tabs" role="tablist">
   <button role="tab" id="t-time" aria-selected="true">時系列</button>
@@ -151,6 +161,11 @@ async function api(path) {
  if (r.status === 401) { $("#gate").hidden = false; throw new Error("合言葉を入れてください"); }
  const b = await r.json(); if (!r.ok) throw new Error(b.error || r.status); return b;
 }
+async function post(path, body) {
+ const r = await fetch(path + (path.includes("?") ? "&" : "?") + "repo=" + encodeURIComponent(REPO), { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + TOK }, body: JSON.stringify(body) });
+ const b = await r.json(); if (!r.ok) throw new Error(b.error || r.status); return b;
+}
+$("#inGo").onclick = async () => { const t = $("#inT").value.trim(); if (!t) return; $("#inGo").disabled = true; try { await post("/api/inbox", { t }); $("#inT").value = ""; await boot(); $("#msg").textContent = "差し込みを残しました（メインが振り分けます）"; } catch (e) { $("#msg").textContent = String(e.message || e); } finally { $("#inGo").disabled = false; } };
 $("#saveTok").onclick = () => { TOK = $("#tok").value.trim(); try { localStorage.setItem("idea-flow-token", TOK); } catch {} $("#gate").hidden = true; boot(); };
 let TODAY, ISS, ISS_AT, GH, LAYERS, QA, P, ALL, KINDS = {};
 const ghUrl = (n) => `${GH}/${ISS[n] && ISS[n].pr ? "pull" : "issues"}/${n}`;
@@ -164,7 +179,7 @@ function issBox(nums) {
 }
 const md = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
 const dnum = (d) => Math.round((new Date(d + "T00:00:00") - new Date("2026-01-01T00:00:00")) / 864e5);
-const S = { done: ["済み", "p-done"], doing: ["進行中", "p-doing"], review: ["レビュー待ち", "p-review"], plan: ["予定", "p-plan"], wait: ["待ち", "p-wait"], judge: ["判断待ち", "p-judge"], date: ["決まった日", "p-date"], stop: ["中止", "p-plan"] };
+const S = { done: ["済み", "p-done"], doing: ["進行中", "p-doing"], review: ["レビュー待ち", "p-review"], plan: ["予定", "p-plan"], wait: ["待ち", "p-wait"], judge: ["判断待ち", "p-judge"], hold: ["中断", "p-wait"], date: ["決まった日", "p-date"], stop: ["中止", "p-plan"] };
 const W = { human: "人の判断", device: "実機での確認", data: "データ（貼り付け・たまるのを待つ）", date: "決まった日", work: "ほかの作業" };
 const kd = (x) => x.kind && KINDS[x.kind] ? `<span class="kd">${KINDS[x.kind]}</span>` : "";
 const qaOf = (x) => x.qa || [];
@@ -183,6 +198,7 @@ async function boot() {
   TODAY = v.today; GH = "https://github.com/" + v.repo; LAYERS = v.layers || []; QA = v.qa || {}; KINDS = v.kinds || {};
   ISS = Object.fromEntries(Object.entries(v.gh).map(([n, g]) => [n, { title: g.title, state: g.state, pr: g.pr, merged: !!g.merged_at, tasks: g.tasks }]));
   ISS_AT = v.synced_at ? new Date(v.synced_at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "まだ";
+  window.__qs = v.questions || [];
   P = v.projects.map((p) => ({ ...p, items: v.items.filter((x) => x.project === p.id).map((x) => ({ ...x, hand: x.s, s: x.eff })) }));
   P.forEach((p) => p.items.forEach((it) => { it.proj = p; }));
   ALL = P.flatMap((p) => p.items);
@@ -192,11 +208,25 @@ async function boot() {
   $("#asof").textContent = `${TODAY} ・ GitHub の Issue・PR を読んだ ${ISS_AT} ・ 書くのは Claude（コネクタ）、PR が開いていれば自動で「レビュー待ち」`;
   $("#msg").textContent = "";
   render();
- } catch (e) { $("#msg").textContent = String(e.message || e); }
+ } catch (e) { $("#msg").textContent = navigator.onLine === false ? "つながっていません（最後に読んだものを出せるときは出します）" : String(e.message || e); }
 }
 let range = "near";
 let RENDERED = false;
 function render() {
+/* 渡辺さんへの質問（答えはここで。答えはそのまま決めたことの記録になる） */
+const QS = window.__qs || [];
+const openQ = QS.filter((q) => !q.answered_at), doneQ = QS.filter((q) => q.answered_at);
+$("#qcard").hidden = !openQ.length && !doneQ.length;
+$("#qcard").innerHTML = `<h2>渡辺さんへの質問 <span class="mute">${openQ.length}</span></h2>${openQ.map((q) => `<div class="q" data-q="${q.id}"><p>${q.q}</p><small>Q${q.id}・聞いた ${q.asked_by}${q.item ? `・工程 ${q.item}` : ""}</small>
+ ${q.options.length ? `<div class="qopts">${q.options.map((o) => `<button class="seg-b" data-ans="${q.id}" data-v="${o}">${o}</button>`).join("")}</div>` : ""}
+ <div class="irow" style="margin-top:6px"><textarea rows="1" data-free="${q.id}" placeholder="ことばで答える"></textarea><button class="btn" data-send="${q.id}">答える</button></div></div>`).join("") || `<p class="mute" style="margin:4px 0">答え待ちの質問はありません。</p>`}
+ ${doneQ.length ? `<details><summary class="mute" style="cursor:pointer;min-height:44px;display:flex;align-items:center">答えたもの（決めたこと）${doneQ.length}</summary><ul class="il">${doneQ.map((q) => `<li>Q${q.id} ${q.q}<br><span class="ans">→ ${q.answer}</span> <span class="mute">${new Date(q.answered_at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span></li>`).join("")}</ul></details>` : ""}`;
+const sendAns = async (id, v) => { if (!v.trim()) return; await post("/api/answer", { id: +id, answer: v }); await boot(); $("#msg").textContent = `Q${id} に答えました`; };
+document.querySelectorAll("[data-ans]").forEach((b) => b.onclick = () => sendAns(b.dataset.ans, b.dataset.v.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")));
+document.querySelectorAll("[data-send]").forEach((b) => b.onclick = () => sendAns(b.dataset.send, document.querySelector(`[data-free="${b.dataset.send}"]`).value));
+/* 差し込みの一覧（まだ振り分けていないもの） */
+const inbox = ALL.filter((x) => x.project === "inbox" && !["done", "stop"].includes(x.s));
+$("#inList").innerHTML = inbox.length ? `<ul class="il">${inbox.map((x) => `<li>${x.t} <span class="mute">${x.from ? md(x.from) : ""}</span></li>`).join("")}</ul>` : "";
 /* KPI */
 const stopped = ALL.filter((x) => x.wait && x.s !== "done");
 const judge = stopped.filter((x) => x.wait[0] === "human");
@@ -204,13 +234,17 @@ const stale = ALL.filter((x) => x.s !== "done" && (x.prem || []).some((p) => p.m
 const asked = ALL.filter((x) => x.s !== "done" && (x.prem || []).some((p) => p.moved && p.asked));
 const doing = ALL.filter((x) => x.s === "doing");
 const review = ALL.filter((x) => x.s === "review");
+const merged = ALL.filter((x) => (x.merged || []).length);
+const held = ALL.filter((x) => x.s === "hold");
 document.getElementById("kpis").innerHTML = [
  ["", doing.length, "進行中", "time"],
  ["judge", judge.length, "渡辺さんの判断待ち", "stop"],
  ["", review.length, "レビュー待ち（PR が開いている）", "time"],
  ["wait", stopped.length, "止まっている所（全部）", "stop"],
  ["stale", stale.length, "前提が動いた（確かめ直し）", "stop"],
-].map(([k, n, l, v]) => `<button class="kpi ${k}" data-go="${v}"><b>${n}</b><span>${l}</span></button>`).join("");
+ ["stale", merged.length, "PR がマージされたのに動いていない", "stop"],
+ ["wait", held.length, "中断している（差し込みのため）", "stop"],
+].filter(([, n], i) => i < 2 || n > 0).map(([k, n, l, v]) => `<button class="kpi ${k}" data-go="${v}"><b>${n}</b><span>${l}</span></button>`).join("");
 
 /* 渡辺さんの番：待っている相手が渡辺さんで、まだ済んでいないもの（手で書いた分から拾う） */
 (function mine() {
@@ -306,6 +340,9 @@ function stop() {
  const order = ["human", "device", "data", "work", "date"];
  const desc = { human: "決めれば先へ進むもの。上ほど、その先で止まっている工程が多い。", device: "渡辺さんの端末で見てもらうもの。", data: "貼ってもらう・たまるのを待つもの。", work: "ほかのスレッドや CI の作業を待っているもの。", date: "日付が来たら動くもの。" };
  let h = "";
+ const grp = (title, pill, desc, xs, sub) => xs.length ? `<div class="grp"><h2><span class="pill ${pill}">${title}</span> <span class="mute" style="font-size:14px">${xs.length}</span></h2><p>${desc}</p><div class="list">${xs.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div><small>${sub(x)}</small></button>`).join("")}</div></div>` : "";
+ h += grp("マージ済み", "p-doing", "関係する PR が、項目を最後に書いたあとにマージされた。状態を見直す。", merged, (x) => `PR #${x.merged.join("・#")}`);
+ h += grp("中断", "p-wait", "差し込みのために止めたもの。差し込みが済んだら戻る。", held, (x) => x.paused ? `止めた理由：${x.paused.why || ""}` : "");
  if (stale.length) {
   h += `<div class="grp"><h2><span class="pill p-doing">⚠</span>前提が動いた（確かめ直し）</h2><p>止まっている間に、頼りにしていたものが変わった工程。止まっている長さではなく、前提の変化で見つける。</p><div class="list">${stale.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div><small>${x.prem.filter((p) => p.moved && !p.asked).map((p) => p.t + (p.note ? "　→ " + p.note : "")).join("／")}</small></button>`).join("")}</div></div>`;
  }
@@ -347,6 +384,9 @@ function open(id) {
  sin.innerHTML = `<div class="sh-top"><div><small>選択中 ・ ${x.proj.name}${x.owner ? ` ・ 担当 ${x.owner}` : ""}</small><h3>${x.t}${kd(x)}</h3><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span>${x.why ? ` <span class="auto">自動：${x.why}（手の状態は ${S[x.hand] ? S[x.hand][0] : x.hand}）</span>` : ""} <span class="mute" style="font-size:13px">　${when}　${linkify(x.ref)}</span></div><button class="close" aria-label="閉じる">×</button></div>
  ${issBox(issNums((x.ref || "") + " " + (x.wait ? x.wait[1] : "")))}
  ${x.wait && x.s !== "done" ? `<div class="box"><h4>待っている相手</h4>${W[x.wait[0]]}：${x.wait[1]}</div>` : ""}
+ ${(x.merged || []).length ? `<div class="box"><h4>見直す</h4>PR ${linkify(x.merged.map((n) => "#" + n).join("・"))} が、この項目を最後に書いたあとにマージされた</div>` : ""}
+ ${x.paused ? `<div class="box"><h4>中断</h4>${x.paused.why || ""}${x.paused.for ? `（${x.paused.for}）` : ""}</div>` : ""}
+ ${x.note ? `<div class="box"><h4>メモ</h4>${x.note}</div>` : ""}
  ${x.fin ? `<div class="box"><h4>終わりの目印</h4>${x.fin}</div>` : ""}
  ${x.prem ? `<div class="box prem"><h4>前提</h4><ul>${x.prem.map((p) => `<li class="${p.moved ? "moved" : ""}">${p.t}${p.note ? `<br><span class="mute" style="font-size:13px">${p.note}</span>` : ""}</li>`).join("")}</ul></div>` : ""}
  ${x.deps.length || x.blocks.length ? `<div class="box"><h4>つながり</h4>${x.deps.map((d) => `<div>← 待っている：<button class="link" data-open="${d.id}">${d.t}</button></div>`).join("")}${x.blocks.map((d) => `<div>→ 済むと動く：<button class="link" data-open="${d.id}">${d.t}</button></div>`).join("")}</div>` : ""}
@@ -374,6 +414,7 @@ document.querySelectorAll("#v-stop [data-id], #v-link [data-id], #mine [data-id]
 try { const t = localStorage.getItem("kotei-tab"); if (views.includes(t)) show(t); } catch {}
 }
 boot();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
 </script>
 </body></html>
