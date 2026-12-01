@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeEnv } from './fakeenv.ts';
 import { REPO, SEED, fakeGitHub } from './fixture.ts';
-import { addItem, answer, ask, ciResult, effective, history, importPlan, interrupt, listTalkSeen, markSeen, markTalkSeen, mergedSince, planView, resume, setItem, setProject, tasksOf, type Item } from '../src/plan.ts';
+import { addComment, addItem, answer, ask, Blocked, closeThread, confirmRequest, holdQuestion, listComments, listThreads, reopenThread, requestStates, ciResult, effective, history, importPlan, interrupt, listTalkSeen, markSeen, markTalkSeen, mergedSince, planView, resume, setItem, setProject, tasksOf, type Item } from '../src/plan.ts';
 
 const setup = async () => { const env = fakeEnv() as any; await importPlan(env, REPO, 'メイン', SEED as never); return env; };
 
@@ -156,4 +156,52 @@ test('トークの既読：スレッドごとに大きい方を残し、読み�
   await assert.rejects(markTalkSeen(env, REPO, 'ui', '2099-01-01T00:00:00.000Z'), /先の日時/);
   await assert.rejects(markTalkSeen(env, REPO, 'a b', '2026-12-01T10:00:00.000Z'), /thread/);
   await assert.rejects(markTalkSeen(env, REPO, 'ui', 'きのう'), /ISO/);
+});
+
+test('依頼と返事：reply_to で一つだけ、省くとまだ返事の無い依頼すべて。返事で要確認、確認で対応済み', async () => {
+  const env = fakeEnv();
+  await importPlan(env, REPO, 'メイン', SEED as never);
+  await addComment(env, REPO, 'ui-3', '渡辺さん', 'A を直して');
+  await addComment(env, REPO, 'ui-3', '渡辺さん', 'B も');
+  let cs = await listComments(env, REPO);
+  const [a, b] = cs.map(c => c.id);
+  await addComment(env, REPO, 'ui-3', 'メイン', 'A は直しました', a);
+  let st = requestStates(await listComments(env, REPO));
+  assert.deepEqual(st.map(r => r.st), ['check', 'wait']);
+  await assert.rejects(confirmRequest(env, REPO, b), /まだ返事/);
+  await assert.rejects(addComment(env, REPO, 'ui-2', 'メイン', 'x', a), /ではありません/);
+  await addComment(env, REPO, 'ui-3', 'メイン', 'B も見ます');
+  st = requestStates(await listComments(env, REPO));
+  assert.deepEqual(st.map(r => r.st), ['check', 'check']);
+  await confirmRequest(env, REPO, a);
+  st = requestStates(await listComments(env, REPO));
+  assert.deepEqual(st.map(r => r.st), ['done', 'check']);
+});
+
+test('スレッドの閉じる：未回答（保留も）・返事待ち・要確認が残れば断る。閉じた所へ依頼・質問が来たら開き直す。再開しても履歴は残る', async () => {
+  const env = fakeEnv();
+  await importPlan(env, REPO, 'メイン', SEED as never);
+  const q = await ask(env, REPO, 'メイン', '[ui-2] 重みはこれでよいか', { options: ['はい'] });
+  await holdQuestion(env, REPO, q.id, '2026-12-05');
+  await assert.rejects(closeThread(env, REPO, 'ui', '渡辺さん'), (e: unknown) => e instanceof Blocked && /未回答 Q\d+.*保留/.test((e as Error).message));
+  await answer(env, REPO, q.id, 'はい');
+  await addComment(env, REPO, 'ui-3', '渡辺さん', '照合を見て');
+  await assert.rejects(closeThread(env, REPO, 'ui', '渡辺さん'), /返事待ち/);
+  await addComment(env, REPO, 'ui-3', 'メイン', '見ました');
+  await assert.rejects(closeThread(env, REPO, 'ui', '渡辺さん'), /要確認/);
+  await confirmRequest(env, REPO, (await listComments(env, REPO))[0].id);
+  await closeThread(env, REPO, 'ui', '渡辺さん', '実機 OK。再開は次の PR で');
+  assert.equal((await listThreads(env, REPO)).find(t => t.thread === 'ui')!.state, 'closed');
+  await assert.rejects(closeThread(env, REPO, '@main', '渡辺さん'), /工程グループだけ/);
+  // 閉じた所に新しい依頼 → 開き直す
+  await addComment(env, REPO, 'ui-2', '渡辺さん', 'もう一つ');
+  assert.equal((await listThreads(env, REPO)).find(t => t.thread === 'ui')!.state, 'open');
+  await addComment(env, REPO, 'ui-2', 'メイン', 'はい'); await confirmRequest(env, REPO, (await listComments(env, REPO)).find(c => c.text === 'もう一つ')!.id);
+  await closeThread(env, REPO, 'ui', '渡辺さん');
+  await ask(env, REPO, 'メイン', '色は？', { item: 'ui-1' });
+  assert.equal((await listThreads(env, REPO)).find(t => t.thread === 'ui')!.state, 'open', '質問でも開き直す');
+  assert.equal(await reopenThread(env, REPO, 'ui', '渡辺さん'), false, '開いているものは何もしない');
+  const lg = await history(env, REPO, 'thread:ui', 20);
+  assert.ok(lg.some(l => /閉じた：実機 OK/.test(l.note ?? '')), '終了メモは履歴に残る');
+  assert.ok(lg.some(l => /再開：新しい依頼/.test(l.note ?? '')));
 });

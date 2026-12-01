@@ -109,8 +109,9 @@ export async function planView(env: Env, repo: string, opts: { sync?: boolean } 
   const items = p.items.map((x, i) => { const e = effective(x, G); const qa = (x.qa ?? []).map(([id, r]) => [id, qaAuto[i][id]?.r ?? r] as [string, string]); return { ...x, qa: x.qa ? qa : undefined, qaWhy: qaAuto[i], eff: e.s, why: e.why, pr: prDates(x, G), merged: ['done', 'stop'].includes(e.s) ? [] : mergedSince(x, G) }; });
   const questions = await listQuestions(env, repo);
   const comments = await listComments(env, repo);
+  const threads = await listThreads(env, repo);
   const sync = await env.DB.prepare('SELECT synced_at FROM gh_sync WHERE repo = ?').bind(repo).first<{ synced_at: string }>();
-  return { repo, today: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), projects: p.projects, items, questions, comments, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
+  return { repo, today: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), projects: p.projects, items, questions, comments, threads, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
 }
 
 // ---- GitHub の写し ----
@@ -298,7 +299,7 @@ export async function resume(env: Env, repo: string, by: string, id: string) {
 
 // ---- 渡辺さんへの質問と答え（答えは「決めたこと」の記録になる） ----
 
-export type Question = { id: number; item: string | null; q: string; options: string[]; asked_by: string; asked_at: string; answer: string | null; answered_at: string | null; answered_by: string | null; seen_at: string | null };
+export type Question = { id: number; item: string | null; q: string; options: string[]; asked_by: string; asked_at: string; answer: string | null; answered_at: string | null; answered_by: string | null; seen_at: string | null; hold_until?: string | null };
 
 export async function ask(env: Env, repo: string, by: string, q: string, opts: { item?: string; options?: string[] } = {}) {
   if (!by.trim()) throw new Error('as（聞くスレッドの名前）が要ります');
@@ -307,6 +308,7 @@ export async function ask(env: Env, repo: string, by: string, q: string, opts: {
   const same = await env.DB.prepare('SELECT id FROM plan_questions WHERE repo = ? AND q = ? AND answered_at IS NULL').bind(repo, q.trim()).first<{ id: number }>();
   if (same) return { id: same.id, dup: true };
   await env.DB.prepare('INSERT INTO plan_questions (repo, item, q, options, asked_by, asked_at) VALUES (?,?,?,?,?,?)').bind(repo, opts.item ?? null, q.trim().slice(0, 1000), JSON.stringify((opts.options ?? []).slice(0, 4).map(String)), by, nowIso()).run();
+  { const id = opts.item ?? (q.trim().match(/^\[([\w-]+)\]/) ?? [])[1]; const it = id ? await getItem(env, repo, id) : null; if (it) await reopenIfClosed(env, repo, it.project, by, `新しい質問（[${id}]）`); }
   const r = await env.DB.prepare('SELECT MAX(id) AS id FROM plan_questions WHERE repo = ?').bind(repo).first<{ id: number }>();
   return { id: r!.id, dup: false };
 }
@@ -333,17 +335,107 @@ export async function markSeen(env: Env, repo: string) {
 // ---- 項目への書き込み（渡辺さんが画面から書き、メインが読んで返事をする） ----
 
 export const OWNER_NAME = '渡辺さん';
-export type Comment = { id: number; item: string; by: string; text: string; at: string };
+export type Comment = { id: number; item: string; by: string; text: string; at: string; reply_to?: number | null; done_at?: string | null };
+const isOwner = (by: string) => by.startsWith(OWNER_NAME);
 
-export async function addComment(env: Env, repo: string, item: string, by: string, text: string) {
+export async function addComment(env: Env, repo: string, item: string, by: string, text: string, replyTo?: number) {
   if (!by.trim()) throw new Error('as（書く人の名前）が要ります');
   if (!text.trim()) throw new Error('書くことが空です');
-  if (!(await getItem(env, repo, item))) throw new Error(`項目 ${item} はありません`);
-  await env.DB.prepare('INSERT INTO plan_comments (repo, item, by, text, at) VALUES (?,?,?,?,?)').bind(repo, item, by.trim(), text.trim().slice(0, 2000), nowIso()).run();
+  const it = await getItem(env, repo, item);
+  if (!it) throw new Error(`項目 ${item} はありません`);
+  if (replyTo != null) {
+    if (isOwner(by)) throw new Error('reply_to は返事のときだけ');
+    const r = await env.DB.prepare('SELECT item, by FROM plan_comments WHERE repo = ? AND id = ?').bind(repo, replyTo).first<{ item: string; by: string }>();
+    if (!r || r.item !== item || !isOwner(r.by)) throw new Error(`依頼 ${replyTo} は [${item}] の渡辺さんの書き込みではありません`);
+  }
+  await env.DB.prepare('INSERT INTO plan_comments (repo, item, by, text, at, reply_to) VALUES (?,?,?,?,?,?)').bind(repo, item, by.trim(), text.trim().slice(0, 2000), nowIso(), replyTo ?? null).run();
+  // 閉じたスレッドに新しい依頼が来たら開き直す（依頼が閉じた一覧に取り残されないように）
+  if (isOwner(by)) await reopenIfClosed(env, repo, it.project, by.trim(), `新しい依頼（[${item}]）`);
 }
 
 export async function listComments(env: Env, repo: string): Promise<Comment[]> {
-  return (await env.DB.prepare('SELECT id, item, by, text, at FROM plan_comments WHERE repo = ? ORDER BY id').bind(repo).all<Comment>()).results;
+  return (await env.DB.prepare('SELECT id, item, by, text, at, reply_to, done_at FROM plan_comments WHERE repo = ? ORDER BY id').bind(repo).all<Comment>()).results;
+}
+
+/** 依頼（渡辺さんの書き込み）ごとの状態：wait=返事待ち／check=返事あり・要確認／done=対応済み。replies は返事の id */
+export type ReqState = { c: Comment; st: 'wait' | 'check' | 'done'; replies: number[] };
+export function requestStates(cs: Comment[]): ReqState[] {
+  const out: ReqState[] = [], byId = new Map<number, ReqState>();
+  for (const c of cs) {
+    if (isOwner(c.by)) { const r: ReqState = { c, st: c.done_at ? 'done' : 'wait', replies: [] }; out.push(r); byId.set(c.id, r); continue; }
+    const targets = c.reply_to != null ? [byId.get(c.reply_to)].filter(Boolean) as ReqState[] : out.filter(r => r.c.item === c.item && !r.replies.length);
+    for (const r of targets) { r.replies.push(c.id); if (r.st === 'wait') r.st = 'check'; }
+  }
+  return out;
+}
+
+/** 依頼を「確認して対応済み」にする（返事が届いたものだけ） */
+export async function confirmRequest(env: Env, repo: string, id: number, by = OWNER_NAME) {
+  const st = requestStates(await listComments(env, repo)).find(r => r.c.id === id);
+  if (!st) throw new Error(`依頼 ${id} はありません`);
+  if (st.st === 'wait') throw new Error('まだ返事がありません');
+  if (st.st === 'done') return;
+  await env.DB.prepare('UPDATE plan_comments SET done_at = ? WHERE repo = ? AND id = ? AND done_at IS NULL').bind(nowIso(), repo, id).run();
+  await log(env, repo, by, 'item:' + st.c.item, null, null, `依頼を確認して対応済み：${st.c.text.slice(0, 60)}`);
+}
+
+// ---- スレッド（工程グループ）の開閉 ----
+export type ThreadRow = { thread: string; state: 'open' | 'closed'; memo: string | null; at: string; by: string };
+export async function listThreads(env: Env, repo: string): Promise<ThreadRow[]> {
+  return (await env.DB.prepare('SELECT thread, state, memo, at, by FROM talk_threads WHERE repo = ?').bind(repo).all<ThreadRow>()).results;
+}
+const qItem = (q: { item: string | null; q: string }, ids: Set<string>) => { const id = q.item ?? (q.q.match(/^\[([\w-]+)\]/) ?? [])[1]; return id && ids.has(id) ? id : null; };
+/** 閉じる前に残っているもの：未回答（保留を含む）・返事待ち・要確認 */
+export async function threadBlockers(env: Env, repo: string, thread: string) {
+  const items = (await env.DB.prepare('SELECT id FROM plan_items WHERE repo = ? AND project = ?').bind(repo, thread).all<{ id: string }>()).results.map(r => r.id);
+  const ids = new Set(items);
+  const all = new Set((await env.DB.prepare('SELECT id FROM plan_items WHERE repo = ?').bind(repo).all<{ id: string }>()).results.map(r => r.id));
+  const qs = (await env.DB.prepare('SELECT id, item, q, hold_until FROM plan_questions WHERE repo = ? AND answered_at IS NULL').bind(repo).all<{ id: number; item: string | null; q: string; hold_until: string | null }>()).results;
+  const out: { kind: 'q' | 'wait' | 'check'; id: number; item: string; text: string; who: string }[] = [];
+  for (const q of qs) { const it = qItem(q, all); if (it && ids.has(it)) out.push({ kind: 'q', id: q.id, item: it, text: q.q + (q.hold_until ? `（保留・再確認 ${q.hold_until}）` : ''), who: OWNER_NAME }); }
+  for (const r of requestStates(await listComments(env, repo))) if (ids.has(r.c.item) && r.st !== 'done') out.push({ kind: r.st, id: r.c.id, item: r.c.item, text: r.c.text, who: r.st === 'wait' ? 'メイン' : OWNER_NAME });
+  return { items, blockers: out };
+}
+const blockText = (bs: { kind: string; id: number; item: string; text: string; who: string }[]) => bs.map(b => `${b.kind === 'q' ? `未回答 Q${b.id}` : b.kind === 'wait' ? '返事待ち' : '要確認'}［${b.item}］${b.text.slice(0, 40)}（担当 ${b.who}）`).join('\n');
+export class Blocked extends Error { blockers: unknown[]; constructor(blockers: unknown[], msg: string) { super(msg); this.blockers = blockers; } }
+
+export async function closeThread(env: Env, repo: string, thread: string, by: string, memo?: string) {
+  const p = await env.DB.prepare('SELECT id FROM plan_projects WHERE repo = ? AND id = ?').bind(repo, thread).first();
+  if (!p || thread === INBOX) throw new Error(`スレッド ${thread} は閉じられません（工程グループだけ）`);
+  const pre = await threadBlockers(env, repo, thread);
+  if (pre.blockers.length) throw new Blocked(pre.blockers, '残っているものがあるので閉じられません\n' + blockText(pre.blockers));
+  const cur = await env.DB.prepare('SELECT state, memo FROM talk_threads WHERE repo = ? AND thread = ?').bind(repo, thread).first<{ state: string; memo: string | null }>();
+  if (cur?.state === 'closed') return;
+  const at = nowIso(), m = memo?.trim().slice(0, 2000) || null;
+  await env.DB.prepare('INSERT INTO talk_threads (repo, thread, state, memo, at, by) VALUES (?,?,?,?,?,?) ON CONFLICT (repo, thread) DO UPDATE SET state = excluded.state, memo = excluded.memo, at = excluded.at, by = excluded.by').bind(repo, thread, 'closed', m, at, by).run();
+  // 閉じたあとにもう一度確かめる（同じ時に別の端末から依頼・質問が入ったら開き直す）
+  const post = await threadBlockers(env, repo, thread);
+  if (post.blockers.length) {
+    await env.DB.prepare('UPDATE talk_threads SET state = ?, at = ?, by = ? WHERE repo = ? AND thread = ?').bind('open', nowIso(), by, repo, thread).run();
+    throw new Blocked(post.blockers, '閉じている間に新しいものが入ったので開いたままにしました\n' + blockText(post.blockers));
+  }
+  await log(env, repo, by, 'thread:' + thread, { state: cur?.state ?? 'open' }, { state: 'closed', memo: m }, m ? `閉じた：${m}` : '閉じた');
+}
+export async function reopenThread(env: Env, repo: string, thread: string, by: string, note?: string) {
+  const cur = await env.DB.prepare('SELECT state, memo FROM talk_threads WHERE repo = ? AND thread = ?').bind(repo, thread).first<{ state: string; memo: string | null }>();
+  if (!cur || cur.state !== 'closed') return false;
+  // 終了メモは履歴（plan_log）に残っているので、行の memo は持ったまま状態だけ戻す
+  await env.DB.prepare('UPDATE talk_threads SET state = ?, at = ?, by = ? WHERE repo = ? AND thread = ?').bind('open', nowIso(), by, repo, thread).run();
+  await log(env, repo, by, 'thread:' + thread, { state: 'closed', memo: cur.memo }, { state: 'open' }, note ? `再開：${note}` : '再開');
+  return true;
+}
+async function reopenIfClosed(env: Env, repo: string, thread: string, by: string, why: string) {
+  try { await reopenThread(env, repo, thread, by, why); } catch (e) { console.error(e); }
+}
+
+/** 質問を保留にする（未回答のまま、再確認の日を持つ）。until=null で保留をやめる */
+export async function holdQuestion(env: Env, repo: string, id: number, until: string | null, by = OWNER_NAME) {
+  const cur = await env.DB.prepare('SELECT q, answered_at, hold_until FROM plan_questions WHERE repo = ? AND id = ?').bind(repo, id).first<{ q: string; answered_at: string | null; hold_until: string | null }>();
+  if (!cur) throw new Error(`質問 ${id} はありません`);
+  if (cur.answered_at) throw new Error('もう答えてあります');
+  if (until != null && !/^\d{4}-\d\d-\d\d$/.test(until)) throw new Error('再確認の日は YYYY-MM-DD');
+  await env.DB.prepare('UPDATE plan_questions SET hold_until = ? WHERE repo = ? AND id = ?').bind(until, repo, id).run();
+  await log(env, repo, by, 'question:' + id, { hold_until: cur.hold_until }, { hold_until: until }, until ? `保留（再確認 ${until}）` : '保留をやめた');
 }
 
 /** トークの既読（読み手ごと・スレッドごと）。upto は大きい方を残す */
@@ -360,18 +452,10 @@ export async function markTalkSeen(env: Env, repo: string, thread: string, upto:
   await env.DB.prepare('INSERT INTO talk_seen (reader, repo, thread, upto, at) VALUES (?,?,?,?,?) ON CONFLICT (reader, repo, thread) DO UPDATE SET upto = MAX(upto, excluded.upto), at = excluded.at').bind(reader, repo, thread, upto, nowIso()).run();
 }
 
-/** 返事を待っている項目：いちばん新しい書き込みが渡辺さんのもの */
+/** 返事を待っている項目：返事待ちの依頼（渡辺さんの書き込み）がある項目と、その依頼 */
 export function awaitingReply(cs: Comment[]): Map<string, Comment[]> {
-  const by = new Map<string, Comment[]>();
-  for (const c of cs) by.set(c.item, [...(by.get(c.item) ?? []), c]);
   const out = new Map<string, Comment[]>();
-  for (const [item, xs] of by) {
-    const last = xs[xs.length - 1];
-    if (last.by.startsWith(OWNER_NAME)) {
-      let k = xs.length - 1; while (k > 0 && xs[k - 1].by.startsWith(OWNER_NAME)) k--;
-      out.set(item, xs.slice(k));
-    }
-  }
+  for (const r of requestStates(cs)) if (r.st === 'wait') out.set(r.c.item, [...(out.get(r.c.item) ?? []), r.c]);
   return out;
 }
 
