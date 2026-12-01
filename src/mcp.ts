@@ -80,6 +80,7 @@ function detail(v: View, x: VItem) {
   if (blocks.length) out.push('これが済むと動く：', ...blocks.map(d => `  → [${d.id}] ${d.t}`));
   if (x.qa?.length) out.push(`品質確認：${x.qa.map(q => `${q[0]} ${q[1]}`).join('・')}`);
   if (x.note) out.push(`メモ：${x.note}`);
+  if (x.body) out.push(`全文：\n${x.body}`);
   const issues = [...new Set([...String(x.ref ?? '').matchAll(/#(\d+)/g)].map(m => Number(m[1])))].map(n => v.gh[n]).filter(Boolean);
   for (const g of issues) out.push(`#${g.n} ${g.pr ? 'PR' : 'Issue'}「${g.title}」${g.merged_at ? 'マージ済み' : g.state === 'open' ? (g.draft ? '開いている（下書き）' : '開いている') : '閉じた'}${g.tasks.length ? `・小タスク ${g.tasks.filter(t => t[0]).length}/${g.tasks.length}` : ''}`);
   return out.join('\n');
