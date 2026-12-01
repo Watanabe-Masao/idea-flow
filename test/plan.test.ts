@@ -205,3 +205,18 @@ test('スレッドの閉じる：未回答（保留も）・返事待ち・要�
   assert.ok(lg.some(l => /閉じた：実機 OK/.test(l.note ?? '')), '終了メモは履歴に残る');
   assert.ok(lg.some(l => /再開：新しい依頼/.test(l.note ?? '')));
 });
+
+test('差し込みの長文：題は1行目を60字まで、全文は body に切らずに残す', async () => {
+  const env = fakeEnv();
+  await importPlan(env, REPO, 'メイン', SEED as never);
+  const long = '風速・湿度・気温の時系列から、ガラス温度と水分量を更新すると、夜露が付いてから凍る過程を数式化できます。\n' + 'T_* = T_a - A/(1+Bu) '.repeat(200);
+  const r = await interrupt(env, REPO, '渡辺さん', long);
+  const v = await planView(env, REPO, { sync: false });
+  const x = v.items.find(i => i.id === r.id)!;
+  assert.ok(x.t.length <= 61 && x.t.endsWith('…'));
+  assert.equal(x.body, long.trim());
+  const r2 = await interrupt(env, REPO, '渡辺さん', '短い話');
+  assert.equal(v.items.length + 1, (await planView(env, REPO, { sync: false })).items.length);
+  const y = (await planView(env, REPO, { sync: false })).items.find(i => i.id === r2.id)!;
+  assert.equal(y.t, '短い話'); assert.equal(y.body, undefined);
+});
