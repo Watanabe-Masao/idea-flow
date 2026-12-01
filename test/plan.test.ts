@@ -109,3 +109,17 @@ test('マージされたのに動いていない：項目を書いたあとに�
   assert.deepEqual(mergedSince(it, G), [5]);
   assert.deepEqual(mergedSince({ ...it, updated_at: '2026-12-01T04:00:00Z' }, G), []);
 });
+
+test('項目への書き込み：渡辺さんが最後なら返事待ち、返事をすると消える', async () => {
+  const { addComment, listComments, awaitingReply } = await import('../src/plan.ts');
+  const env = await setup();
+  await assert.rejects(addComment(env, REPO, 'zz', '渡辺さん', 'x'), /項目 zz/);
+  await addComment(env, REPO, 'ui-3', '渡辺さん', '統計値の欄が長い');
+  await addComment(env, REPO, 'ui-3', '渡辺さん', '平均と中央値だけでよいかも');
+  let w = awaitingReply(await listComments(env, REPO));
+  assert.equal(w.get('ui-3')!.length, 2);
+  await addComment(env, REPO, 'ui-3', 'メイン', '平均と中央値だけにします');
+  w = awaitingReply(await listComments(env, REPO));
+  assert.equal(w.size, 0);
+  assert.equal((await planView(env, REPO, { sync: false })).comments.length, 3);
+});

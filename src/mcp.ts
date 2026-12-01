@@ -3,7 +3,7 @@
 import type { Env } from './types.ts';
 import { safeEqual } from './util.ts';
 import { REPO_RE } from './gh.ts';
-import { addItem, answer, ask, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
+import { addComment, addItem, answer, ask, awaitingReply, listComments, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
 
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -15,6 +15,7 @@ idea-flow は工程表です。プロジェクトごとの目標（完了条件�
 - 書くと履歴に残る（誰が・いつ・前と後）。action="log" で読める。
 - 渡辺さんが作業の合間に別の話を差し込んだら、action="interrupt"（pause に止めた項目）で残す。差し込みが済んだら action="resume" で戻る。止めたものを忘れないため。
 - 渡辺さんに聞くことは action="ask" で残す（答えは画面かメインから。答えはそのまま決めたことの記録）。返事の最後に毎回聞き直さず、action="questions" で答えを見る。
+- メインは、渡辺さんから一言届いたら最初に action="today" を読む。渡辺さんが画面で項目に書き込んだもの（返事待ち）があれば、action="reply" で同じ項目に返事をする。
 - 決めるのは人。状態を「済み」にするのは、終わりの条件を確かめてから。`;
 
 const ACTIONS: Record<string, string> = {
@@ -32,6 +33,8 @@ const ACTIONS: Record<string, string> = {
   ask: '渡辺さんへの質問を残す（同じ質問が答え待ちなら増やさない）。args: as, q, options?（選択肢、4つまで）, item?, repo?',
   questions: '質問：答え待ちと、答え（メインが読むと「読んだ」にする）。args: as?, repo?',
   answer: '渡辺さんの答えを書く（メインが会話で聞いた答えを残すとき）。args: as, id, answer, repo?',
+  comments: '項目への書き込み。args: id?（項目の id。省くと返事待ちだけ）, repo?',
+  reply: '項目に書き込む・返事をする（渡辺さんの書き込みへの返事）。args: as, id（項目の id）, text, repo?',
   log: '書き換えの履歴。args: id?（項目の id）, limit?, repo?',
   sync: 'GitHub の Issue・PR を今すぐ読み直す（ふだんは読むときに10分ごと）。args: repo?',
   fields: '項目の欄と、状態・種類・待っている相手の言葉の一覧',
@@ -137,6 +140,8 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       const qs = v.questions;
       const open = qs.filter(q => !q.answered_at), fresh = qs.filter(q => q.answered_at && !q.seen_at);
       const out = groups.filter(([, xs]) => xs.length).map(([h, xs]) => `■ ${h}（${xs.length}）\n${xs.map(line).join('\n')}`);
+      const wait = [...awaitingReply(v.comments)];
+      if (wait.length) out.unshift(`■ 渡辺さんからの書き込み（返事待ち、${wait.length}）\n${wait.map(([id, cs]) => { const x = v.items.find(y => y.id === id); return `- [${id}] ${x?.t ?? ''}\n${cs.map(c => `    渡辺さん（${c.at.slice(5, 16).replace('T', ' ')} UTC）：${c.text}`).join('\n')}`; }).join('\n')}\n（action="reply" で返事。返事は同じ項目のカードに出る）`);
       if (fresh.length) out.unshift(`■ 渡辺さんの答え（まだ読んでいない、${fresh.length}）\n${fresh.map(qline).join('\n')}\n（action="questions" を as="メイン" で読むと「読んだ」になる）`);
       if (open.length) out.push(`■ 渡辺さんへの質問（答え待ち、${open.length}）\n${open.map(qline).join('\n')}`);
       return text(out.length ? out.join('\n\n') : '今日見るものはありません。');
@@ -191,6 +196,16 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       if (!isMain(as)) return text('答えを書けるのはメインだけです（渡辺さんは画面から）', true);
       await answer(env, repo, Number(a.id), String(a.answer ?? ''), '渡辺さん（メインが書いた）');
       return text(`答えを残しました（Q${a.id}）`);
+    }
+    case 'comments': {
+      const cs = await listComments(env, repo);
+      if (a.id) { const xs = cs.filter(c => c.item === String(a.id)); return text(xs.length ? xs.map(c => `${c.at.slice(5, 16).replace('T', ' ')} UTC ${c.by}：${c.text}`).join('\n') : '書き込みはありません。'); }
+      const w = [...awaitingReply(cs)];
+      return text(w.length ? w.map(([id, xs]) => `[${id}]\n${xs.map(c => `  ${c.by}：${c.text}`).join('\n')}`).join('\n') : '返事待ちの書き込みはありません。');
+    }
+    case 'reply': {
+      await addComment(env, repo, String(a.id ?? ''), as, String(a.text ?? ''));
+      return text(`[${a.id}] に書きました`);
     }
     case 'log': {
       const rows = await history(env, repo, a.id ? 'item:' + String(a.id) : undefined, Math.min(100, Number(a.limit) || 20));
