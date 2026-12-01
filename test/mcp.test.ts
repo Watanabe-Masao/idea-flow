@@ -69,3 +69,17 @@ test('MCP：取り込み → 読む → 自分の担当 → 書く → 履歴', 
     assert.ok((await call(env, 'nope')).error);
   } finally { undo(); }
 });
+
+test('MCP：差し込みの長文は read（id）で全文が読める', async () => {
+  const undo = fakeGitHub();
+  try {
+    const env = fakeEnv();
+    await call(env, 'import', { as: 'メイン', ...SEED });
+    const long = 'UI がおもちゃっぽいので洗練させたい。まずはデザインエンジンから作り、見た目・細かいエフェクト・操作感を決める。\n二行目の話もある';
+    const r = (await call(env, 'interrupt', { as: 'メイン', t: long })).text;
+    const id = (r.match(/\[(inbox-\d+)\]/) ?? [])[1];
+    assert.ok(id, r);
+    const t = (await call(env, 'read', { id })).text;
+    assert.ok(t.includes('全文：\n' + long), t);
+  } finally { undo(); }
+});
