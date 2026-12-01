@@ -23,7 +23,7 @@ const ACTIONS: Record<string, string> = {
   read: '工程を読む。args: repo?, project?（プロジェクトの id）, id?（項目の id で中身を全部）',
   mine: '担当の項目（済み・中止を除く）。args: as（スレッドの名前。「渡辺さん」なら渡辺さんの番）, repo?',
   today: '今日見るもの：判断待ち・レビュー待ち・期限が近い・前提が動いた。args: repo?',
-  set: `項目を書き換える。args: as, id, 書く欄（null で消す）, note?（履歴に残す理由）, repo?。メイン以外は ${THREAD_FIELDS.join('・')} だけ`,
+  set: `項目を書き換える。args: as, id, 書く欄（null で消す）, memo?（メモ欄に書く。ほかの欄と一緒でもよい）, note?（履歴に残す理由。ほかの欄が無いときはメモ欄に書く）, repo?。メイン以外は ${THREAD_FIELDS.join('・')} だけ`,
   add: '項目を足す（メインだけ）。args: as, project, item（t は必須。id を省くと「プロジェクト-番号」）, note?, repo?',
   project: 'プロジェクトを足す・書き換える（メインだけ）。args: as, id, name?, issue?, goals?（[[文, done|doing|todo]]）, ord?, note?, repo?',
   meta: '品質項目（qa）・層（layers）を書き換える（メインだけ）。args: as, key, data, note?, repo?',
@@ -95,7 +95,7 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       return text('idea_flow の action（args は JSON のオブジェクト）\n' + Object.entries(ACTIONS).map(([k, v]) => `- ${k}：${v}`).join('\n') + `\nメインの名前：${MAIN_NAMES.join('・')}`);
     case 'fields':
       return text([
-        '項目の欄：t 題 / s 状態 / kind 種類 / owner 担当のスレッド / from・to 時期（YYYY-MM-DD）/ mile 決まった日 / due 期限 / ref 関係する #番号 / closes これで済む PR の番号の並び / wait [種類, 相手] / ask 渡辺さんへのお願い / ball 渡辺さんの番（now・any・date・after）/ deps 待っている項目の id の並び / prem 前提 [{t, moved?, asked?, note?}] / fin 終わりの目印 / qa [[品質項目, 合格|未確認|不合格]] / later 来年・未定 / note メモ / pr [作った日, マージした日]（書かなければ GitHub から）',
+        '項目の欄：t 題 / s 状態 / kind 種類 / owner 担当のスレッド / from・to 時期（YYYY-MM-DD）/ mile 決まった日 / due 期限 / ref 関係する #番号 / closes これで済む PR の番号の並び / wait [種類, 相手] / ask 渡辺さんへのお願い / ball 渡辺さんの番（now・any・date・after）/ deps 待っている項目の id の並び / prem 前提 [{t, moved?, asked?, note?}] / fin 終わりの目印 / qa [[品質項目, 合格|未確認|不合格]] / later 来年・未定 / note メモ（set では memo で書く）/ pr [作った日, マージした日]（書かなければ GitHub から）',
         `状態：${Object.entries(STATES).map(([k, v]) => `${k}=${v}`).join('・')}`,
         `種類：${Object.entries(KINDS).map(([k, v]) => `${k}=${v}`).join('・')}`,
         `待っている相手：${Object.entries(WAITS).map(([k, v]) => `${k}=${v}`).join('・')}`,
@@ -149,8 +149,10 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
     case 'set': {
       const id = String(a.id ?? '');
       const patch = { ...a } as Record<string, unknown>;
-      for (const k of ['as', 'id', 'note', 'repo']) delete patch[k];
-      if (a.note !== undefined && Object.keys(patch).length === 0) patch.note = a.note; // メモだけを書くとき
+      for (const k of ['as', 'id', 'note', 'memo', 'repo']) delete patch[k];
+      // メモ欄は memo で書く（12/1：note は「履歴に残す理由」なので、ほかの欄と一緒だとメモ欄を直せなかった）
+      if (a.memo !== undefined) patch.note = a.memo;
+      else if (a.note !== undefined && Object.keys(patch).length === 0) patch.note = a.note; // メモだけを書くとき（前からの書き方）
       if (!Object.keys(patch).length) return text('書く欄がありません', true);
       const it = await setItem(env, repo, as, id, patch, note);
       return text(`書きました：[${it.id}] ${it.t}（${Object.keys(patch).join('・')}）`);
