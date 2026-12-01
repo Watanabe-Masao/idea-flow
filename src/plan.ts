@@ -105,7 +105,8 @@ export async function planView(env: Env, repo: string, opts: { sync?: boolean } 
   for (const x of p.projects) numsOf(x.issue).forEach(n => nums.add(n));
   for (const x of p.items) { numsOf(x.ref).forEach(n => nums.add(n)); numsOf(x.wait?.[1]).forEach(n => nums.add(n)); (x.closes ?? []).forEach(n => nums.add(n)); }
   const G = await ghMap(env, repo, [...nums]);
-  const items = p.items.map(x => { const e = effective(x, G); return { ...x, eff: e.s, why: e.why, pr: prDates(x, G), merged: ['done', 'stop'].includes(e.s) ? [] : mergedSince(x, G) }; });
+  const qaAuto = await Promise.all(p.items.map(x => autoQa(env, repo, x, p.qa, G)));
+  const items = p.items.map((x, i) => { const e = effective(x, G); const qa = (x.qa ?? []).map(([id, r]) => [id, qaAuto[i][id]?.r ?? r] as [string, string]); return { ...x, qa: x.qa ? qa : undefined, qaWhy: qaAuto[i], eff: e.s, why: e.why, pr: prDates(x, G), merged: ['done', 'stop'].includes(e.s) ? [] : mergedSince(x, G) }; });
   const questions = await listQuestions(env, repo);
   const comments = await listComments(env, repo);
   const sync = await env.DB.prepare('SELECT synced_at FROM gh_sync WHERE repo = ?').bind(repo).first<{ synced_at: string }>();
@@ -357,5 +358,49 @@ export function awaitingReply(cs: Comment[]): Map<string, Comment[]> {
       out.set(item, xs.slice(k));
     }
   }
+  return out;
+}
+
+// ---- 品質項目を CI から埋める（QA の定義に auto: "ci" があるもの。例：Q7 マージの前の CI） ----
+
+type CheckRun = { name: string; status: string; conclusion: string | null };
+/** CI の結果を1つにまとめる：失敗が1つでもあれば不合格、全部 success（skipped・neutral は数えない）なら合格、まだなら未確認。 */
+export function ciResult(runs: CheckRun[]): { result: '合格' | '不合格' | '未確認'; detail: string } {
+  const rs = runs.filter(r => !['skipped', 'neutral'].includes(r.conclusion ?? ''));
+  if (!rs.length) return { result: '未確認', detail: 'CI の記録が無い' };
+  const bad = rs.filter(r => r.conclusion && !['success'].includes(r.conclusion));
+  if (bad.length) return { result: '不合格', detail: bad.map(r => `${r.name}:${r.conclusion}`).join('・') };
+  const wait = rs.filter(r => r.status !== 'completed');
+  if (wait.length) return { result: '未確認', detail: `${wait.length} 本がまだ` };
+  return { result: '合格', detail: `${rs.length} 本すべて success` };
+}
+
+/** マージ済みの PR の CI の結果（一度読んだら写しを使う）。読めなければ null。 */
+async function checksOf(env: Env, repo: string, n: number): Promise<{ result: string; detail: string } | null> {
+  const got = await env.DB.prepare('SELECT result, detail FROM gh_checks WHERE repo = ? AND n = ?').bind(repo, n).first<{ result: string; detail: string }>();
+  if (got) return got;
+  try {
+    const pr = await gh<{ head: { sha: string }; merged_at: string | null }>(env, `/repos/${repo}/pulls/${n}`);
+    if (!pr.merged_at) return null;
+    const runs = await gh<{ check_runs: CheckRun[] }>(env, `/repos/${repo}/commits/${pr.head.sha}/check-runs?per_page=100`);
+    const r = ciResult(runs.check_runs);
+    if (r.result !== '未確認') await env.DB.prepare('INSERT OR REPLACE INTO gh_checks (repo, n, head_sha, result, detail, at) VALUES (?,?,?,?,?,?)').bind(repo, n, pr.head.sha, r.result, r.detail, nowIso()).run();
+    return r;
+  } catch (e) { console.error(e); return null; }
+}
+
+/** 項目の品質確認のうち、CI で決まるもの（auto: "ci"）を、終わらせる PR（closes、無ければ ref の PR）のマージ時の CI から決める。手で書いた「合格・不合格」はそのまま。 */
+export async function autoQa(env: Env, repo: string, it: Item, qaDefs: Record<string, unknown>, G: Map<number, GhItem>): Promise<Record<string, { r: string; why: string }>> {
+  const out: Record<string, { r: string; why: string }> = {};
+  const want = (it.qa ?? []).filter(([id, r]) => (qaDefs[id] as { auto?: string } | undefined)?.auto === 'ci' && !['合格', '不合格'].includes(r));
+  if (!want.length) return out;
+  const prs = (it.closes?.length ? it.closes : numsOf(it.ref)).filter(n => G.get(n)?.pr && G.get(n)?.merged_at);
+  if (!prs.length) return out;
+  const rs = (await Promise.all(prs.map(n => checksOf(env, repo, n).then(r => r && { n, ...r })))).filter((x): x is { n: number; result: string; detail: string } => !!x);
+  if (rs.length !== prs.length) return out;
+  const bad = rs.find(x => x.result === '不合格');
+  const r = bad ? '不合格' : rs.every(x => x.result === '合格') ? '合格' : null;
+  if (!r) return out;
+  for (const [id] of want) out[id] = { r, why: bad ? `#${bad.n} の CI：${bad.detail}` : `${rs.map(x => '#' + x.n).join('・')} の CI：${rs.map(x => x.detail).join('、')}` };
   return out;
 }
