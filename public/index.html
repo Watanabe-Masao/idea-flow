@@ -233,6 +233,50 @@ select{font:inherit;font-size:14px;min-height:44px;padding:0 8px;border:1px soli
 .closep{display:block}.closep b{display:block;margin-bottom:6px}.closep p{margin:4px 0;font-size:13.5px}.closep ul{margin:4px 0 8px;padding-left:18px;font-size:13.5px;line-height:1.6}
 .closep textarea{width:100%;font:inherit;font-size:16px;border:1px solid var(--rule);border-radius:12px;padding:8px 12px;background:var(--soft);color:var(--ink)}
 .row3{display:flex;gap:10px;align-items:center;margin-top:8px}
+
+/* ---- 時系列をすっきり（12/1）：週の窓・曜日の見出し・今日の帯・題は2行で状態はその下・太い棒 ---- */
+:root{--plan-bar:#c9d3cf}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--plan-bar:#3b4757}}
+:root[data-theme="dark"]{--plan-bar:#3b4757}
+.tnav{display:flex;align-items:center;gap:4px;background:var(--card);border:1px solid var(--rule);border-radius:18px;padding:4px 6px;margin:6px 0 10px}
+.tnav b{flex:1;text-align:center;font-size:17px;font-variant-numeric:tabular-nums}
+.todayb{border:0;background:var(--accent-soft);color:var(--accent);font:inherit;font-weight:700;font-size:14px;border-radius:12px;min-height:40px;padding:0 14px;cursor:pointer}
+.chips .n.hotn{background:var(--judge-soft);color:var(--judge);border-radius:8px;padding:0 6px;opacity:1}
+.tcard{background:var(--card);border:1px solid var(--rule);border-radius:18px;overflow:hidden}
+.tcard .gwrap{margin:0}
+.gantt{min-width:0;font-size:12px}
+.gh,.gr{grid-template-columns:minmax(118px,36%) 1fr}
+.gh{border-bottom:1px solid var(--rule)}
+.gh .lbl{padding:10px 10px;font-size:13px;display:flex;align-items:flex-end}
+.track.hdr{height:50px}
+.hd{position:absolute;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;z-index:2}
+.hd b{font-size:15px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.hd small{font-size:10.5px;color:var(--mute)}
+.hd.we b,.hd.we small{color:var(--mute)}
+.hd.now b,.hd.now small{color:var(--accent);font-weight:700}
+.tday{position:absolute;top:0;bottom:0;background:var(--accent-soft);opacity:.55}
+.wend{position:absolute;top:0;bottom:0;background:var(--soft);opacity:.7}
+.gr{border-radius:0;border-bottom:1px solid var(--rule)}
+.gr:last-child{border-bottom:0}
+.gr .lbl{padding:8px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.gr.hot .lbl{background:var(--judge-soft)}
+.lt{font-size:13.5px;font-weight:700;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.ls{font-size:11.5px;font-weight:700;color:var(--mute);display:flex;flex-wrap:wrap;align-items:center;gap:2px}
+.ls .kd{margin-left:4px;font-weight:500}
+.st-done{color:var(--done)}.st-doing{color:var(--doing)}.st-judge{color:var(--judge)}.st-wait,.st-hold{color:var(--wait)}.st-review{color:var(--accent)}
+.track{min-height:48px}
+.col{border-left:1px solid color-mix(in srgb,var(--rule) 60%,transparent)}
+.bar{height:20px;margin-top:-10px;display:flex;align-items:center;justify-content:flex-end;padding:0 3px;z-index:1}
+.bar.done{background:var(--done);opacity:.75;justify-content:center}.bar.doing{background:var(--doing)}.bar.plan{background:var(--plan-bar);border:0}
+.bar.review{background:var(--accent);border:0}.bar.stop{background:var(--soft);border:1px solid var(--rule)}.bar.wait,.bar.hold{background:var(--wait);border:0}.bar.judge{background:var(--judge);border:0}.bar.date{background:var(--ink)}
+.bar.cutl{border-top-left-radius:3px;border-bottom-left-radius:3px}.bar.cutr{border-top-right-radius:3px;border-bottom-right-radius:3px}
+.bi{color:#fff;font-size:12px;font-weight:700}
+.bx{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:#fff;color:var(--judge);font-size:11px;font-weight:800}
+.gproj{background:var(--soft);border-radius:0;margin:0;padding:8px 10px;border-bottom:1px solid var(--rule);width:100%;position:static;min-height:40px}
+.tsub{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0 0}
+.seg2.sm{margin:0;flex:none}.seg2.sm button{min-height:34px;font-size:13px;padding:0 14px}
+.legend-d{margin-top:8px;font-size:13px;color:var(--mute)}.legend-d summary{cursor:pointer;min-height:36px;display:flex;align-items:center}
+.box .body{white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto;font-size:13.5px;line-height:1.6}
 </style>
 
 <div class="wrap">
@@ -336,7 +380,11 @@ async function boot() {
   useRepo(MODELS[REPO] ? REPO : Object.keys(MODELS)[0]);
  } catch (e) { $("#msg").textContent = navigator.onLine === false ? "つながっていません（最後に読んだものを出せるときは出します）" : String(e.message || e); }
 }
-let range = "near";
+// 時系列の窓：幅（1週・2週・5週）と、今日からいくつ前後に動かしたか
+const WIDTHS = { w1: ["1週", 7], w2: ["2週", 14], m1: ["5週", 35] };
+let range = "w1", OFF = 0, GF = "all";
+try { range = localStorage.getItem("idea-flow-range") || (innerWidth < 700 ? "w1" : "w2"); } catch {}
+if (!WIDTHS[range]) range = "w1";
 let RENDERED = false;
 
 /* 項目への書き込み（渡辺さん → メインが読んで返事。返事はメインに一言送ったときに書かれる） */
@@ -413,9 +461,9 @@ function model(v) {
   t.canClose = t.kind === "group" && !t.closed && !t.blockers.length && t.items.length && t.items.every(isDone);
   threads.push(t);
  };
- const mainNotes = inbox.filter((x) => x.note === MAINNOTE).map((x) => ({ at: (x.from || TODAY) + "T00:00:00", side: "r", by: "渡辺さん", text: x.t + "（差し込みに残した）", dateOnly: true }));
+ const mainNotes = inbox.filter((x) => x.note === MAINNOTE).map((x) => ({ at: (x.from || TODAY) + "T00:00:00", side: "r", by: "渡辺さん", text: (x.body || x.t) + "（差し込みに残した）", dateOnly: true }));
  add({ key: "@main", kind: "main", name: "メイン", av: "メ", cls: "a-main", items: [], msgs: [...msgs.filter((m) => !m.item), ...mainNotes].sort((a, b) => a.at.localeCompare(b.at) || ord(a) - ord(b)), sub: "プロジェクト全体の連絡・項目の無い質問" });
- add({ key: "@inbox", kind: "inbox", name: "差し込み", av: "＋", cls: "a-inbox", items: inbox, msgs: inbox.map((x) => ({ at: (x.from || TODAY) + "T00:00:00", side: "r", by: "渡辺さん", text: x.t, dateOnly: true })), sub: "所属が決まっていないもの。メインが工程に振り分ける" });
+ add({ key: "@inbox", kind: "inbox", name: "差し込み", av: "＋", cls: "a-inbox", items: inbox, msgs: inbox.map((x) => ({ at: (x.from || TODAY) + "T00:00:00", side: "r", by: "渡辺さん", text: x.body || x.t, dateOnly: true })), sub: "所属が決まっていないもの。メインが工程に振り分ける" });
  for (const p of v.projects) {
   if (p.id === "inbox") continue;
   const its = items.filter((x) => x.project === p.id);
@@ -652,56 +700,69 @@ const gdone = (p) => p.goals.filter((g) => g[1] === "done").length;
 const meter = (p) => `<span class="meter">${p.goals.map((g) => `<i class="${g[1]}"></i>`).join("")}</span>`;
 const here = (p) => p.goals.find((g) => g[1] !== "done");
 const addD = (d, k) => new Date(new Date(d + "T00:00:00Z").getTime() + k * 864e5).toISOString().slice(0, 10);
- const RANGES = { near: [`${md(addD(TODAY, -4))}〜${md(addD(TODAY, 9))}`, addD(TODAY, -4), addD(TODAY, 9)], month: [`${md(addD(TODAY, -3))}〜${md(addD(TODAY, 31))}`, addD(TODAY, -3), addD(TODAY, 31)], all: [`${md(addD(TODAY, -8))}〜${md(addD(TODAY, 61))}`, addD(TODAY, -8), addD(TODAY, 61)] };
+ const monday = (d) => { const k = (new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7; return addD(d, -k); };
+ const win = () => { const W = WIDTHS[range][1]; const a = addD(range === "m1" ? addD(monday(TODAY), -7) : monday(TODAY), OFF * W); return [a, addD(a, W - 1), W]; };
+ const GFS = [["all", "すべて", () => true], ["active", "動いている", (x) => !["done", "stop"].includes(x.s)], ["judge", "判断待ち", (x) => x.s === "judge"], ["ball", "渡辺さんの番", (x) => x.ball && !["done", "stop"].includes(x.s)]];
 
 function gantt() {
- const [lab, a, b] = RANGES[range];
- const A = dnum(a), B = dnum(b), span = B - A;
- const x = (d) => ((dnum(d) - A) / span) * 100;
+ const [a, b, W] = win();
+ const A = dnum(a), B = dnum(b);
+ const cw = 100 / W, x = (d) => (dnum(d) - A) * cw;
  const inR = (d) => dnum(d) >= A && dnum(d) <= B;
- const step = span <= 16 ? 1 : span <= 40 ? 7 : 14;
- const cols = []; for (let i = 0; i <= span; i += step) { const d = new Date(new Date(a + "T00:00:00").getTime() + i * 864e5); cols.push(d.toISOString().slice(0, 10)); }
- const colHtml = (lbl) => cols.map((d) => `<div class="col" style="left:${x(d)}%"></div>${lbl ? `<div class="coll" style="left:${x(d) + (step === 1 ? 50 / span : 0)}%">${step === 1 ? +d.slice(8) : md(d)}</div>` : ""}`).join("") + (inR(TODAY) ? `<div class="tl" style="left:${x(TODAY) + (step === 1 ? 50 / span : 0)}%"></div>` : "");
- let h = `<div class="gh"><div class="lbl">工程</div><div class="track" style="height:24px">${colHtml(true)}</div></div>`;
+ const ti = dnum(TODAY) - A;
+ const days = Array.from({ length: W }, (_, i) => addD(a, i));
+ const band = (d, i) => { const wd = new Date(d + "T00:00:00Z").getUTCDay(); return i === ti ? `<div class="tday" style="left:${i * cw}%;width:${cw}%"></div>` : wd === 0 || wd === 6 ? `<div class="wend" style="left:${i * cw}%;width:${cw}%"></div>` : ""; };
+ const grid = days.map((d, i) => `${band(d, i)}<div class="col" style="left:${i * cw}%"></div>`).join("");
+ const head = days.map((d, i) => { const wd = new Date(d + "T00:00:00Z").getUTCDay(); return `${band(d, i)}<div class="hd${i === ti ? " now" : ""}${wd === 0 || wd === 6 ? " we" : ""}" style="left:${i * cw}%;width:${cw}%"><b>${W > 14 ? (i % 7 && i !== ti ? "" : +d.slice(8) === 1 || i === 0 ? md(d) : +d.slice(8)) : +d.slice(8)}</b>${W <= 14 ? `<small>${i === ti ? "今日" : "日月火水木金土"[wd]}</small>` : ""}</div>`; }).join("");
+ const f = GFS.find((g) => g[0] === GF)[2];
+ const gel = document.getElementById("gantt");
+ gel.style.minWidth = W === 7 ? "0" : W === 14 ? "560px" : "1000px";
+ let h = `<div class="gh"><div class="lbl">工程</div><div class="track hdr">${head}</div></div>`;
  for (const p of P) {
-  const f = folded.has(p.id);
-  h += `<button class="gproj" data-fold="${p.id}" aria-expanded="${!f}"><span class="gp-name">${f ? "▸" : "▾"} ${p.name}</span><span class="gp-sum">${meter(p)} 完了条件 ${gdone(p)}/${p.goals.length}</span></button>`;
-  if (f) continue;
-  for (const it of p.items) {
-   const half = step === 1 ? 50 / span : 0;
+  const its = p.items.filter(f);
+  if (!its.length && GF !== "all") continue;
+  const fo = folded.has(p.id);
+  h += `<button class="gproj" data-fold="${p.id}" aria-expanded="${!fo}"><span class="gp-name">${fo ? "▸" : "▾"} ${p.name}</span><span class="gp-sum">${meter(p)} ${gdone(p)}/${p.goals.length}</span></button>`;
+  if (fo) continue;
+  for (const it of its) {
    let marks = "";
    if (it.mile) {
-    marks = inR(it.mile) ? `<div class="dia ${it.s === "judge" ? "judge" : "date"}" style="left:${x(it.mile) + half}%"></div>` : `<div class="off" style="${dnum(it.mile) > B ? "right:4px" : "left:4px"}">${dnum(it.mile) > B ? md(it.mile) + " →" : "← " + md(it.mile)}</div>`;
+    marks = inR(it.mile) ? `<div class="dia ${it.s === "judge" ? "judge" : "date"}" style="left:${x(it.mile) + cw / 2}%"></div>` : `<div class="off" style="${dnum(it.mile) > B ? "right:4px" : "left:4px"}">${dnum(it.mile) > B ? md(it.mile) + " →" : "← " + md(it.mile)}</div>`;
    } else if (it.from) {
-    const f = it.from, t = it.to || it.from;
-    if (dnum(t) >= A && dnum(f) <= B) {
-     const l = Math.max(0, x(f)), r = Math.min(100, x(t) + (step === 1 ? 100 / span : 0.6));
-     const cls = it.s;
-     marks += `<div class="bar ${cls}" style="left:${l}%;width:${Math.max(1.2, r - l)}%"></div>`;
-    } else marks += `<div class="off" style="${dnum(f) > B ? "right:4px" : "left:4px"}">${dnum(f) > B ? md(f) + " →" : "← " + md(t)}</div>`;
-    if (it.pr) { if (it.pr[0] && inR(it.pr[0])) marks += `<div class="dot" style="left:${x(it.pr[0]) + half * 0.6}%"></div>`; if (it.pr[1] && inR(it.pr[1])) marks += `<div class="dia" style="left:${x(it.pr[1]) + half * 1.4}%"></div>`; }
+    const fr = it.from, t = it.to || it.from;
+    if (dnum(t) >= A && dnum(fr) <= B) {
+     const l = Math.max(0, x(fr)), r = Math.min(100, x(t) + cw);
+     const icon = it.s === "done" ? `<span class="bi">✓</span>` : it.s === "judge" ? `<span class="bx">!</span>` : "";
+     marks += `<div class="bar ${it.s}${dnum(fr) < A ? " cutl" : ""}${dnum(t) > B ? " cutr" : ""}" style="left:calc(${l}% + 3px);width:calc(${Math.max(cw * 0.6, r - l)}% - 6px)">${icon}</div>`;
+    } else marks += `<div class="off" style="${dnum(fr) > B ? "right:4px" : "left:4px"}">${dnum(fr) > B ? md(fr) + " →" : "← " + md(t)}</div>`;
+    if (it.pr) { if (it.pr[0] && inR(it.pr[0])) marks += `<div class="dot" style="left:${x(it.pr[0]) + cw * 0.3}%"></div>`; if (it.pr[1] && inR(it.pr[1])) marks += `<div class="dia" style="left:${x(it.pr[1]) + cw * 0.7}%"></div>`; }
    } else marks = `<div class="off" style="right:4px">${it.later ? "来年・未定" : "時期なし"}</div>`;
    const flag = (it.prem || []).some((q) => q.moved && !q.asked) && it.s !== "done" ? ` <span class="flag" title="前提が動いた">⚠</span>` : "";
-   h += `<div class="gr" data-id="${it.id}" role="button" tabindex="0"><div class="lbl">${it.t}${kd(it)}${flag}</div><div class="track">${colHtml(false)}${marks}</div></div>`;
+   h += `<div class="gr${it.s === "judge" ? " hot" : ""}" data-id="${it.id}" role="button" tabindex="0"><div class="lbl"><span class="lt">${it.t}</span><span class="ls st-${it.s}">${S[it.s][0]}${it.ball && !["done", "stop"].includes(it.s) ? "・渡辺さんの番" : ""}${flag}</span></div><div class="track">${grid}${marks}</div></div>`;
   }
  }
- document.getElementById("gantt").innerHTML = h;
+ gel.innerHTML = h;
  document.querySelectorAll("[data-fold]").forEach((b) => b.onclick = () => { const id = b.dataset.fold; folded.has(id) ? folded.delete(id) : folded.add(id); saveFold(); gantt(); });
  document.querySelectorAll(".gr").forEach((r) => { r.onclick = () => open(r.dataset.id); r.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(r.dataset.id); } }; });
- document.querySelectorAll("[data-range]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.range === range));
- document.getElementById("rlabel").textContent = lab;
+ document.querySelectorAll("[data-range]").forEach((b) => b.setAttribute("aria-selected", b.dataset.range === range));
+ document.getElementById("rlabel").textContent = `${md(a)} – ${md(b)}`;
+ document.getElementById("tToday").hidden = OFF === 0;
+ document.getElementById("tchips").innerHTML = GFS.map(([k, l, g]) => { const n = ALL.filter(g).length; return `<button data-gf="${k}" aria-pressed="${k === GF}">${l}${k === "all" ? "" : `<span class="n${k === "judge" && n ? " hotn" : ""}">${n}</span>`}</button>`; }).join("");
+ document.querySelectorAll("[data-gf]").forEach((b) => b.onclick = () => { GF = b.dataset.gf; gantt(); });
 }
-document.getElementById("v-time").innerHTML = `<div class="card">
- <div class="seg">${Object.entries(RANGES).map(([k, v]) => `<button data-range="${k}">${v[0]}</button>`).join("")}</div>
- <div class="seg"><button id="fold-all">見出しを全部たたむ</button><button id="open-all">全部ひらく</button></div>
- <div class="range"><b id="rlabel"></b><span class="mute" style="font-size:12px">行を押すと、待っている相手・前提・品質確認</span></div>
- <div class="gwrap"><div class="gantt" id="gantt"></div></div>
- <div class="legend"><span><i class="ld"></i>PR を作った</span><span><i class="lm"></i>マージ</span><span><i class="lm" style="background:var(--ink)"></i>決まった日</span><span><i class="lb" style="background:var(--done)"></i>済み</span><span><i class="lb" style="background:var(--doing)"></i>進行中</span><span><i class="lb" style="background:var(--wait-soft);border:1.5px solid var(--wait)"></i>待ち</span><span><i class="lb" style="background:var(--judge-soft);border:1.5px solid var(--judge)"></i>判断待ち</span><span><i class="lb" style="background:var(--accent-soft);border:1.5px solid var(--accent)"></i>レビュー待ち（PR が開いている）</span><span><i class="lb" style="border:1.5px dashed var(--plan)"></i>予定</span><span><b style="color:var(--judge)">⚠</b> 前提が動いた</span></div>
-</div>
+document.getElementById("v-time").innerHTML = `
+ <div class="tnav"><button class="icon" id="tPrev" aria-label="前へ">‹</button><b id="rlabel"></b><button class="icon" id="tNext" aria-label="次へ">›</button><button class="todayb" id="tToday">今日へ</button></div>
+ <div class="chips" id="tchips"></div>
+ <div class="tcard"><div class="gwrap"><div class="gantt" id="gantt"></div></div></div>
+ <div class="tsub"><div class="seg2 sm" role="tablist">${Object.entries(WIDTHS).map(([k, v]) => `<button role="tab" data-range="${k}">${v[0]}</button>`).join("")}</div><button class="link" id="fold-all">全部たたむ</button><button class="link" id="open-all">全部ひらく</button></div>
+ <details class="legend-d"><summary>記号の見方</summary><div class="legend"><span><i class="ld"></i>PR を作った</span><span><i class="lm"></i>マージ</span><span><i class="lm" style="background:var(--ink)"></i>決まった日</span><span><i class="lb" style="background:var(--done)"></i>済み</span><span><i class="lb" style="background:var(--doing)"></i>進行中</span><span><i class="lb" style="background:var(--wait)"></i>待ち</span><span><i class="lb" style="background:var(--judge)"></i>判断待ち</span><span><i class="lb" style="background:var(--accent)"></i>レビュー待ち（PR が開いている）</span><span><i class="lb" style="background:var(--plan-bar)"></i>予定</span><span><b style="color:var(--judge)">⚠</b> 前提が動いた</span><span>行を押すと、待っている相手・前提・品質確認</span></div></details>
 <h2 style="font-size:18px;margin:22px 0 4px">工程ごとの完了条件</h2>
 <p class="mute" style="margin:0 0 6px;font-size:13px">完了条件のどこまで来たか（✓ 済み・◐ 進行中・○ まだ）。「いまここ」は、最初のまだ済んでいない条件。</p>
 <div id="steps"></div>`;
-document.querySelectorAll("[data-range]").forEach((b) => b.onclick = () => { range = b.dataset.range; gantt(); });
+document.querySelectorAll("[data-range]").forEach((b) => b.onclick = () => { range = b.dataset.range; OFF = 0; try { localStorage.setItem("idea-flow-range", range); } catch {} gantt(); });
+document.getElementById("tPrev").onclick = () => { OFF--; gantt(); };
+document.getElementById("tNext").onclick = () => { OFF++; gantt(); };
+document.getElementById("tToday").onclick = () => { OFF = 0; gantt(); };
 document.getElementById("fold-all").onclick = () => { folded = new Set(P.map((p) => p.id)); saveFold(); gantt(); };
 document.getElementById("open-all").onclick = () => { folded = new Set(); saveFold(); gantt(); };
 function steps() {
@@ -765,6 +826,7 @@ function open(id) {
  ${x.wait && x.s !== "done" ? `<div class="box"><h4>待っている相手</h4>${W[x.wait[0]]}：${x.wait[1]}</div>` : ""}
  ${(x.merged || []).length ? `<div class="box"><h4>見直す</h4>PR ${linkify(x.merged.map((n) => "#" + n).join("・"))} が、この項目を最後に書いたあとにマージされた</div>` : ""}
  ${x.paused ? `<div class="box"><h4>中断</h4>${x.paused.why || ""}${x.paused.for ? `（${x.paused.for}）` : ""}</div>` : ""}
+ ${x.body ? `<div class="box"><h4>全文</h4><div class="body">${linkify(x.body)}</div></div>` : ""}
  ${x.note ? `<div class="box"><h4>メモ</h4>${x.note}</div>` : ""}
  ${x.fin ? `<div class="box"><h4>終わりの目印</h4>${x.fin}</div>` : ""}
  <div class="box"><h4>トーク</h4><button class="btn" data-talk="${x.id}">スレッドを開く${csOf(x.id).length ? `（書き込み ${csOf(x.id).length}）` : ""}</button></div>

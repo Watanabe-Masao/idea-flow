@@ -26,6 +26,8 @@ export type Item = {
   kind?: string; owner?: string; from?: string; to?: string; mile?: string; pr?: string[]; ref?: string;
   wait?: [string, string]; deps?: string[]; prem?: Prem[]; fin?: string; qa?: [string, string][];
   ball?: string; ask?: string; due?: string; later?: boolean; note?: string; closes?: number[];
+  /** 差し込みの全文（題に収まらない長い話。題は1行目を短くしたもの） */
+  body?: string;
   /** 中断：何のために止めたか（差し込みの項目の id）と、いつ */
   paused?: { for?: string; at: string; why?: string };
   updated_at?: string;
@@ -33,7 +35,7 @@ export type Item = {
 export type GhItem = { n: number; pr: boolean; state: string; draft: boolean; merged_at: string | null; created_at: string | null; closed_at: string | null; title: string; tasks: [boolean, string][] };
 export type Eff = { s: string; why?: string; pr?: string[] };
 
-const ITEM_FIELDS = ['t', 's', 'kind', 'owner', 'from', 'to', 'mile', 'pr', 'ref', 'wait', 'deps', 'prem', 'fin', 'qa', 'ball', 'ask', 'due', 'later', 'note', 'closes', 'paused', 'project', 'ord'] as const;
+const ITEM_FIELDS = ['t', 's', 'kind', 'owner', 'from', 'to', 'mile', 'pr', 'ref', 'wait', 'deps', 'prem', 'fin', 'qa', 'ball', 'ask', 'due', 'later', 'note', 'body', 'closes', 'paused', 'project', 'ord'] as const;
 /** ほかのスレッドが書いてよい欄（自分の状態・待っている相手・メモ・渡辺さんへのお願い） */
 export const THREAD_FIELDS = ['s', 'note', 'wait', 'ask'];
 
@@ -270,7 +272,10 @@ export async function interrupt(env: Env, repo: string, by: string, t: string, o
   let k = (max?.c ?? 0) + 1, id = '';
   do id = `${INBOX}-${k++}`; while (await getItem(env, repo, id));
   const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-  const it = { id, project: INBOX, ord: k, t: t.trim().slice(0, 300), s: 'plan', from: today, owner: 'メイン', note: opts.note?.slice(0, 1000), kind: opts.kind } as Item;
+  // 長い話は、題を1行目の短い形（60字まで）にし、全文は body に持つ（全文を切らない）
+  const full = t.trim().slice(0, 20000), line1 = full.split(/\r?\n/)[0].trim();
+  const title = line1.length > 60 ? line1.slice(0, 60) + '…' : full.length > line1.length ? line1 + '…' : line1;
+  const it = { id, project: INBOX, ord: k, t: title, s: 'plan', from: today, owner: 'メイン', note: opts.note?.slice(0, 1000), kind: opts.kind, body: title === full ? undefined : full } as Item;
   checkItem(it);
   await writeItem(env, repo, it, by);
   await log(env, repo, by, 'item:' + id, null, it, '差し込み');

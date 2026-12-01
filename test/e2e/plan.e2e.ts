@@ -108,7 +108,7 @@ for (const k of kinds) {
     // 閉じる（終了メモ）→ 普段の一覧から外れ、閉じた一覧に出る → 再開
     await pg.click('#rmOC'); await pg.fill('#clMemo', '結果を見て OK'); await pg.click('#clGo');
     await pg.waitForFunction(() => /閉じた/.test(document.querySelector('#room .closedp')?.textContent ?? ''));
-    assert.match(await pg.locator('#room').innerText(), /閉じた：結果を見て OK/);
+    await pg.waitForFunction(() => /閉じた：結果を見て OK/.test(document.querySelector('#room')?.textContent ?? ''), null, { timeout: 5000 });
     await pg.click('#rmBack');
     await pg.waitForFunction(() => document.querySelector('#room')?.hasAttribute('hidden'));
     assert.equal(await pg.locator('[data-room="moon"]').count(), 0, '開いている一覧から外れる');
