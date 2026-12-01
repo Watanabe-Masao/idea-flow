@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeEnv } from './fakeenv.ts';
 import { REPO, SEED, fakeGitHub } from './fixture.ts';
-import { addItem, answer, ask, effective, history, importPlan, interrupt, markSeen, mergedSince, planView, resume, setItem, setProject, tasksOf, type Item } from '../src/plan.ts';
+import { addItem, answer, ask, ciResult, effective, history, importPlan, interrupt, markSeen, mergedSince, planView, resume, setItem, setProject, tasksOf, type Item } from '../src/plan.ts';
 
 const setup = async () => { const env = fakeEnv() as any; await importPlan(env, REPO, 'メイン', SEED as never); return env; };
 
@@ -122,4 +122,24 @@ test('項目への書き込み：渡辺さんが最後なら返事待ち、返�
   w = awaitingReply(await listComments(env, REPO));
   assert.equal(w.size, 0);
   assert.equal((await planView(env, REPO, { sync: false })).comments.length, 3);
+});
+
+test('品質確認を CI から：auto="ci" の項目は、終わらせる PR のマージ時の CI がすべて success なら合格', async () => {
+  const undo = fakeGitHub();
+  try {
+    const env = await setup();
+    const v = await planView(env, REPO);
+    const it = v.items.find(x => x.id === 'ui-2')!;
+    assert.deepEqual(it.qa, [['Q7', '合格']]);
+    assert.match(it.qaWhy.Q7.why, /#649 の CI：2 本すべて success/);
+    const row = await env.DB.prepare('SELECT result FROM gh_checks WHERE n = 649').first();
+    assert.equal(row.result, '合格', 'マージ済みの結果は写しに残す（次は読まない）');
+  } finally { undo(); }
+});
+
+test('CI の結果のまとめ方', () => {
+  assert.equal(ciResult([{ name: 'a', status: 'completed', conclusion: 'success' }, { name: 'b', status: 'completed', conclusion: 'failure' }]).result, '不合格');
+  assert.equal(ciResult([{ name: 'a', status: 'in_progress', conclusion: null }]).result, '未確認');
+  assert.equal(ciResult([{ name: 'a', status: 'completed', conclusion: 'skipped' }]).result, '未確認');
+  assert.equal(ciResult([{ name: 'a', status: 'completed', conclusion: 'cancelled' }]).result, '不合格');
 });
