@@ -44,6 +44,9 @@ test('MCP：取り込み → 読む → 自分の担当 → 書く → 履歴', 
     const no = await call(env, 'set', { as: '満月の物語', id: 'moon-1', from: '2026-12-02' });
     assert.ok(no.error); assert.match(no.text, /メインに頼む/);
     assert.match((await call(env, 'set', { as: '満月の物語', id: 'moon-1', s: 'review', note: 'PR を出した' })).text, /書きました/);
+    // memo はほかの欄と一緒でもメモ欄に書く。note はそのとき履歴の理由（12/1）
+    assert.match((await call(env, 'set', { as: 'メイン', id: 'moon-1', s: 'review', memo: '新しいメモ', note: '理由' })).text, /書きました.*s・note|書きました.*note・s/);
+    assert.match((await call(env, 'read', { id: 'moon-1' })).text, /メモ：新しいメモ/);
     assert.match((await call(env, 'add', { as: 'メイン', project: 'moon', item: { t: '整理', kind: 'ops' } })).text, /\[moon-4\]/);
     assert.match((await call(env, 'log', { id: 'moon-1' })).text, /満月の物語 item:moon-1：s: "doing" → "review"/);
     assert.match((await call(env, 'fields')).text, /review=レビュー待ち/);
