@@ -237,8 +237,11 @@ export async function syncGh(env: Env, repo: string, force = false) {
   if (!force && st && Date.now() - Date.parse(st.synced_at) < 10 * 60e3) return { skipped: true, n: 0 };
   const started = nowIso();
   let n = 0, newest = st?.since ?? null;
+  // 前回見た一番新しい更新から 30 分さかのぼって読み直す（GitHub の一覧は更新の反映が遅れることがあり、
+  // ちょうど境目の PR を取りこぼした：12/3、マージした #116 が写らず、承認依頼が閉じなかった）
+  const since = st?.since ? new Date(Date.parse(st.since) - 30 * 60e3).toISOString() : null;
   for (let page = 1; page <= 10; page++) {
-    const q = `/repos/${repo}/issues?state=all&sort=updated&direction=desc&per_page=100&page=${page}${st?.since ? `&since=${encodeURIComponent(st.since)}` : ''}`;
+    const q = `/repos/${repo}/issues?state=all&sort=updated&direction=desc&per_page=100&page=${page}${since ? `&since=${encodeURIComponent(since)}` : ''}`;
     const list = await gh<GhIssue[]>(env, q);
     if (!list.length) break;
     const stmts = list.map(i => env.DB.prepare(
