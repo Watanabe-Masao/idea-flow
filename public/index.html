@@ -435,6 +435,42 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 
 .bb .qh.appr{color:var(--review)}
 .t-appr{background:var(--review-soft);color:var(--review)}
+/* ---- 工程の流れ（ux-3）：縦のタイムライン ---- */
+.rm-head{background:var(--card);border:1px solid var(--rule);border-radius:var(--r-lg);padding:12px 14px;box-shadow:var(--sh-1);margin-bottom:14px}
+.rm-row{display:flex;justify-content:space-between;align-items:baseline}.rm-row span{font-size:14px;color:var(--mute)}.rm-row span b{font-size:22px;color:var(--ink)}
+.rm-bar{height:8px;border-radius:var(--r-pill);background:var(--soft);overflow:hidden;margin:8px 0}.rm-bar i{display:block;height:100%;background:var(--accent);border-radius:var(--r-pill)}
+.rm-sum{font-size:12.5px;margin:0}.rm-sum span{opacity:.8}
+.rm-tools{display:flex;gap:16px;margin-top:4px}
+.rm{list-style:none;padding:0;margin:0}
+.rm-i{display:grid;grid-template-columns:44px 1fr;gap:10px;position:relative;padding-bottom:12px}
+.rm-i::before{content:"";position:absolute;left:21px;top:42px;bottom:-2px;border-left:2px dashed var(--rule)}
+.rm-i:last-child::before{display:none}
+.rm-done::before{border-left:2px solid var(--done)}.rm-doing::before{border-left:2px solid var(--doing)}
+.rm-node{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;border:2px solid var(--rule);background:var(--bg);color:var(--mute);position:relative;z-index:1}
+.rm-done .rm-node{background:var(--done);border-color:var(--done);color:#fff;font-size:16px}
+.rm-doing .rm-node{border-color:var(--doing);color:var(--doing);box-shadow:0 0 0 4px var(--doing-soft)}
+.rm-judge .rm-node{border-color:var(--judge);color:var(--judge);background:var(--judge-soft)}
+.rm-stop .rm-node{border-color:var(--danger);color:var(--danger);background:var(--danger-soft)}
+.rm-none .rm-node{border-style:dashed}
+.rm-card{background:var(--card);border:1px solid var(--rule);border-radius:var(--r-lg);min-width:0}
+.rm-done .rm-card{background:transparent;box-shadow:none}
+.rm-card.open{box-shadow:var(--sh-1)}
+.rm-top{display:grid;grid-template-columns:1fr auto auto;gap:4px 8px;align-items:center;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;padding:12px 14px;cursor:pointer;min-height:56px}
+.rm-st{font-size:12.5px;font-weight:700;color:var(--mute)}
+.rm-doing .rm-st{color:var(--doing)}.rm-judge .rm-st{color:var(--judge)}.rm-stop .rm-st{color:var(--danger)}.rm-done .rm-st{color:var(--done)}
+.rm-n{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}.rm-chev{color:var(--mute);font-size:12px}
+.rm-name{grid-column:1/-1;font-size:16px;line-height:1.4;overflow-wrap:anywhere}
+.rm-now{grid-column:1/-1;display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--rule);padding-top:8px;margin-top:4px}
+.rm-now span{color:var(--doing);font-weight:700;font-size:14px;line-height:1.45}.rm-now small{color:var(--mute);font-size:11.5px}
+.rm-why{grid-column:1/-1;font-size:13px;color:var(--judge);line-height:1.45}.rm-stop .rm-why{color:var(--danger)}.rm-none .rm-why{color:var(--mute)}
+.rm-body{padding:0 14px 12px}
+.rm-goals{list-style:none;padding:0;margin:0 0 8px;border-left:2px solid var(--rule);margin-left:8px}
+.rm-goals li{display:flex;gap:8px;padding:4px 0 4px 12px;font-size:13.5px;line-height:1.5;position:relative}
+.rm-goals li span{flex:none;width:16px;text-align:center;color:var(--mute)}
+.rm-goals .g-done{color:var(--mute)}.rm-goals .g-done span{color:var(--done)}.rm-goals .g-doing{font-weight:700}.rm-goals .g-doing span{color:var(--doing)}
+.rm-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12.5px;margin:4px 0 6px}
+.rm-inbox{margin-top:10px;background:var(--card);border:1px solid var(--rule);border-radius:var(--r-lg);padding:4px 14px}
+.rm-inbox summary{display:flex;gap:8px;align-items:center;min-height:48px;cursor:pointer;font-weight:700}
 </style>
 
 <div class="wrap">
@@ -918,7 +954,7 @@ function gantt() {
   const its = p.items.filter(f);
   if (!its.length && GF !== "all") continue;
   const fo = folded.has(p.id);
-  h += `<button class="gproj" data-fold="${p.id}" aria-expanded="${!fo}"><span class="gp-name">${fo ? "▸" : "▾"} ${p.name}</span><span class="gp-sum">${meter(p)} ${gdone(p)}/${p.goals.length}</span></button>`;
+  h += `<button class="gproj" data-fold="${p.id}" aria-expanded="${!fo}"><span class="gp-name">${fo ? "▸" : "▾"} ${p.name}</span><span class="gp-sum">${p.goals.length ? `${meter(p)} ${gdone(p)}/${p.goals.length}` : `<span class="mute">条件未設定</span>`}</span></button>`;
   if (fo) continue;
   for (const it of its) {
    let marks = "";
@@ -952,8 +988,8 @@ document.getElementById("v-time").innerHTML = `
  <div class="tcard"><div class="gwrap"><div class="gantt" id="gantt"></div></div></div>
  <div class="tsub"><div class="seg2 sm" role="tablist">${Object.entries(WIDTHS).map(([k, v]) => `<button role="tab" data-range="${k}">${v[0]}</button>`).join("")}</div><button class="link" id="fold-all">全部たたむ</button><button class="link" id="open-all">全部ひらく</button></div>
  <details class="legend-d"><summary>記号の見方</summary><div class="legend"><span><i class="ld"></i>PR を作った</span><span><i class="lm"></i>マージ</span><span><i class="lm" style="background:var(--ink)"></i>決まった日</span><span><i class="lb" style="background:var(--done)"></i>済み</span><span><i class="lb" style="background:var(--doing)"></i>進行中</span><span><i class="lb" style="background:var(--wait)"></i>待ち</span><span><i class="lb" style="background:var(--judge)"></i>判断待ち</span><span><i class="lb" style="background:var(--accent)"></i>レビュー待ち（PR が開いている）</span><span><i class="lb" style="background:var(--plan-bar)"></i>予定</span><span><b style="color:var(--judge)">⚠</b> 前提が動いた</span><span>行を押すと、待っている相手・前提・品質確認</span></div></details>
-<h2 style="font-size:18px;margin:22px 0 4px">工程ごとの完了条件</h2>
-<p class="mute" style="margin:0 0 6px;font-size:13px">完了条件のどこまで来たか（✓ 済み・◐ 進行中・○ まだ）。「いまここ」は、最初のまだ済んでいない条件。</p>
+<h2 style="font-size:18px;margin:26px 0 2px">工程の流れ</h2>
+<p class="mute" style="margin:0 0 8px;font-size:13px">プロジェクトの流れと現在地。並びは計画の順で、つながり（前後の決まり）は「つながり」で見る。</p>
 <div id="steps"></div>`;
 document.querySelectorAll("[data-range]").forEach((b) => b.onclick = () => { range = b.dataset.range; OFF = 0; try { localStorage.setItem("idea-flow-range", range); } catch {} gantt(); });
 document.getElementById("tPrev").onclick = () => { OFF--; gantt(); };
@@ -961,13 +997,59 @@ document.getElementById("tNext").onclick = () => { OFF++; gantt(); };
 document.getElementById("tToday").onclick = () => { OFF = 0; gantt(); };
 document.getElementById("fold-all").onclick = () => { folded = new Set(P.map((p) => p.id)); saveFold(); gantt(); };
 document.getElementById("open-all").onclick = () => { folded = new Set(); saveFold(); gantt(); };
+/* 工程ごとの流れ（ux-3、2026-12-02）：縦のタイムライン。今ある工程（プロジェクト）・完了条件（goals）・項目・Issue を並べ直すだけの表示で、新しい正本は持たない。
+   工程の状態はここで決めず、項目の状態と完了条件から出す（条件が 0 件は「条件未設定」で、済みにしない。「いまここ」は進行中の条件だけで、推測しない） */
+const PSTATE = { done: ["済み", "✓"], doing: ["進行中", "◉"], judge: ["判断待ち", "⏱"], stop: ["停止中", "Ⅱ"], todo: ["未着手", "○"], none: ["条件未設定", "◌"] };
+function pstate(p) {
+ const its = p.items.filter((x) => x.s !== "stop");
+ if (!p.goals.length) return "none";
+ if (p.goals.every((g) => g[1] === "done")) return "done";
+ if (its.some((x) => x.s === "judge")) return "judge";
+ const live = its.some((x) => ["doing", "review"].includes(x.s)) || p.goals.some((g) => g[1] === "doing");
+ if (!live && its.some((x) => x.s === "hold")) return "stop";
+ if (live || its.some((x) => ["wait", "date"].includes(x.s))) return "doing";
+ return "todo";
+}
+let OPENP = null;
 function steps() {
- const mark = { done: "✓", doing: "◐", todo: "○" };
- const when = (x) => x.mile ? md(x.mile) : x.from ? (x.to && x.to !== x.from ? `${md(x.from)}〜${md(x.to)}` : md(x.from)) : x.later ? "来年・未定" : "—";
- document.getElementById("steps").innerHTML = P.map((p) => { const h = here(p); return `<details class="step card"${h ? " open" : ""}><summary><div class="st-head"><b>${p.name}</b><span class="mute">${issNums(p.issue).map((n) => `#${n}${taskCount(n) ? `（${taskCount(n)}）` : ""}`).join("・") || p.issue}</span></div><div class="st-sum">${meter(p)} <span>完了条件 ${gdone(p)}/${p.goals.length}</span></div>${h ? `<div class="st-here">いまここ：${h[0]}</div>` : `<div class="st-here done">完了条件はすべて済み</div>`}</summary>
-  ${issBox(issNums(p.issue))}<ul class="goals">${p.goals.map((g) => `<li class="${g[1]}"><span>${mark[g[1]]}</span>${g[0]}</li>`).join("")}</ul>
-  <div class="st-list">${p.items.map((x) => `<button class="st-row" data-id="${x.id}"><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span><span class="st-t">${x.t}${x.ref ? `<br><span class="mute" style="font-size:12px">${linkify(x.ref)}</span>` : ""}</span><span class="st-w">${when(x)}</span></button>`).join("")}</div></details>`; }).join("");
- document.querySelectorAll("#steps [data-id]").forEach((b) => b.onclick = (e) => { if (e.target.closest("a")) return; open(b.dataset.id); });
+ const mark = { done: "✓", doing: "◉", todo: "○" };
+ const work = P.filter((p) => p.id !== "inbox"), inbox = P.find((p) => p.id === "inbox");
+ try { if (!OPENP) OPENP = new Set(JSON.parse(localStorage.getItem("idea-flow-open-steps") || "null") || []); } catch { OPENP = new Set(); }
+ const st = Object.fromEntries(work.map((p) => [p.id, pstate(p)]));
+ const isOpen = (p) => OPENP.has(p.id) ? true : OPENP.has("-" + p.id) ? false : ["doing", "judge", "stop", "none"].includes(st[p.id]);
+ const done = work.filter((p) => st[p.id] === "done").length;
+ const cnt = (k) => work.filter((p) => st[p.id] === k).length;
+ let h = `<div class="rm-head"><div class="rm-row"><b>工程の進み</b><span><b>${done}</b> / ${work.length}</span></div><div class="rm-bar"><i style="width:${work.length ? done / work.length * 100 : 0}%"></i></div>
+ <p class="mute rm-sum">進行中 ${cnt("doing")}・判断待ち ${cnt("judge")}・停止中 ${cnt("stop")}・条件未設定 ${cnt("none")}　<span>（済み＝完了条件がすべて済み。条件 0 件は済みにしない）</span></p>
+ <div class="rm-tools"><button class="link" id="rmAllOpen">全部ひらく</button><button class="link" id="rmAllClose">全部たたむ</button></div></div><ol class="rm">`;
+ work.forEach((p, i) => {
+  const k = st[p.id], o = isOpen(p), nums = issNums(p.issue);
+  const now = p.goals.filter((g) => g[1] === "doing");
+  const gd = gdone(p);
+  h += `<li class="rm-i rm-${k}"><div class="rm-node" aria-hidden="true">${k === "done" ? "✓" : String(i + 1).padStart(2, "0")}</div><div class="rm-card${o ? " open" : ""}">
+  <button class="rm-top" data-rmp="${p.id}" aria-expanded="${o}"><span class="rm-st">${PSTATE[k][1]} ${PSTATE[k][0]}</span><span class="rm-n">${p.goals.length ? `${gd}/${p.goals.length}` : ""}</span><span class="rm-chev">${o ? "▴" : "▾"}</span><b class="rm-name">${p.name}</b>
+  ${o && now.length ? `<span class="rm-now">${now.map((g) => `<span>◉ ${g[0]}</span>`).join("")}<small>いま取り組んでいる完了条件</small></span>` : ""}
+  ${o && k === "judge" ? `<span class="rm-why">判断待ち：${p.items.filter((x) => x.s === "judge").map((x) => x.t).slice(0, 2).join("／")}</span>` : ""}
+  ${o && k === "stop" ? `<span class="rm-why">止まっている：${p.items.filter((x) => x.s === "hold").map((x) => x.t).slice(0, 2).join("／")}</span>` : ""}
+  ${o && k === "none" ? `<span class="rm-why">完了条件が決まっていません（メインに頼んで決める）</span>` : ""}</button>
+  ${o ? `<div class="rm-body">${p.goals.length ? `<ol class="rm-goals">${p.goals.map((g) => `<li class="g-${g[1]}"><span>${mark[g[1]] || "○"}</span>${g[0]}</li>`).join("")}</ol>` : ""}
+   <div class="rm-meta">${nums.length ? nums.map((n) => `<a class="gl" href="${GH}/issues/${n}" target="_blank" rel="noopener">#${n}${taskCount(n) ? `（${taskCount(n)}）` : ""}</a>`).join("") : ""}<span class="mute">項目 ${p.items.length}（済み ${p.items.filter((x) => x.s === "done").length}）</span><button class="link" data-rm-talk="${p.id}">スレッドを開く</button></div>
+   <div class="st-list">${p.items.filter((x) => x.s !== "done").map((x) => `<button class="st-row" data-id="${x.id}"><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span><span class="st-t">${x.t}</span></button>`).join("")}</div></div>` : ""}
+  </div></li>`;
+ });
+ h += `</ol>`;
+ if (inbox) {
+  const xs = inbox.items.filter((x) => !["done", "stop"].includes(x.s)), hot = xs.filter((x) => x.s === "judge" || x.ball).length;
+  h += `<details class="rm-inbox"${OPENP.has("inbox") ? " open" : ""}><summary><span>未振り分け・差し込み</span><span class="pill ${xs.length ? "p-wait" : "p-done"}">${xs.length}</span>${hot ? `<span class="pill p-judge">急ぎ ${hot}</span>` : ""}</summary><p class="mute">工程に振り分ける前の話。振り分けると、その工程に移る。</p>${xs.map((x) => `<button class="st-row" data-id="${x.id}"><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span><span class="st-t">${x.t}<br><span class="mute" style="font-size:12px">${x.from ? md(x.from) : ""}${x.kind && KINDS[x.kind] ? "・" + KINDS[x.kind] : ""}</span></span></button>`).join("") || `<p class="mute">ありません</p>`}</details>`;
+ }
+ const el = document.getElementById("steps"); el.innerHTML = h;
+ const save = () => { try { localStorage.setItem("idea-flow-open-steps", JSON.stringify([...OPENP])); } catch {} };
+ el.querySelectorAll("[data-rmp]").forEach((b) => b.onclick = () => { const id = b.dataset.rmp, p = work.find((q) => q.id === id); const o = isOpen(p); OPENP.delete(id); OPENP.delete("-" + id); OPENP.add(o ? "-" + id : id); save(); const y = b.getBoundingClientRect().top; steps(); const nb = document.querySelector(`[data-rmp="${id}"]`); if (nb) window.scrollBy(0, nb.getBoundingClientRect().top - y); });
+ el.querySelector("#rmAllOpen").onclick = () => { OPENP = new Set(work.map((p) => p.id)); save(); steps(); };
+ el.querySelector("#rmAllClose").onclick = () => { OPENP = new Set(work.map((p) => "-" + p.id)); save(); steps(); };
+ const ib = el.querySelector(".rm-inbox"); if (ib) ib.ontoggle = () => { ib.open ? OPENP.add("inbox") : OPENP.delete("inbox"); save(); };
+ el.querySelectorAll("[data-rm-talk]").forEach((b) => b.onclick = () => { const t = MODELS[REPO] && MODELS[REPO].threads.find((y) => y.key === b.dataset.rmTalk); if (t) openRoom(t.key); });
+ el.querySelectorAll("#steps [data-id]").forEach((b) => b.onclick = (e) => { if (e.target.closest("a")) return; open(b.dataset.id); });
 }
 
 /* 止まっている所 */
