@@ -298,8 +298,10 @@ for (const k of kinds) {
     await pg.locator('[data-app]').first().click(); await pg.click('#tvBack'); await pg.waitForTimeout(200);
     const y1 = await pg.evaluate(() => window.scrollY);
     assert.ok(Math.abs(y1 - y0) < 5, `アプリから戻ると元の位置（${y0} → ${y1}）`);
-    await pg.click('#t-time'); await pg.click('#t-talk'); await pg.waitForTimeout(200);
-    assert.ok(Math.abs(await pg.evaluate(() => window.scrollY) - y0) < 5, 'タブを切り替えて戻ると元の位置');
+    await pg.click('#t-time'); await pg.click('#t-talk');
+    // WebKit は CI で描画が遅れることがある（12/2 に main で2回落ちた）。2秒まで待って確かめる
+    await pg.waitForFunction((y) => Math.abs(window.scrollY - y) < 5, y0, { timeout: 2000 }).catch(() => {});
+    assert.ok(Math.abs(await pg.evaluate(() => window.scrollY) - y0) < 5, `タブを切り替えて戻ると元の位置（${y0} → ${await pg.evaluate(() => window.scrollY)}）`);
     assert.deepEqual(errs, []);
     await ctx.close();
   });

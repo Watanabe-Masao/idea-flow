@@ -955,7 +955,7 @@ document.getElementById("nb-stop").hidden = !judge.length; document.getElementBy
 /* tabs */
 const views = ["talk", "time", "stop", "link", "qa"];
 const TITLES = { talk: "ホーム", time: "時系列", stop: "止まり", link: "つながり", qa: "品質項目" };
-function show(v) { const cur = views.find((x) => !document.getElementById("v-" + x).hidden); if (cur) SCROLLS[cur] = window.scrollY; views.forEach((x) => { document.getElementById("v-" + x).hidden = x !== v; document.getElementById("t-" + x).setAttribute("aria-selected", x === v); }); $("#h1").textContent = TITLES[v]; try { localStorage.setItem("kotei-tab", v); } catch {} if (cur && cur !== v) requestAnimationFrame(() => window.scrollTo(0, SCROLLS[v] || 0)); }
+function show(v) { const cur = views.find((x) => !document.getElementById("v-" + x).hidden); if (cur) SCROLLS[cur] = window.scrollY; views.forEach((x) => { document.getElementById("v-" + x).hidden = x !== v; document.getElementById("t-" + x).setAttribute("aria-selected", x === v); }); $("#h1").textContent = TITLES[v]; try { localStorage.setItem("kotei-tab", v); } catch {} if (cur && cur !== v) { const y = SCROLLS[v] || 0; window.scrollTo(0, y); requestAnimationFrame(() => window.scrollTo(0, y)); } }
 views.forEach((v) => document.getElementById("t-" + v).onclick = () => show(v));
 document.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => show(b.dataset.go));
 
