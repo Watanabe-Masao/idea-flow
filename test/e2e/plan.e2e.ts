@@ -181,6 +181,7 @@ for (const k of kinds) {
     const lane = pg.locator('.lane:not(.solo)');
     assert.equal(await lane.count(), 1);
     assert.match(await lane.innerText(), /つながっている工程[\s\S]*WPE Phase 0[\s\S]*WPE Phase 1[\s\S]*前：WPE Phase 0/);
+    assert.match(await lane.innerText(), /⛔ まだ始められない：着手条件「素材がそろう」/, '着手条件はサーバーの決めた理由のまま出る');
     const solo = await pg.locator('.lane.solo').innerText();
     assert.match(solo, /ほかとつながっていない工程[\s\S]*1日の画面/); assert.doesNotMatch(solo, /WPE/);
     const ui = await pg.locator('.rm-i', { hasText: '1日の画面' }).innerText();

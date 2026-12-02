@@ -291,3 +291,29 @@ test('プロジェクトの前後（after）：あるプロジェクトだけ・
   await setProject(env, REPO, 'メイン', 'p2', { after: [] });
   assert.equal((await planView(env, REPO, { sync: false })).projects.find(p => p.id === 'p2')!.after, undefined);
 });
+
+test('着手条件：満たすまで進行中にできない（理由つき）。メインは理由を書けば押し切れ、履歴に残る', async () => {
+  const env = await setup();
+  await assert.rejects(setProject(env, REPO, 'メイン', 'moon', { entry: [['x', 'maybe']] }), /entry/);
+  await setProject(env, REPO, 'メイン', 'moon', { entry: [['素材がそろう', 'todo']] });
+  // ui-3 は deps に ui-2（まだ済んでいない）
+  await assert.rejects(setItem(env, REPO, '渡辺さん', 'ui-3', { s: 'doing' }), (e: unknown) => e instanceof Blocked && /\[ui-2\]/.test((e as Error).message));
+  // プロジェクトの着手条件
+  await setItem(env, REPO, 'メイン', 'moon-2', { s: 'plan' });
+  await assert.rejects(setItem(env, REPO, '満月の物語', 'moon-2', { s: 'doing' }), /着手条件「素材がそろう」/);
+  await assert.rejects(setItem(env, REPO, '満月の物語', 'moon-2', { s: 'doing' }, undefined, { force: '急ぎ' }), /メインだけ/);
+  await setItem(env, REPO, 'メイン', 'moon-2', { s: 'doing' }, undefined, { force: '急ぎ' });
+  assert.match(String((await history(env, REPO, 'item:moon-2'))[0].note), /押し切った：急ぎ/);
+  // すでに進行中の項目は、書き換えても断らない
+  await setItem(env, REPO, '満月の物語', 'moon-1', { note: 'メモ' });
+  // 条件を満たせば始められる
+  await setProject(env, REPO, 'メイン', 'moon', { entry: [['素材がそろう', 'done']] });
+  await setItem(env, REPO, 'メイン', 'moon-3', { s: 'doing' });
+  // 先のプロジェクト（after）が済んでいなければ、画面と AI に同じ理由が出る
+  await setProject(env, REPO, 'メイン', 'moon', { after: ['ui'] });
+  const v = await planView(env, REPO, { sync: false });
+  const moon = v.projects.find(p => p.id === 'moon')!;
+  assert.deepEqual(moon.blockers.map(b => b.kind), ['after']);
+  assert.match(moon.blockers[0].why, /先のプロジェクト ui/);
+  assert.ok(v.items.find(x => x.id === 'ui-3')!.blockers.some(b => b.ref === 'ui-2'));
+});

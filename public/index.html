@@ -467,6 +467,7 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .rm-goals{list-style:none;padding:0;margin:0 0 8px;border-left:2px solid var(--rule);margin-left:8px}
 .rm-goals li{display:flex;gap:8px;padding:4px 0 4px 12px;font-size:13.5px;line-height:1.5;position:relative}
 .rm-goals li span{flex:none;width:16px;text-align:center;color:var(--mute)}
+.rm-entry-h{margin:2px 0 4px;font-size:12px;color:var(--mute);font-weight:700}.rm-block{color:var(--judge)}
 .rm-goals .g-done{color:var(--mute)}.rm-goals .g-done span{color:var(--done)}.rm-goals .g-doing{font-weight:700}.rm-goals .g-doing span{color:var(--doing)}
 .rm-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12.5px;margin:4px 0 6px}
 .rm-inbox{margin-top:10px;background:var(--card);border:1px solid var(--rule);border-radius:var(--r-lg);padding:4px 14px}
@@ -1075,8 +1076,9 @@ function steps() {
   ${o && now.length ? `<span class="rm-now">${now.map((g) => `<span>◉ ${g[0]}</span>`).join("")}<small>いま取り組んでいる完了条件</small></span>` : ""}
   ${o && k === "judge" ? `<span class="rm-why">判断待ち：${p.items.filter((x) => x.s === "judge").map((x) => x.t).slice(0, 2).join("／")}</span>` : ""}
   ${o && k === "stop" ? `<span class="rm-why">止まっている：${p.items.filter((x) => x.s === "hold").map((x) => x.t).slice(0, 2).join("／")}</span>` : ""}
-  ${o && k === "none" ? `<span class="rm-why">完了条件が決まっていません（メインに頼んで決める）</span>` : ""}</button>
-  ${o ? `<div class="rm-body">${p.goals.length ? `<ol class="rm-goals">${p.goals.map((g) => `<li class="g-${g[1]}"><span>${mark[g[1]] || "○"}</span>${g[0]}</li>`).join("")}</ol>` : ""}
+  ${o && k === "none" ? `<span class="rm-why">完了条件が決まっていません（メインに頼んで決める）</span>` : ""}
+  ${k !== "done" && p.blockers && p.blockers.length ? `<span class="rm-why rm-block">⛔ まだ始められない：${p.blockers.map((b) => b.why).join("、")}</span>` : ""}</button>
+  ${o ? `<div class="rm-body">${(p.entry || []).length ? `<p class="rm-entry-h">着手条件</p><ol class="rm-goals rm-entry">${p.entry.map((g) => `<li class="g-${g[1]}"><span>${mark[g[1]] || "○"}</span>${g[0]}</li>`).join("")}</ol><p class="rm-entry-h">完了条件</p>` : ""}${p.goals.length ? `<ol class="rm-goals">${p.goals.map((g) => `<li class="g-${g[1]}"><span>${mark[g[1]] || "○"}</span>${g[0]}</li>`).join("")}</ol>` : ""}
    <div class="rm-meta">${nums.length ? nums.map((n) => `<a class="gl" href="${GH}/issues/${n}" target="_blank" rel="noopener">#${n}${taskCount(n) ? `（${taskCount(n)}）` : ""}</a>`).join("") : ""}<span class="mute">項目 ${p.items.length}（済み ${p.items.filter((x) => x.s === "done").length}）</span><button class="link" data-rm-talk="${p.id}">スレッドを開く</button></div>
    <div class="st-list">${p.items.filter((x) => x.s !== "done").map((x) => `<button class="st-row" data-id="${x.id}"><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span><span class="st-t">${x.t}</span></button>`).join("")}</div></div>` : ""}
   </div></li>`;
