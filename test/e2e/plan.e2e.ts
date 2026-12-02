@@ -189,6 +189,10 @@ for (const k of kinds) {
     assert.equal(await pg.locator('#rmT').inputValue(), '', '送れたら空に');
     const last = await pg.locator('#room .m.r .bb').last().innerText();
     assert.equal(last.length, 20000); assert.ok(last.endsWith('末'), '末尾まで残る');
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
   test(`${k}：遅れて届いた古い既読で、画面の既読が巻き戻らない`, async () => {
     await fetch(`${URL0}__test/ask`);
     const { pg, errs } = await open(b!, 390);
