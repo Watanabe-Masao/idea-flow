@@ -420,6 +420,21 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .rq.rq-new{color:var(--danger)}
 .recent{display:flex;flex-direction:column;gap:1px;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-bottom:1px solid var(--rule);padding:9px 4px;cursor:pointer;min-height:44px}
 .recent small{font-size:11.5px;color:var(--mute)}.recent span{font-size:13.5px;overflow-wrap:anywhere}
+
+/* ---- 質問のカード（ux-2） ---- */
+.bb .qq{display:block;font-size:16px;line-height:1.5;margin:2px 0 6px}
+.qsec{margin:8px 0;font-size:14px;line-height:1.6}.qsec b{display:block;font-size:var(--fs-xs);color:var(--mute);margin-bottom:1px}
+.qsec,.qopts2,.qact{white-space:normal}
+.qopts2{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.qopt{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--card);border:1.5px solid var(--rule);border-radius:var(--r-md);padding:10px 12px;min-height:48px;cursor:pointer;white-space:normal}
+.qopt .ql{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--soft);color:var(--mute)}
+.qopt .qt{display:flex;flex-direction:column;gap:2px;min-width:0}.qopt .qt b{font-size:14.5px;line-height:1.4}.qopt .qt small{font-size:12.5px;color:var(--mute);line-height:1.45}
+.qopt.on{border-color:var(--accent);background:var(--accent-soft)}.qopt.on .ql{background:var(--accent);color:var(--onfill)}
+.recb{white-space:nowrap;display:inline-block;font-style:normal;font-size:11px;font-weight:700;color:var(--accent);background:var(--accent-soft);border-radius:var(--r-pill);padding:1px 8px;margin-left:6px;vertical-align:2px}
+.qact{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-top:8px}.qact .btn{min-height:44px}.qact .btn:disabled{opacity:.45}
+
+.bb .qh.appr{color:var(--review)}
+.t-appr{background:var(--review-soft);color:var(--review)}
 </style>
 
 <div class="wrap">
@@ -544,7 +559,7 @@ const fromMe = (c) => c.by.startsWith("渡辺さん");
 /* ---- トーク（12/1 改善提案の①）：入口はアプリ → 工程グループのスレッド → 会話。
    未読は「届いた話（質問・ほかの人の書き込み）をまだ開いていない」だけを数える。
    未回答（質問）・返事待ち（書き込み）は対応の状態、判断待ち・渡辺さんの番は工程の状態。対応一覧ではこの二つを混ぜない ---- */
-let CLOSING = false, HOLDQ = null;
+let CLOSING = false, HOLDQ = null, SELQ = {};
 let ROOM = null, MODE = null, PICK = null, TV = "home", SHOWDONE = false, QTEXT = "", RENDERED_TAB = false, LOGS = {};
 let MODELS = {};
 try { localStorage.removeItem("idea-flow-seen"); } catch {}
@@ -625,7 +640,7 @@ function model(v) {
  const tOf = (id) => threads.find((t) => t.kind === "group" && t.items.some((x) => x.id === id)) || threads[0];
  // 対応一覧。kind: q=未回答, reply=返事待ち（ここまで質問・依頼の状態）, judge=判断待ち, ball=渡辺さんの番（ここから工程の状態）
  const acts = [];
- (v.questions || []).filter((q) => !q.answered_at).forEach((q) => { const it = owner(q); const t = it ? tOf(it) : threads[0]; acts.push({ kind: "q", repo, thread: t, item: it, title: q.q, who: "渡辺さん", mine: true, at: q.hold_until || q.asked_at, when: q.hold_until ? `保留・再確認 ${md(q.hold_until)}` : "聞いた " + ago(q.asked_at) }); });
+ (v.questions || []).filter((q) => !q.answered_at).forEach((q) => { const it = owner(q); const t = it ? tOf(it) : threads[0]; acts.push({ kind: q.kind === "approve" ? "appr" : "q", repo, thread: t, item: it, title: q.q, who: "渡辺さん", mine: true, at: q.hold_until || q.asked_at, when: q.hold_until ? `保留・再確認 ${md(q.hold_until)}` : "聞いた " + ago(q.asked_at) }); });
  reqs.filter((r) => r.st !== "done" && byId[r.c.item]).forEach((r) => acts.push(r.st === "wait" ? { kind: r.c.picked_at ? "reply" : "new", repo, thread: tOf(r.c.item), item: r.c.item, title: r.c.text, who: "メイン", mine: false, at: r.c.at, when: r.c.picked_at ? `メインが読んだ ${ago(r.c.picked_at)}` : "書いた " + ago(r.c.at), req: r.c.id } : { kind: "check", repo, thread: tOf(r.c.item), item: r.c.item, title: r.c.text, who: "渡辺さん", mine: true, at: r.c.at, when: "返事あり" }));
  items.filter((x) => x.project !== "inbox" && x.s === "judge").forEach((x) => acts.push({ kind: "judge", repo, thread: tOf(x.id), item: x.id, title: x.t, who: x.owner || "", mine: x.owner === "渡辺さん" || !!x.ball || (x.wait && x.wait[0] === "human"), at: x.mile || x.due || x.from || "", when: x.mile ? md(x.mile) : x.due ? "期限 " + md(x.due) : whenOf(x) }));
  // 待っている相手（工程の状態）：渡辺さん・端末なら「あなたの番」、ほかの作業・日付・データなら「待っていれば進む」
@@ -633,7 +648,7 @@ function model(v) {
  items.filter((x) => x.project !== "inbox" && x.ball && !isDone(x) && x.s !== "judge").forEach((x) => acts.push({ kind: "ball", repo, thread: tOf(x.id), item: x.id, title: x.ask || x.t, who: "渡辺さん", mine: true, at: x.due || x.mile || x.from || "", when: [BALL[x.ball], x.due ? "期限 " + md(x.due) : ""].filter(Boolean).join("・") }));
  return { repo, v, threads, acts, byId };
 }
-const AK = { q: ["未回答", "t-q"], new: ["保存済み・メイン未確認", "t-new"], reply: ["メインが確認・返事待ち", "t-reply"], check: ["返事あり・要確認", "t-check"], mewait: ["確認待ち（工程）", "t-ball"], wait: ["待ち（工程）", "t-done"], judge: ["判断待ち（工程）", "t-judge"], ball: ["渡辺さんの番（工程）", "t-ball"] };
+const AK = { q: ["判断待ち", "t-q"], appr: ["承認待ち", "t-appr"], new: ["保存済み・メイン未確認", "t-new"], reply: ["メインが確認・返事待ち", "t-reply"], check: ["返事あり・要確認", "t-check"], mewait: ["確認待ち（工程）", "t-ball"], wait: ["待ち（工程）", "t-done"], judge: ["判断待ち（工程）", "t-judge"], ball: ["渡辺さんの番（工程）", "t-ball"] };
 const tags = (t) => [t.open ? `<span class="tg t-q">未回答 ${t.open}</span>` : "", t.check && t.check.length ? `<span class="tg t-check">要確認 ${t.check.length}</span>` : "", t.waiting.length ? `<span class="tg t-reply">返事待ち ${t.waiting.length}</span>` : "", t.judge.length ? `<span class="tg t-judge">判断待ち ${t.judge.length}</span>` : "", t.ball.length ? `<span class="tg t-ball">渡辺さんの番 ${t.ball.length}</span>` : ""].join("");
 // メインに送る一言（項目 ID と依頼の番号つき）。iPhone でコピーして、メインのスレッドに貼る
 const copyLine = (repo, item, ids) => `【idea-flow】${short(repo)} の [${item}] に依頼 ${ids.join("・")} を書きました。today を読んで返事をお願いします。`;
@@ -651,14 +666,14 @@ function renderTalk() {
  if (TV === "repo" && MODELS[REPO]) { renderRepo(box, MODELS[REPO]); return; }
  // ホーム：開いたら「自分の番」と「待っていれば進む」。その下にプロジェクト（アプリ）と最近の動き
  const acts = Ms.flatMap((M) => M.acts);
- const ME = ["q", "check", "judge", "ball", "mewait"], WT = ["new", "reply", "wait"];
+ const ME = ["appr", "q", "check", "judge", "ball", "mewait"], WT = ["new", "reply", "wait"];
  const me = acts.filter((a) => ME.includes(a.kind)), wt = acts.filter((a) => WT.includes(a.kind));
  const d0 = new Date(TODAY + "T00:00:00");
  let h = `<p class="hdate">${d0.getMonth() + 1}月${d0.getDate()}日 ${"日月火水木金土"[d0.getDay()]}曜日</p>
  <div class="tiles"><a class="tile me" href="#h-me"><b>${me.length}</b><span>あなたの番</span></a><a class="tile" href="#h-wt"><b>${wt.length}</b><span>待っていれば進む</span></a><div class="tile"><b>${total}</b><span>未読</span></div></div>`;
  const row = (a) => `<div class="act"><button class="actmain" data-act-repo="${esc(a.repo)}" data-act-thread="${a.thread.key}" data-act-item="${a.item || ""}"><span class="tg ${AK[a.kind][1]}">${AK[a.kind][0]}</span><b>${clip(a.title, 120)}</b><small>${esc(short(a.repo))}・${a.thread.name}${a.item ? `・${a.item}` : ""}${a.who ? `・${a.who}` : ""}${a.when ? `・${a.when}` : ""}</small></button>${a.kind === "new" ? `<button class="copyb" data-copy="${esc(copyLine(a.repo, a.item, [a.req]))}">メインへの一言をコピー</button>` : ""}</div>`;
  const block = (id, title, note, xs, groups) => { let o = `<h2 class="hs" id="${id}">${title}<span class="mute">${note}</span></h2>`; if (!xs.length) return o + `<p class="mute none">ありません</p>`; for (const [gt, ks] of groups) { const ys = xs.filter((a) => ks.includes(a.kind)).sort((p, q) => String(p.at).localeCompare(String(q.at))); if (ys.length) o += `<h3 class="ah">${gt}</h3>` + ys.map(row).join(""); } return o; };
- h += block("h-me", "あなたの番", "　答える・確かめる・決める", me, [["質問・依頼", ["q", "check"]], ["工程", ["judge", "ball", "mewait"]]]);
+ h += block("h-me", "あなたの番", "　答える・確かめる・決める", me, [["承認", ["appr"]], ["判断・確認", ["q", "check"]], ["工程", ["judge", "ball", "mewait"]]]);
  h += block("h-wt", "待っていれば進む", "　メイン・ほかの作業・日付", wt, [["質問・依頼", ["new", "reply"]], ["工程", ["wait"]]]);
  h += `<h2 class="hs">プロジェクト</h2>` + (Ms.map((M) => {
   const ts = M.threads, un = ts.reduce((k, t) => k + t.unread, 0);
@@ -743,7 +758,15 @@ function bubble(m, showTag) {
   const hold = !ans && q.hold_until ? `・保留（再確認 ${md(q.hold_until)}）` : "";
   const plus3 = (() => { const d = new Date(TODAY + "T00:00:00"); d.setDate(d.getDate() + 3); return dkey(d); })();
   const holdUi = String(HOLDQ) === String(q.id) ? `<div class="holdf"><label>再確認の日 <input type="date" id="hdD" value="${q.hold_until || plus3}" min="${TODAY}"></label><button class="seg-b" data-hold-go="${q.id}">保留にする</button>${q.hold_until ? `<button class="link" data-hold-off="${q.id}">保留をやめる</button>` : ""}<button class="link" data-hold-no>やめる</button></div>` : "";
-  const body = `<span class="qh ${ans ? "done" : ""}">質問 Q${q.id}${ans ? "・答えた" : "・未回答" + hold}</span>${linkify(q.q)}${!ans && q.options.length ? `<div class="qopts">${q.options.map((o) => `<button class="seg-b" data-ans="${q.id}" data-v="${o}">${o}</button>`).join("")}</div>` : ""}${!ans ? `<div class="free"><button class="link" data-free="${q.id}">ことばで答える</button>　<button class="link" data-hold="${q.id}">${q.hold_until ? "再確認の日を変える" : "保留"}</button></div>${holdUi}` : ""}`;
+  // 質問のカード（ux-2）：何を決めるか・目的・選択肢と一言（勧め）・勧めの根拠・影響。選んでから「回答を確定する」
+  const opts = q.options || [], notes = q.opt_notes || [], sel = SELQ[q.id];
+  const card = !ans ? `${q.why ? `<div class="qsec"><b>判断が必要な理由</b>${linkify(q.why)}</div>` : ""}${opts.length ? `<div class="qopts2" role="radiogroup" aria-label="選択肢">${opts.map((o, i) => `<button class="qopt${sel === o ? " on" : ""}" role="radio" aria-checked="${sel === o}" data-ans="${q.id}" data-v="${o}"><span class="ql">${String.fromCharCode(65 + i)}</span><span class="qt"><b>${o}${q.rec === o ? `<i class="recb">勧め</i>` : ""}</b>${notes[i] ? `<small>${notes[i]}</small>` : ""}</span></button>`).join("")}</div>` : ""}${q.rec_why ? `<div class="qsec"><b>${q.rec === "なし" ? "勧めが無い理由" : "勧めの根拠"}</b>${linkify(q.rec_why)}</div>` : ""}${q.impact ? `<div class="qsec"><b>この判断による影響</b>${linkify(q.impact)}</div>` : ""}<div class="qact">${opts.length ? `<button class="btn" data-ans-go="${q.id}"${sel ? "" : " disabled"}>回答を確定する</button>` : ""}<button class="link" data-free="${q.id}">ことばで答える</button><button class="link" data-hold="${q.id}">${q.hold_until ? "再確認の日を変える" : "保留する"}</button></div>${holdUi}` : "";
+  // 承認（マージなど）は判断と分ける：何を承認するか・確かめたこと・承認する／待つ（カードの形は要らない）
+  if (q.kind === "approve") {
+   const ab = `<span class="qh appr ${ans ? "done" : ""}">承認依頼 Q${q.id}${ans ? "・答えた" : hold}</span><b class="qq">${linkify(q.q)}</b>${!ans ? `${q.why ? `<div class="qsec"><b>確かめたこと</b>${linkify(q.why)}</div>` : ""}<div class="qact">${opts.map((o, i) => i === 0 ? `<button class="btn" data-appr="${q.id}" data-v="${o}">${o}</button>` : `<button class="seg-b" data-appr="${q.id}" data-v="${o}">${o}</button>`).join("")}<button class="link" data-hold="${q.id}">${q.hold_until ? "再確認の日を変える" : "保留する"}</button></div>${holdUi}` : ""}`;
+   return `<div class="m l"><span class="av small a-main">${ini(m.by)}</span><div class="col2"><span class="who">${m.by}</span>${tag}<div class="bb">${ab}</div></div><small>${time}</small></div>`;
+  }
+  const body = `<span class="qh ${ans ? "done" : ""}">${opts.length ? "判断依頼" : "質問"} Q${q.id}${ans ? "・答えた" : "・未回答" + hold}</span><b class="qq">${linkify(q.q)}</b>${card}`;
   return `<div class="m l"><span class="av small a-main">${ini(m.by)}</span><div class="col2"><span class="who">${m.by}</span>${tag}<div class="bb">${body}</div></div><small>${time}</small></div>`;
  }
  const RS = { wait: ["メインが確認・返事待ち", "rq-wait"], check: ["返事あり・要確認", "rq-check"], done: ["対応済み", "rq-done"] };
@@ -800,7 +823,9 @@ function drawRoom(scroll) {
  if ($("#rmItem")) $("#rmItem").onchange = () => { PICK = $("#rmItem").value; };
  if ($("#rmMode")) $("#rmMode").onclick = () => { MODE = null; drawRoom(false); };
  document.querySelectorAll("#room [data-item]").forEach((b) => b.onclick = () => open(b.dataset.item));
- document.querySelectorAll("#room [data-ans]").forEach((b) => b.onclick = () => send({ answer: b.dataset.ans, text: unesc(b.dataset.v) }, b));
+ document.querySelectorAll("#room [data-ans]").forEach((b) => b.onclick = () => { SELQ[b.dataset.ans] = unesc(b.dataset.v); drawRoom(false); });
+ document.querySelectorAll("#room [data-appr]").forEach((b) => b.onclick = () => send({ answer: b.dataset.appr, text: unesc(b.dataset.v) }, b));
+ document.querySelectorAll("#room [data-ans-go]").forEach((b) => b.onclick = () => { const id = b.dataset.ansGo, v = SELQ[id]; if (!v) return; send({ answer: id, text: v }, b).then(() => { delete SELQ[id]; }); });
  document.querySelectorAll("#room [data-free]").forEach((b) => b.onclick = () => { MODE = b.dataset.free; drawRoom(false); $("#rmT").focus(); });
  $("#rmGo").onclick = () => { const v = ta.value.trim(); if (!v) return; send(MODE ? { answer: MODE, text: v, typed: true } : { text: v, typed: true }, $("#rmGo"), lk); };
 }

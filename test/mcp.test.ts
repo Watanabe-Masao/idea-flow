@@ -52,7 +52,18 @@ test('MCP：取り込み → 読む → 自分の担当 → 書く → 履歴', 
     assert.match((await call(env, 'fields')).text, /review=レビュー待ち/);
     assert.ok((await call(env, 'interrupt', { as: '調査', t: 'x' })).error);
     assert.match((await call(env, 'interrupt', { as: 'メイン', t: 'GitHub の新機能', pause: 'moon-1' })).text, /\[inbox-1\].*\[moon-1\] は中断/);
-    assert.match((await call(env, 'ask', { as: 'メイン', q: 'マージしてよいか', options: ['はい', 'いいえ'] })).text, /Q1/);
+    // 形が足りない質問は断り、足りない欄を返す
+    const bad = (await call(env, 'ask', { as: 'メイン', q: 'マージしてよいか', options: ['はい', 'いいえ'] })).text;
+    assert.match(bad, /質問の形が足りません[\s\S]*why[\s\S]*impact[\s\S]*rec（勧め：はい／いいえ/);
+    assert.match((await call(env, 'ask', { as: 'メイン', q: 'マージしてよいか', options: ['はい', 'いいえ'], notes: ['すぐ入る', 'あとで見る'], why: 'CI が通った', rec: 'はい', rec_why: '試験が全部通っている', impact: '本番に出る' })).text, /Q1/);
+    assert.match((await call(env, 'ask', { as: 'メイン', q: '色は', options: ['緑', '青'], why: 'x', impact: 'y', rec: '赤', rec_why: 'z' })).text, /rec は 緑／青 のどれか/);
+    // 承認（マージなど）は判断と分ける：カードの形は要らず、選択肢は「承認する／待つ」
+    const ap = (await call(env, 'ask', { as: 'メイン', q: 'PR #104 をマージしてよいか', kind: 'approve', why: 'CI の test が success' })).text;
+    assert.match(ap, /Q\d+/);
+    const qs = (await call(env, 'questions', { as: 'メイン' })).text;
+    assert.match(qs, /承認 Q\d+ PR #104 をマージしてよいか（承認する／待つ）/);
+    await call(env, 'answer', { as: 'メイン', id: Number((ap.match(/Q(\d+)/) ?? [])[1]), answer: '承認する' });
+    await call(env, 'questions', { as: 'メイン' }); // 答えを読んだ（あとの「まだ読んでいない」の数に入れない）
     const td = (await call(env, 'today')).text;
     assert.match(td, /中断している/); assert.match(td, /差し込み/); assert.match(td, /答え待ち、1/);
     assert.match((await call(env, 'answer', { as: 'メイン', id: 1, answer: 'はい' })).text, /答えを残しました/);
