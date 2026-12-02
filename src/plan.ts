@@ -39,6 +39,8 @@ export type Item = {
   ball?: string; ask?: string; due?: string; later?: boolean; note?: string; closes?: number[];
   /** 差し込みの全文（題に収まらない長い話。題は1行目を短くしたもの） */
   body?: string;
+  /** 優先度（人かメインが評価したもの）。無ければ「未評価」で、推測で埋めない */
+  prio?: 'high' | 'mid' | 'low';
   /** 中断：何のために止めたか（差し込みの項目の id）と、いつ */
   paused?: { for?: string; at: string; why?: string };
   updated_at?: string;
@@ -46,7 +48,7 @@ export type Item = {
 export type GhItem = { n: number; pr: boolean; state: string; draft: boolean; merged_at: string | null; created_at: string | null; closed_at: string | null; title: string; tasks: [boolean, string][] };
 export type Eff = { s: string; why?: string; pr?: string[] };
 
-const ITEM_FIELDS = ['t', 's', 'kind', 'owner', 'from', 'to', 'mile', 'pr', 'ref', 'wait', 'deps', 'prem', 'fin', 'qa', 'ball', 'ask', 'due', 'later', 'note', 'body', 'closes', 'paused', 'project', 'ord'] as const;
+const ITEM_FIELDS = ['t', 's', 'kind', 'owner', 'from', 'to', 'mile', 'pr', 'ref', 'wait', 'deps', 'prem', 'fin', 'qa', 'ball', 'ask', 'due', 'later', 'note', 'body', 'closes', 'paused', 'project', 'ord', 'prio'] as const;
 /** ほかのスレッドが書いてよい欄（自分の状態・待っている相手・メモ・渡辺さんへのお願い） */
 export const THREAD_FIELDS = ['s', 'note', 'wait', 'ask'];
 
@@ -178,10 +180,12 @@ export async function planView(env: Env, repo: string, opts: { sync?: boolean } 
   const questions = await listQuestions(env, repo);
   const comments = await listComments(env, repo);
   // 依頼の状態（wait／check／done と、どの返事がどの依頼へか）。画面はこれをそのまま使う
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  const cands = candidates(p.projects, items as never, today);
   const requests = requestStates(comments).map(r => ({ id: r.c.id, st: r.st, replies: r.replies }));
   const threads = await listThreads(env, repo);
   const sync = await env.DB.prepare('SELECT synced_at FROM gh_sync WHERE repo = ?').bind(repo).first<{ synced_at: string }>();
-  return { repo, today: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), projects, items: items as (typeof items[number] & { blockers: (Blocker & { why: string })[]; actor: Actor })[], questions, comments, requests, threads, limits: LIMITS, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
+  return { repo, today, projects, candidates: cands, items: items as (typeof items[number] & { blockers: (Blocker & { why: string })[]; actor: Actor })[], questions, comments, requests, threads, limits: LIMITS, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
 }
 
 // ---- GitHub の写し ----
@@ -230,6 +234,37 @@ function checkItem(it: Partial<Item>) {
   if (it.kind && !KINDS[it.kind]) throw new Error(`種類「${it.kind}」はありません（${Object.keys(KINDS).join('・')}）`);
   if (it.wait && (!Array.isArray(it.wait) || !WAITS[it.wait[0]])) throw new Error(`wait は [種類, 相手]。種類は ${Object.keys(WAITS).join('・')}`);
   for (const k of ['from', 'to', 'mile', 'due'] as const) if (it[k] && !/^\d{4}-\d{2}-\d{2}$/.test(String(it[k]))) throw new Error(`${k} は YYYY-MM-DD`);
+  if (it.prio && !PRIOS[it.prio]) throw new Error(`prio は ${Object.keys(PRIOS).join('・')}（評価していなければ書かない）`);
+}
+export const PRIOS: Record<string, string> = { high: '高', mid: '中', low: '低' };
+
+/** 着手候補（v3-c）：始められる（止めているものが無い）予定の項目を、根拠つきで並べる。点数は作らず、根拠の文を出す。
+ *  並び（渡辺さん 12/2）：① 割り込み＝期限を過ぎたもの・動かせない「決まった日」が 3 日以内 → ② 優先度（高・中・未評価・低）
+ *  → ③ 同じ優先度の中は、自分で決めた期限の近い順 → 済むと動く項目の数 → 計画の順 */
+export type Candidate = { id: string; prio: string; why: string[]; unlocks: number; urgent: boolean };
+export function candidates(projects: Project[], items: { id: string; project: string; ord: number; t: string; eff: string; deps?: string[]; prio?: string; mile?: string; due?: string; blockers: unknown[] }[], today: string): Candidate[] {
+  const open = (x: { eff: string }) => !['done', 'stop'].includes(x.eff);
+  const down = (id: string, seen = new Set<string>()): Set<string> => { for (const y of items) if (open(y) && (y.deps ?? []).includes(id) && !seen.has(y.id)) { seen.add(y.id); down(y.id, seen); } return seen; };
+  const lim3 = new Date(Date.parse(today) + 3 * 864e5).toISOString().slice(0, 10);
+  const days = (d: string) => Math.round((Date.parse(d) - Date.parse(today)) / 864e5);
+  const left = (d: string) => d < today ? '（過ぎている）' : d === today ? '（今日）' : `（あと ${days(d)} 日）`;
+  const pord = new Map(projects.map(p => [p.id, p.ord]));
+  const rank = { high: 0, mid: 1, '': 2, low: 3 } as Record<string, number>;
+  const out = items.filter(x => x.eff === 'plan' && x.project !== INBOX && !x.blockers.length).map(x => {
+    const unlocks = down(x.id).size;
+    const over = [x.due, x.mile].filter((d): d is string => !!d && d < today).sort()[0];
+    const fixed = x.mile && x.mile >= today && x.mile <= lim3 ? x.mile : undefined;
+    const urgent = !!(over || fixed);
+    const why: string[] = [];
+    if (over) why.push(`割り込み：${x.due === over ? '期限' : '決まった日'} ${mdj(over)}（過ぎている）`);
+    else if (fixed) why.push(`割り込み：決まった日 ${mdj(fixed)}${left(fixed)}`);
+    why.push(x.prio ? `優先度 ${PRIOS[x.prio]}` : '優先度 未評価');
+    if (x.due && x.due !== over) why.push(`期限 ${mdj(x.due)}${left(x.due)}`);
+    if (unlocks) why.push(`済むと ${unlocks} 件が動ける`);
+    return { id: x.id, prio: x.prio ?? '', why, unlocks, urgent, k: [urgent ? 0 : 1, over ?? fixed ?? '', rank[x.prio ?? ''], x.due ?? '9999-99-99', -unlocks, pord.get(x.project) ?? 0, x.ord] as (number | string)[] };
+  });
+  out.sort((a, b) => { for (let i = 0; i < a.k.length; i++) if (a.k[i] !== b.k[i]) return a.k[i] < b.k[i] ? -1 : 1; return 0; });
+  return out.map(({ k, ...c }) => c);
 }
 
 async function writeItem(env: Env, repo: string, it: Item, by: string) {

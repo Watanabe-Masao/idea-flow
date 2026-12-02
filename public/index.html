@@ -467,6 +467,7 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .rm-goals{list-style:none;padding:0;margin:0 0 8px;border-left:2px solid var(--rule);margin-left:8px}
 .rm-goals li{display:flex;gap:8px;padding:4px 0 4px 12px;font-size:13.5px;line-height:1.5;position:relative}
 .rm-goals li span{flex:none;width:16px;text-align:center;color:var(--mute)}
+.cand h3{margin:0 0 4px;font-size:15px}.cand-l{list-style:none;padding:0;margin:8px 0 0;counter-reset:c}.cand-l li{counter-increment:c;position:relative}.cand-l .item small{display:block;margin-top:2px}.p-high{background:var(--judge);color:#fff}.p-mid{background:var(--doing);color:#fff}.p-low,.p-none{background:transparent;border:1px solid var(--rule);color:var(--mute)}.cand-b{margin-top:8px}.cand-b summary{cursor:pointer;font-size:13px;color:var(--mute)}.cand-b .item small{display:block}
 .rm-entry-h{margin:2px 0 4px;font-size:12px;color:var(--mute);font-weight:700}.rm-block{color:var(--judge)}
 .rm-goals .g-done{color:var(--mute)}.rm-goals .g-done span{color:var(--done)}.rm-goals .g-doing{font-weight:700}.rm-goals .g-doing span{color:var(--doing)}
 .rm-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12.5px;margin:4px 0 6px}
@@ -557,6 +558,7 @@ let LIM = { comment: 20000, answer: 20000, inbox: 20000, question: 4000, memo: 4
 const tlen = (t) => Array.from(t).length;
 // 一覧に出すときだけ短くする（保存した文は切らない。全文は会話にある）
 const clip = (t, n) => { const a = Array.from(unesc(t)); return esc(a.length > n ? a.slice(0, n).join("") + "…" : a.join("")); };
+let CANDS = [];
 function applyPlan(v) {
  if (v.limits) LIM = { ...LIM, ...v.limits };
  window.__lim = LIM; // 試験で「画面の確かめがすり抜けた」ときを作るため
@@ -568,6 +570,7 @@ function applyPlan(v) {
  P = v.projects.map((p) => ({ ...p, items: v.items.filter((x) => x.project === p.id).map((x) => ({ ...x, hand: x.s, s: x.eff })) }));
  P.forEach((p) => p.items.forEach((it) => { it.proj = p; }));
  ALL = P.flatMap((p) => p.items);
+ CANDS = v.candidates || [];
  const byId = Object.fromEntries(ALL.map((x) => [x.id, x]));
  ALL.forEach((x) => { x.deps = (x.deps || []).map((id) => byId[id]).filter(Boolean); x.blocks = []; });
  ALL.forEach((x) => x.deps.forEach((d) => d.blocks.push(x)));
@@ -952,7 +955,7 @@ document.getElementById("nb-stop").hidden = !judge.length; document.getElementBy
 /* tabs */
 const views = ["talk", "time", "stop", "link", "qa"];
 const TITLES = { talk: "ホーム", time: "時系列", stop: "止まり", link: "つながり", qa: "品質項目" };
-function show(v) { const cur = views.find((x) => !document.getElementById("v-" + x).hidden); if (cur) SCROLLS[cur] = window.scrollY; views.forEach((x) => { document.getElementById("v-" + x).hidden = x !== v; document.getElementById("t-" + x).setAttribute("aria-selected", x === v); }); $("#h1").textContent = TITLES[v]; try { localStorage.setItem("kotei-tab", v); } catch {} if (cur && cur !== v) requestAnimationFrame(() => window.scrollTo(0, SCROLLS[v] || 0)); }
+function show(v) { const cur = views.find((x) => !document.getElementById("v-" + x).hidden); if (cur) SCROLLS[cur] = window.scrollY; views.forEach((x) => { document.getElementById("v-" + x).hidden = x !== v; document.getElementById("t-" + x).setAttribute("aria-selected", x === v); }); $("#h1").textContent = TITLES[v]; try { localStorage.setItem("kotei-tab", v); } catch {} if (cur && cur !== v) { const y = SCROLLS[v] || 0; window.scrollTo(0, y); requestAnimationFrame(() => window.scrollTo(0, y)); } }
 views.forEach((v) => document.getElementById("t-" + v).onclick = () => show(v));
 document.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => show(b.dataset.go));
 
@@ -1113,7 +1116,14 @@ function stop() {
 /* つながり */
 function link() {
  const xs = ALL.filter((x) => x.deps.length || x.blocks.length);
- document.getElementById("v-link").innerHTML = `<div class="card"><p class="mute" style="margin:0">工程どうしのつながり（何を待っているか・何を止めているか）。今は手で書いた分だけで、idea-flow では PR・issue の本文と前提の版から読む想定。</p></div>
+ const byId = Object.fromEntries(ALL.map((x) => [x.id, x]));
+ const cands = CANDS.filter((c) => byId[c.id]);
+ const blocked = ALL.filter((x) => x.s === "plan" && x.project !== "inbox" && (x.blockers || []).length);
+ // 着手候補（v3-c）：サーバーが根拠つきで並べたものをそのまま出す。優先度の無いものは「未評価」
+ const candH = `<div class="card cand"><h3>着手候補 <span class="mute">${cands.length}</span></h3><p class="mute">始められる予定の項目。並び：割り込み（過ぎた期限・3日以内の決まった日）→ 優先度 → 期限の近さ → 済むと動く数 → 計画の順</p>
+ ${cands.length ? `<ol class="cand-l">${cands.map((c) => { const x = byId[c.id]; return `<li><button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${c.prio ? "p-" + c.prio : "p-none"}">${c.prio ? { high: "優先 高", mid: "優先 中", low: "優先 低" }[c.prio] : "未評価"}</span></div><small class="mute">${x.proj.name}・${c.why.filter((w) => !w.startsWith("優先度")).join("・") || "根拠：計画の順"}</small></button></li>`; }).join("")}</ol>` : `<p class="mute">いま始められる予定の項目はありません。</p>`}
+ ${blocked.length ? `<details class="cand-b"><summary>まだ始められない予定 ${blocked.length}</summary>${blocked.map((x) => `<button class="item" data-id="${x.id}"><b>${x.t}</b><small class="mute">⛔ ${x.blockers.map((b) => b.why).join("、")}</small></button>`).join("")}</details>` : ""}</div>`;
+ document.getElementById("v-link").innerHTML = candH + `<div class="card"><p class="mute" style="margin:0">工程どうしのつながり（何を待っているか・何を止めているか）。</p></div>
  <div class="list">${xs.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div>
  ${x.deps.length ? `<div class="edge">← 待っている：${x.deps.map((d) => `${d.t}（${S[d.s][0]}）`).join("、")}</div>` : ""}
  ${x.blocks.length ? `<div class="edge">→ これが済むと動く：${x.blocks.map((d) => d.t).join("、")}</div>` : ""}</button>`).join("")}</div>`;

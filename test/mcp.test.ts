@@ -139,3 +139,17 @@ test('MCP：渡辺さんの番は画面と同じ決め方（判断待ちも入�
     assert.match((await call(env, 'read', { id: 'ui-3' })).text, /次に動く：渡辺さん（実機で確かめる）/);
   } finally { undo(); }
 });
+
+test('MCP：next で着手候補と根拠、まだ始められない予定と理由', async () => {
+  const undo = fakeGitHub();
+  try {
+    const env = fakeEnv();
+    await call(env, 'import', { as: 'メイン', ...SEED });
+    await call(env, 'add', { as: 'メイン', project: 'moon', item: { id: 'a', t: '素材を集める', prio: 'mid' } });
+    await call(env, 'add', { as: 'メイン', project: 'moon', item: { id: 'b', t: '絵を描く', deps: ['a'] } });
+    const r = (await call(env, 'next')).text;
+    assert.match(r, /1\. \[a\] 素材を集める（満月の物語）\n    根拠：優先度 中・済むと 1 件が動ける/);
+    assert.match(r, /まだ始められない予定（1）\n- \[b\] 絵を描く：つながりの項目 \[a\]/);
+    assert.match((await call(env, 'read', { id: 'b' })).text, /優先度：未評価/);
+  } finally { undo(); }
+});

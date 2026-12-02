@@ -3,7 +3,7 @@
 import type { Env } from './types.ts';
 import { safeEqual } from './util.ts';
 import { REPO_RE } from './gh.ts';
-import { addComment, addItem, blockerText, checkCard, fit, markPicked, replyIds, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
+import { addComment, addItem, blockerText, PRIOS, checkCard, fit, markPicked, replyIds, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
 
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -22,6 +22,7 @@ const ACTIONS: Record<string, string> = {
   help: 'できること（action）の一覧',
   read: '工程を読む。args: repo?, project?（プロジェクトの id）, id?（項目の id で中身を全部）',
   mine: '担当の項目（済み・中止を除く）。args: as（スレッドの名前。「渡辺さん」なら渡辺さんの番）, repo?',
+  next: '着手候補：始められる（着手条件・先のプロジェクト・つながりが済んだ）予定の項目を、根拠つきで並べる。割り込み（過ぎた期限・3日以内の決まった日）→優先度（高・中・未評価・低）→同じ優先度の中は期限の近さ→済むと動く数→計画の順。args: repo?, project?\n優先度は set の prio（high|mid|low、メインだけ）。評価していないものは「未評価」のまま',
   today: '今日見るもの：判断待ち・レビュー待ち・期限が近い・前提が動いた。args: repo?',
   set: `項目を書き換える。args: as, id, 書く欄（null で消す）, force?（着手条件を満たしていないのに進行中にするときの理由。メインだけ。履歴に残る）, memo?（メモ欄に書く。ほかの欄と一緒でもよい）, note?（履歴に残す理由。ほかの欄が無いときはメモ欄に書く）, repo?。メイン以外は ${THREAD_FIELDS.join('・')} だけ`,
   add: '項目を足す（メインだけ）。args: as, project, item（t は必須。id を省くと「プロジェクト-番号」）, note?, repo?',
@@ -69,6 +70,7 @@ function detail(v: View, x: VItem) {
   const out = [`[${x.id}] ${x.t}`, `プロジェクト：${p?.name ?? x.project}`, `状態：${st(x)}`, `時期：${when(x)}${x.due ? `（期限 ${md(x.due)}）` : ''}`];
   if (x.kind) out.push(`種類：${KINDS[x.kind]}`);
   if (x.owner) out.push(`担当：${x.owner}`);
+  out.push(`優先度：${x.prio ? PRIOS[x.prio] : '未評価'}`);
   if (x.ref) out.push(`関係：${x.ref}`);
   if (x.closes?.length) out.push(`終わらせる PR：#${x.closes.join('・#')}`);
   if (x.pr) out.push(`PR：作った ${md(x.pr[0])}${x.pr[1] ? `・マージ ${md(x.pr[1])}` : ''}`);
@@ -120,6 +122,14 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
         if (!a.project && its.length > open.length) out.push(`  （済み・中止 ${its.length - open.length} 件は project を指定すると出る）`);
       }
       return text(out.join('\n'));
+    }
+    case 'next': {
+      const v = await planView(env, repo);
+      const cs = v.candidates.filter(c => !a.project || v.items.find(x => x.id === c.id)?.project === String(a.project));
+      if (!cs.length) return text('いま始められる予定の項目はありません（止まっているものは read の ⛔ で見る）。');
+      const blocked = v.items.filter(x => x.eff === 'plan' && x.project !== 'inbox' && x.blockers.length && (!a.project || x.project === String(a.project)));
+      return text([`着手候補（${cs.length}）`, ...cs.map((c, i) => { const x = v.items.find(y => y.id === c.id)!; return `${i + 1}. [${x.id}] ${x.t}（${v.projects.find(p => p.id === x.project)?.name ?? x.project}）\n    根拠：${c.why.join('・')}`; }),
+        ...(blocked.length ? ['', `まだ始められない予定（${blocked.length}）`, ...blocked.map(x => `- [${x.id}] ${x.t}：${x.blockers.map(b => b.why).join('、')}`)] : [])].join('\n'));
     }
     case 'mine': {
       if (!as) return text('args.as にスレッドの名前（「渡辺さん」なら渡辺さんの番）', true);
