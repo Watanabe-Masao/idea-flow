@@ -1,7 +1,7 @@
 // 画面の API。合言葉（ADMIN_TOKEN）が要る。書くのは基本コネクタから、画面からは差し込みと答えだけ。
 import type { Env } from './types.ts';
 import { errorJson, json, safeEqual } from './util.ts';
-import { addComment, answer, Blocked, TooLong, closeThread, confirmRequest, DEFAULT_REPO, history, holdQuestion, interrupt, listTalkSeen, markTalkSeen, planView, reopenThread, syncGh } from './plan.ts';
+import { addComment, answer, Blocked, pinProject, TooLong, closeThread, confirmRequest, DEFAULT_REPO, history, holdQuestion, interrupt, listTalkSeen, markTalkSeen, planView, reopenThread, syncGh } from './plan.ts';
 import { REPO_RE } from './gh.ts';
 
 const isAdmin = (req: Request, env: Env) => {
@@ -31,6 +31,12 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
       if (b.action === 'reopen') { await reopenThread(env, repo, th, '渡辺さん（画面）', b.memo ? String(b.memo) : undefined); return json({ ok: true }); }
       if (b.action !== 'close') return errorJson('action は close か reopen', 400);
       try { await closeThread(env, repo, th, '渡辺さん（画面）', b.memo ? String(b.memo) : undefined); } catch (e) { if (e instanceof Blocked) return json({ error: e.message, blockers: e.blockers }, 409); throw e; }
+      return json({ ok: true });
+    }
+    // ピン（主要・止める）：決めるのは渡辺さん。主要は1つだけ（サーバーで外す）
+    if (req.method === 'POST' && p === '/api/pin') {
+      const b = await req.json().catch(() => ({})) as Record<string, unknown>;
+      await pinProject(env, repo, '渡辺さん（画面）', String(b.project ?? ''), b.pin ? String(b.pin) as 'main' | 'stop' : null, b.why ? String(b.why) : undefined);
       return json({ ok: true });
     }
     if (req.method === 'POST' && p === '/api/sync') return json(await syncGh(env, repo, true));

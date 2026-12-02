@@ -153,3 +153,18 @@ test('MCP：next で着手候補と根拠、まだ始められない予定と理
     assert.match((await call(env, 'read', { id: 'b' })).text, /優先度：未評価/);
   } finally { undo(); }
 });
+
+test('MCP：pin で主要・止めるを書け、read に印、next は止めたものを出さない', async () => {
+  const undo = fakeGitHub();
+  try {
+    const env = fakeEnv();
+    await call(env, 'import', { as: 'メイン', ...SEED });
+    await call(env, 'add', { as: 'メイン', project: 'moon', item: { id: 'a', t: '素材を集める' } });
+    assert.ok((await call(env, 'pin', { as: '調査', id: 'moon', pin: 'stop' })).error);
+    assert.match((await call(env, 'pin', { as: 'メイン', id: 'moon', pin: 'stop', why: '年明けまで' })).text, /止めました/);
+    assert.match((await call(env, 'read')).text, /■ ⏸止めている 満月の物語/);
+    assert.match((await call(env, 'next')).text, /いま始められる予定の項目はありません/);
+    assert.match((await call(env, 'pin', { as: 'メイン', id: 'moon', pin: 'main' })).text, /主要にしました/);
+    assert.match((await call(env, 'next')).text, /根拠：主要を進める（満月の物語）/);
+  } finally { undo(); }
+});

@@ -30,7 +30,9 @@ export type Project = { id: string; ord: number; name: string; issue?: string; g
   /** このプロジェクトの前に済ませるプロジェクト（工程の流れで同じ系統にまとめる）。項目どうしのつながり（deps）がプロジェクトをまたぐときも同じ系統になる */
   after?: string[];
   /** 着手条件（完了条件 goals と同じ形。done＝満たした）。満たすまで、このプロジェクトの項目は「進行中」にできない */
-  entry?: Goal[] };
+  entry?: Goal[];
+  /** ピン（渡辺さんが決める）：main＝主要（着手候補で、これと、これの前に済ませるものを先に）／stop＝今は意図的に止める（着手させない）。pin_why は理由 */
+  pin?: 'main' | 'stop'; pin_why?: string };
 export type Prem = { t: string; moved?: boolean; asked?: boolean; note?: string };
 export type Item = {
   id: string; project: string; ord: number; t: string; s: string;
@@ -121,9 +123,10 @@ export function projectDone(p: Project, items: { project: string; eff: string }[
 }
 
 /** 着手を止めているもの（なぜ始められないか）。画面も AI も同じ結果を使う。空なら着手できる */
-export type Blocker = { kind: 'entry' | 'after' | 'dep'; ref: string; t: string };
+export type Blocker = { kind: 'stop' | 'entry' | 'after' | 'dep'; ref: string; t: string };
 export function projectBlockers(p: Project, projects: Project[], items: { id: string; project: string; t: string; eff: string }[]): Blocker[] {
-  const out: Blocker[] = (p.entry ?? []).filter(g => g[1] !== 'done').map(g => ({ kind: 'entry' as const, ref: p.id, t: g[0] }));
+  const out: Blocker[] = p.pin === 'stop' ? [{ kind: 'stop', ref: p.id, t: p.pin_why || '理由は書いていない' }] : [];
+  out.push(...(p.entry ?? []).filter(g => g[1] !== 'done').map(g => ({ kind: 'entry' as const, ref: p.id, t: g[0] })));
   for (const a of p.after ?? []) { const q = projects.find(x => x.id === a); if (q && !projectDone(q, items)) out.push({ kind: 'after', ref: q.id, t: q.name }); }
   return out;
 }
@@ -133,7 +136,7 @@ export function itemBlockers(it: { project: string; deps?: string[] }, projects:
   for (const d of it.deps ?? []) { const y = items.find(x => x.id === d); if (y && y.eff !== 'done') out.push({ kind: 'dep', ref: y.id, t: y.t }); }
   return out;
 }
-export const blockerText = (b: Blocker) => b.kind === 'entry' ? `着手条件「${b.t}」` : b.kind === 'after' ? `先のプロジェクト ${b.ref}「${b.t}」が済んでいない` : `つながりの項目 [${b.ref}]「${b.t}」が済んでいない`;
+export const blockerText = (b: Blocker) => b.kind === 'stop' ? `いまは止めている（${b.t}）` : b.kind === 'entry' ? `着手条件「${b.t}」` : b.kind === 'after' ? `先のプロジェクト ${b.ref}「${b.t}」が済んでいない` : `つながりの項目 [${b.ref}]「${b.t}」が済んでいない`;
 
 /** 次に誰が動くか（ひとつの決め方。画面の対応一覧・止まり と コネクタの mine・today が同じものを使う）。
  *  who：me＝渡辺さん／ai＝スレッド（メインほか）／date＝日付が来る／data＝データがたまる・届く。s は GitHub を重ねた状態（eff） */
@@ -157,6 +160,7 @@ export function projectState(p: Project, items: { project: string; eff: string }
   const its = items.filter(x => x.project === p.id && x.eff !== 'stop');
   if (!p.goals?.length) return 'none';
   if (p.goals.every(g => g[1] === 'done')) return 'done';
+  if (p.pin === 'stop') return 'stop';
   if (its.some(x => x.eff === 'judge')) return 'judge';
   const live = its.some(x => ['doing', 'review'].includes(x.eff)) || p.goals.some(g => g[1] === 'doing');
   if (!live && its.some(x => x.eff === 'hold')) return 'stop';
@@ -240,7 +244,8 @@ export const PRIOS: Record<string, string> = { high: '高', mid: '中', low: '�
 
 /** 着手候補（v3-c）：始められる（止めているものが無い）予定の項目を、根拠つきで並べる。点数は作らず、根拠の文を出す。
  *  並び（渡辺さん 12/2）：① 割り込み＝期限を過ぎたもの・動かせない「決まった日」が 3 日以内 → ② 優先度（高・中・未評価・低）
- *  → ③ 同じ優先度の中は、自分で決めた期限の近い順 → 済むと動く項目の数 → 計画の順 */
+ *  → ③ 同じ優先度の中は、自分で決めた期限の近い順 → 済むと動く項目の数 → 計画の順。
+ *  主要のピンがあれば、① と ② の間に「主要を進める・主要の前に済ませる」を入れる（12/2）。止めるピンのプロジェクトは候補に出ない */
 export type Candidate = { id: string; prio: string; why: string[]; unlocks: number; urgent: boolean };
 export function candidates(projects: Project[], items: { id: string; project: string; ord: number; t: string; eff: string; deps?: string[]; prio?: string; mile?: string; due?: string; blockers: unknown[] }[], today: string): Candidate[] {
   const open = (x: { eff: string }) => !['done', 'stop'].includes(x.eff);
@@ -250,18 +255,29 @@ export function candidates(projects: Project[], items: { id: string; project: st
   const left = (d: string) => d < today ? '（過ぎている）' : d === today ? '（今日）' : `（あと ${days(d)} 日）`;
   const pord = new Map(projects.map(p => [p.id, p.ord]));
   const rank = { high: 0, mid: 1, '': 2, low: 3 } as Record<string, number>;
+  // 主要（ピン）：主要のプロジェクトと、その前に済ませるもの（after をたどる・主要の項目がつながりで待つ項目をたどる）
+  const main = projects.find(p => p.pin === 'main');
+  const before = new Set<string>(), mainNeeds = new Set<string>();
+  if (main) {
+    const walk = (id: string) => { for (const a of projects.find(p => p.id === id)?.after ?? []) if (!before.has(a)) { before.add(a); walk(a); } };
+    walk(main.id);
+    const up = (id: string) => { for (const d of items.find(y => y.id === id)?.deps ?? []) if (!mainNeeds.has(d)) { mainNeeds.add(d); up(d); } };
+    items.filter(x => x.project === main.id && open(x)).forEach(x => up(x.id));
+  }
   const out = items.filter(x => x.eff === 'plan' && x.project !== INBOX && !x.blockers.length).map(x => {
     const unlocks = down(x.id).size;
+    const forMain = !main ? '' : x.project === main.id ? '主要を進める' : before.has(x.project) || mainNeeds.has(x.id) ? '主要の前に済ませる' : '';
     const over = [x.due, x.mile].filter((d): d is string => !!d && d < today).sort()[0];
     const fixed = x.mile && x.mile >= today && x.mile <= lim3 ? x.mile : undefined;
     const urgent = !!(over || fixed);
     const why: string[] = [];
     if (over) why.push(`割り込み：${x.due === over ? '期限' : '決まった日'} ${mdj(over)}（過ぎている）`);
     else if (fixed) why.push(`割り込み：決まった日 ${mdj(fixed)}${left(fixed)}`);
+    if (forMain) why.push(`${forMain}（${main!.name}）`);
     why.push(x.prio ? `優先度 ${PRIOS[x.prio]}` : '優先度 未評価');
     if (x.due && x.due !== over) why.push(`期限 ${mdj(x.due)}${left(x.due)}`);
     if (unlocks) why.push(`済むと ${unlocks} 件が動ける`);
-    return { id: x.id, prio: x.prio ?? '', why, unlocks, urgent, k: [urgent ? 0 : 1, over ?? fixed ?? '', rank[x.prio ?? ''], x.due ?? '9999-99-99', -unlocks, pord.get(x.project) ?? 0, x.ord] as (number | string)[] };
+    return { id: x.id, prio: x.prio ?? '', why, unlocks, urgent, k: [urgent ? 0 : 1, over ?? fixed ?? '', forMain ? 0 : 1, rank[x.prio ?? ''], x.due ?? '9999-99-99', -unlocks, pord.get(x.project) ?? 0, x.ord] as (number | string)[] };
   });
   out.sort((a, b) => { for (let i = 0; i < a.k.length; i++) if (a.k[i] !== b.k[i]) return a.k[i] < b.k[i] ? -1 : 1; return 0; });
   return out.map(({ k, ...c }) => c);
@@ -336,8 +352,30 @@ export async function addItem(env: Env, repo: string, as: string, project: strin
   return it;
 }
 
+/** ピンを付ける・外す（渡辺さんが画面から、またはメインが渡辺さんに頼まれて）。主要は1つだけ（新しく付けると前の主要は外れる） */
+export async function pinProject(env: Env, repo: string, by: string, id: string, pin: 'main' | 'stop' | null, why?: string) {
+  if (!isOwner(by) && !isMain(by)) throw new Error('ピンを付けられるのは渡辺さんとメインだけです');
+  if (pin && !['main', 'stop'].includes(pin)) throw new Error('pin は main（主要）か stop（止める）');
+  if (id === INBOX) throw new Error('差し込みにはピンを付けられません');
+  const r = await env.DB.prepare('SELECT ord, data FROM plan_projects WHERE repo = ? AND id = ?').bind(repo, id).first<{ ord: number; data: string }>();
+  if (!r) throw new Error(`プロジェクト ${id} はありません`);
+  const write = async (pid: string, ord: number, cur: Record<string, unknown>, next: Record<string, unknown>, note: string) => {
+    await env.DB.prepare('UPDATE plan_projects SET data = ?, updated_at = ?, updated_by = ? WHERE repo = ? AND id = ?').bind(JSON.stringify(clean(next)), nowIso(), by, repo, pid).run();
+    await log(env, repo, by, 'project:' + pid, { ...cur, ord }, { ...next, ord }, note);
+  };
+  if (pin === 'main') {
+    const others = (await env.DB.prepare('SELECT id, ord, data FROM plan_projects WHERE repo = ? AND id != ?').bind(repo, id).all<{ id: string; ord: number; data: string }>()).results;
+    for (const o of others) { const d = JSON.parse(o.data); if (d.pin === 'main') { const n = { ...d }; delete n.pin; delete n.pin_why; await write(o.id, o.ord, d, n, `主要を ${id} に移したので外した`); } }
+  }
+  const cur = JSON.parse(r.data), next = { ...cur } as Record<string, unknown>;
+  if (pin) { next.pin = pin; next.pin_why = why?.trim() ? fit(why.trim(), 'note', '理由') : undefined; } else { delete next.pin; delete next.pin_why; }
+  await write(id, r.ord, cur, next, pin === 'main' ? `主要にした${why ? '：' + why : ''}` : pin === 'stop' ? `止めた${why ? '：' + why : ''}` : 'ピンを外した');
+  return next;
+}
+
 export async function setProject(env: Env, repo: string, as: string, id: string, patch: Record<string, unknown>, note?: string) {
   if (!isMain(as)) throw new Error('プロジェクトを書けるのはメインだけです');
+  if ('pin' in patch || 'pin_why' in patch) throw new Error('ピンは action="pin" で（主要は1つだけ、のため）');
   const r = await env.DB.prepare('SELECT ord, data FROM plan_projects WHERE repo = ? AND id = ?').bind(repo, id).first<{ ord: number; data: string }>();
   const cur = r ? { ...JSON.parse(r.data), ord: r.ord } : null;
   const next = { ...(cur ?? { name: '', goals: [] }), ...patch } as Record<string, unknown>;
