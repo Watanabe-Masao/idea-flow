@@ -55,3 +55,32 @@ test('起案 → 承認 → 反映。承認前・承認でない答え・二度�
   await assert.rejects(applyProposal(env, REPO, 'メイン', r2.id), /影響が変わりました/);
   assert.equal((await planView(env, REPO, { sync: false })).projects.find(p => p.id === 'ui')!.after, undefined);
 });
+
+test('承認依頼は PR の状態で閉じる：マージで承認済み、マージされずに閉じたら承認されずに閉じた。開いている・PR でない番号は決めない', async () => {
+  const env = await setup();
+  const put = (n: number, pr: number, state: string, merged: string | null) => env.DB.prepare('INSERT INTO gh_items (repo, n, pr, state, draft, merged_at, created_at, closed_at, title, tasks, updated_at) VALUES (?,?,?,?,0,?,?,?,?,?,?)').bind(REPO, n, pr, state, merged, '2026-12-01T00:00:00Z', merged, 't', '[]', '2026-12-01T00:00:00Z').run();
+  await put(700, 1, 'closed', '2026-12-02T00:00:00Z'); await put(701, 1, 'open', null); await put(702, 1, 'closed', null); await put(703, 0, 'open', null); await put(704, 1, 'closed', '2026-12-02T00:00:00Z');
+  const { ask } = await import('../src/plan.ts');
+  const a = await ask(env, REPO, 'メイン', 'PR #700 をマージしてよいか', { kind: 'approve' });
+  const b = await ask(env, REPO, 'メイン', 'PR #701 をマージしてよいか', { kind: 'approve' });
+  const c = await ask(env, REPO, 'メイン', 'PR #702 をマージしてよいか', { kind: 'approve' });
+  const d = await ask(env, REPO, 'メイン', 'PR #704 と issue #703 の件', { kind: 'approve' });
+  const e = await ask(env, REPO, 'メイン', 'PR #700 と #701 をマージしてよいか', { kind: 'approve' });
+  const v = await planView(env, REPO, { sync: false });
+  const q = (id: number) => v.questions.find(x => x.id === id)!;
+  assert.equal(q(a.id).answer, '承認済み（#700 のマージで確認）'); assert.equal(q(a.id).answered_by, 'GitHub（自動）'); assert.ok(q(a.id).seen_at, 'メインの「まだ読んでいない答え」に出さない');
+  assert.equal(q(b.id).answer, null);
+  assert.equal(q(c.id).answer, '承認されずに閉じた（#702 はマージされずに閉じた）');
+  assert.equal(q(d.id).answer, null, 'PR でない番号が混じれば決めない');
+  assert.equal(q(e.id).answer, null, '全部マージされるまで決めない');
+});
+
+test('apply に approved：チャットで承認をもらったら、答えの記録と反映を一度に', async () => {
+  const env = await setup();
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'a', t: '素材を集める' });
+  const r = await propose(env, REPO, 'メイン', '素材を先に', [{ op: 'set', id: 'a', patch: { prio: 'high' } }]);
+  await applyProposal(env, REPO, 'メイン', r.id, 'チャットで「オッケー」12/3');
+  const q = (await listQuestions(env, REPO)).find(x => x.id === r.id)!;
+  assert.equal(q.answer, '承認する（チャットで「オッケー」12/3）'); assert.ok(q.applied_at); assert.ok(q.seen_at);
+  assert.equal((await getItem(env, REPO, 'a'))!.prio, 'high');
+});

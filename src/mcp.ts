@@ -31,7 +31,7 @@ const ACTIONS: Record<string, string> = {
   pin: 'プロジェクトのピン（渡辺さんが決めたときだけ。メインが代わりに書く）。args: as, id, pin（main＝主要：着手候補で、これとこれの前に済ませるものを先に。1つだけで、新しく付けると前の主要は外れる／stop＝今は意図的に止める：着手候補に出さず、進行中にするのを断る／null＝外す）, why?（理由）, repo?',
   impact: '影響評価（書かない）：工程を変える前に、変える中身を重ねて「変える前と後」を比べる（着手候補・止まり・プロジェクトの状態と系統・日付のぶつかり）。args: changes（[{op:"set", id, patch} | {op:"add", project, item} | {op:"project", id, patch}]）, repo?',
   propose: '起案（メインだけ）：工程を変える提案を、影響評価をつけて渡辺さんへ承認依頼で出す。差し込みの振り分け・日付や順番の入れ替え・つながりや着手条件の変更など、進行中の工程に響く変更はこれを通す。args: as, t（何を変えるか一言）, changes（impact と同じ）, why?（なぜ変えるか）, item?（もとの差し込みなど）, repo?',
-  apply: '反映（メインだけ）：承認された提案を工程に書く。承認のあとに工程が動いて影響が変わっていたら書かずに断る（出し直す）。args: as, id（質問の番号）, repo?',
+  apply: '反映（メインだけ）：承認された提案を工程に書く。承認のあとに工程が動いて影響が変わっていたら書かずに断る（出し直す）。args: as, id（質問の番号）, approved?（チャットで承認をもらったとき、いつ・どう言われたか。答えの記録と反映を一度に）, repo?\nPR のマージの承認依頼は、PR がマージされると自動で「承認済み」になる（書き戻さなくてよい）',
   meta: '品質項目（qa）・層（layers）を書き換える（メインだけ）。args: as, key, data, note?, repo?',
   import: '工程をまとめて入れ直す（メインだけ。最初の取り込み用。前のものは履歴に残る）。args: as, projects, qa?, layers?, repo?',
   interrupt: '差し込み（作業の合間に入った話）を残す（メインだけ）。args: as, t, note?, kind?, pause?（止めた項目の id。中断にして、何のために止めたかを残す）, repo?',
@@ -206,7 +206,7 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       return text(`提案を出しました（Q${r.id}、承認待ち）。承認されたら action="apply" id=${r.id}\n\n${r.impact.text}`);
     }
     case 'apply': {
-      const r = await applyProposal(env, repo, as, Number(a.id));
+      const r = await applyProposal(env, repo, as, Number(a.id), a.approved ? String(a.approved) : undefined);
       return text(`反映しました：Q${a.id}（${r.changes} 件）`);
     }
     case 'meta':
