@@ -71,6 +71,9 @@ for (const k of kinds) {
     await pg.click('#rmBack');
     await pg.waitForFunction(() => document.querySelector('#room')?.hasAttribute('hidden'));
     assert.equal(await main.locator('.badge').count(), 0, '開いたので未読は 0');
+    // 答えたあとの読み直しが CI で遅れることがある（12/3 に一度落ちた）。数が落ち着くまで 3 秒まで待つ
+    const want = open0 - 2 - apDone;
+    await pg.waitForFunction((w) => { const e = document.querySelector('[data-room="@main"] .t-q'); return (e ? Number(e.textContent!.replace(/\D/g, '')) : 0) === w; }, want, { timeout: 3000 }).catch(() => {});
     const left = await main.locator('.t-q').count() ? Number((await main.locator('.t-q').innerText()).replace(/\D/g, '')) : 0;
     assert.equal(left, open0 - 2 - apDone, '未回答は答えた分だけ減り、読んだだけでは減らない');
     // 探す：スレッド名・項目・#番号
