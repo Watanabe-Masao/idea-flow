@@ -386,3 +386,13 @@ test('ピン：主要は1つだけで着手候補の割り込みの次に、止�
   assert.ok(v.candidates.some(c => c.id === 'm'));
   assert.match(String((await history(env, REPO, 'project:moon'))[0].note), /ピンを外した/);
 });
+
+test('GitHub の読み直しは、前回見た一番新しい更新から 30 分さかのぼる（反映の遅れで境目の PR を取りこぼさない）', async () => {
+  const env = await setup();
+  const { syncGh } = await import('../src/plan.ts');
+  await env.DB.prepare('INSERT INTO gh_sync (repo, synced_at, since) VALUES (?,?,?) ON CONFLICT(repo) DO UPDATE SET since=excluded.since').bind(REPO, '2026-12-02T17:47:00Z', '2026-12-02T17:46:00Z').run();
+  const real = globalThis.fetch; const seen: string[] = [];
+  globalThis.fetch = (async (u: string | URL | Request) => { seen.push(String(u)); return Response.json([]); }) as typeof fetch;
+  try { await syncGh(env, REPO, true); } finally { globalThis.fetch = real; }
+  assert.match(decodeURIComponent(seen[0]), /since=2026-12-02T17:16:00\.000Z/);
+});
