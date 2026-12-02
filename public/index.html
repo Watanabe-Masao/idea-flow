@@ -212,7 +212,7 @@ select{font:inherit;font-size:14px;min-height:44px;padding:0 8px;border:1px soli
 .quote{display:block;font-size:12px;color:var(--mute);border-left:3px solid var(--rule);padding-left:6px;margin-bottom:4px}
 .holdf{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;font-size:13px}
 .holdf input{font:inherit;font-size:16px;border:1px solid var(--rule);border-radius:8px;padding:4px 8px;background:var(--soft);color:var(--ink)}
-.closep{display:block}.closep b{display:block;margin-bottom:6px}.closep p{margin:4px 0;font-size:13.5px}.closep ul{margin:4px 0 8px;padding-left:18px;font-size:13.5px;line-height:1.6}
+.closep{display:block;max-height:55vh;overflow-y:auto}.closep b{display:block;margin-bottom:6px}.closep p{margin:4px 0;font-size:13.5px}.closep ul{margin:4px 0 8px;padding-left:18px;font-size:13.5px;line-height:1.6}
 .closep textarea{width:100%;font:inherit;font-size:16px;border:1px solid var(--rule);border-radius:12px;padding:8px 12px;background:var(--soft);color:var(--ink)}
 .row3{display:flex;gap:10px;align-items:center;margin-top:8px}
 
@@ -468,6 +468,8 @@ const escAll = (o) => typeof o === "string" ? esc(o) : Array.isArray(o) ? o.map(
 // 書く文の上限（サーバーの LIMITS と同じ表を /api/plan から受け取る）。上限を超えたら送らず、入力欄に残す
 let LIM = { comment: 20000, answer: 20000, inbox: 20000, question: 4000, memo: 4000, note: 4000 };
 const tlen = (t) => Array.from(t).length;
+// 一覧に出すときだけ短くする（保存した文は切らない。全文は会話にある）
+const clip = (t, n) => { const a = Array.from(unesc(t)); return esc(a.length > n ? a.slice(0, n).join("") + "…" : a.join("")); };
 function applyPlan(v) {
  if (v.limits) LIM = { ...LIM, ...v.limits };
  window.__lim = LIM; // 試験で「画面の確かめがすり抜けた」ときを作るため
@@ -632,7 +634,7 @@ function renderTalk() {
  } else {
   const f = ACHIP === "mine" ? acts.filter((a) => a.mine) : acts;
   h += `<div class="chips"><button data-achip="all" aria-pressed="${ACHIP === "all"}">すべて<span class="n">${acts.length}</span></button><button data-achip="mine" aria-pressed="${ACHIP === "mine"}">自分の番<span class="n">${acts.filter((a) => a.mine).length}</span></button></div>`;
-  const sec = (title, ks, note) => { const xs = f.filter((a) => ks.includes(a.kind)).sort((a, b) => String(a.at).localeCompare(String(b.at))); return `<h3 class="ah">${title}<span class="mute">${note}</span></h3>` + (xs.length ? xs.map((a) => `<button class="act" data-act-repo="${esc(a.repo)}" data-act-thread="${a.thread.key}" data-act-item="${a.item || ""}"><span class="tg ${AK[a.kind][1]}">${AK[a.kind][0]}</span><b>${a.title}</b><small>${esc(short(a.repo))}・${a.thread.name}${a.item ? `・${a.item}` : ""}${a.who ? `・担当 ${a.who}` : ""}${a.when ? `・${a.when}` : ""}</small></button>`).join("") : `<p class="mute" style="margin:6px 4px 14px">ありません</p>`); };
+  const sec = (title, ks, note) => { const xs = f.filter((a) => ks.includes(a.kind)).sort((a, b) => String(a.at).localeCompare(String(b.at))); return `<h3 class="ah">${title}<span class="mute">${note}</span></h3>` + (xs.length ? xs.map((a) => `<button class="act" data-act-repo="${esc(a.repo)}" data-act-thread="${a.thread.key}" data-act-item="${a.item || ""}"><span class="tg ${AK[a.kind][1]}">${AK[a.kind][0]}</span><b>${clip(a.title, 120)}</b><small>${esc(short(a.repo))}・${a.thread.name}${a.item ? `・${a.item}` : ""}${a.who ? `・担当 ${a.who}` : ""}${a.when ? `・${a.when}` : ""}</small></button>`).join("") : `<p class="mute" style="margin:6px 4px 14px">ありません</p>`); };
   h += sec("質問・依頼", ["q", "check", "reply"], "　答える・確かめる・返事を待つもの");
   h += sec("工程", ["judge", "ball"], "　項目の状態から");
  }
@@ -744,7 +746,7 @@ function drawRoom(scroll) {
  const banner = t.closed ? `<div class="pin closedp"><b>閉じた</b><span>${ago(t.closedAt)}${t.memo ? `・終了メモ：${linkify(t.memo)}` : ""}<br><span class="mute">書き込むと自動で開き直します</span></span></div>` : "";
  const hdr = t.kind === "group" ? `<button class="hbtn" id="rmOC">${t.closed ? "再開" : "閉じる"}</button>` : "<span></span>";
  const notDone = t.items.filter((x) => !isDone(x));
- const closeP = CLOSING ? `<div class="compose closep"><b>このスレッドを閉じる</b>${t.blockers.length ? `<p>残っているものがあるので、まだ閉じられません。</p><ul>${t.blockers.map((b) => `<li><span class="tg ${b.k === "未回答" ? "t-q" : b.k === "要確認" ? "t-check" : "t-reply"}">${b.k}</span> ${b.text}<span class="mute">（担当 ${b.who}）</span></li>`).join("")}</ul><div class="row3"><button class="link" id="clNo">もどる</button></div>` : `${notDone.length ? `<p class="mute">まだ済んでいない項目が ${notDone.length} あります（閉じても工程の状態はそのまま）。</p>` : ""}${t.judge.length ? `<p class="mute">工程の判断待ち：${t.judge.map((x) => x.id).join("・")}</p>` : ""}<textarea id="clMemo" rows="2" placeholder="終了メモ（確かめたこと・再開の条件）"></textarea><div class="row3"><button class="btn" id="clGo">閉じる</button><button class="link" id="clNo">やめる</button></div>`}</div>` : "";
+ const closeP = CLOSING ? `<div class="compose closep"><b>このスレッドを閉じる</b>${t.blockers.length ? `<p>残っているものがあるので、まだ閉じられません。</p><ul>${t.blockers.map((b) => `<li><span class="tg ${b.k === "未回答" ? "t-q" : b.k === "要確認" ? "t-check" : "t-reply"}">${b.k}</span> ${clip(b.text, 60)}<span class="mute">（担当 ${b.who}）</span></li>`).join("")}</ul><div class="row3"><button class="link" id="clNo">もどる</button></div>` : `${notDone.length ? `<p class="mute">まだ済んでいない項目が ${notDone.length} あります（閉じても工程の状態はそのまま）。</p>` : ""}${t.judge.length ? `<p class="mute">工程の判断待ち：${t.judge.map((x) => x.id).join("・")}</p>` : ""}<textarea id="clMemo" rows="2" placeholder="終了メモ（確かめたこと・再開の条件）"></textarea><div class="row3"><button class="btn" id="clGo">閉じる</button><button class="link" id="clNo">やめる</button></div>`}</div>` : "";
  $("#room").innerHTML = `<div class="rh"><button class="icon" id="rmBack" aria-label="一覧に戻る">‹</button><div><h2>${t.name}</h2><p>${sub}</p></div>${hdr}</div>${banner}${pin}
  <div class="msgs" id="rmMsgs"><div class="in2">${h}</div></div>
  ${closeP}<div class="compose"${CLOSING ? " hidden" : ""}>${MODE ? `<div class="mode"><span>Q${MODE} への答え</span><button id="rmMode" aria-label="答えるのをやめる">×</button></div>` : opts.length ? `<div class="mode"><label for="rmItem">送り先</label><select id="rmItem">${opts.map((x) => `<option value="${x.id}"${x.id === PICK ? " selected" : ""}>${x.id}　${x.t}${isDone(x) ? "（済み）" : ""}</option>`).join("")}</select></div>` : ""}<small class="tcount" id="rmCount" hidden aria-live="polite"></small><div class="row2"><textarea id="rmT" rows="1" placeholder="${ph}"></textarea><button class="send" id="rmGo" aria-label="送る"><svg viewBox="0 0 24 24"><path d="M3 20l18-8L3 4l2 7 9 1-9 1z"/></svg></button></div></div>`;
