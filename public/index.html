@@ -567,7 +567,8 @@ function model(v) {
  const reqs = [], reqOf = {};
  for (const c of v.comments || []) {
   if (fromMe(c)) { const r = { c, st: c.done_at ? "done" : "wait", replies: [] }; reqs.push(r); reqOf[c.id] = r; continue; }
-  const tg = c.reply_to != null ? [reqOf[c.reply_to]].filter(Boolean) : reqs.filter((r) => r.c.item === c.item && !r.replies.length);
+  const ids = c.to && c.to.length ? c.to : c.reply_to != null ? [c.reply_to] : null;
+  const tg = ids ? ids.map((id) => reqOf[id]).filter(Boolean) : reqs.filter((r) => r.c.item === c.item && !r.replies.length);
   tg.forEach((r) => { r.replies.push(c.id); if (r.st === "wait") r.st = "check"; });
  }
  const TH = Object.fromEntries((v.threads || []).map((r) => [r.thread, r]));

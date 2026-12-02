@@ -3,7 +3,7 @@
 import type { Env } from './types.ts';
 import { safeEqual } from './util.ts';
 import { REPO_RE } from './gh.ts';
-import { addComment, addItem, fit, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
+import { addComment, addItem, fit, replyIds, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
 
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -34,7 +34,7 @@ const ACTIONS: Record<string, string> = {
   questions: '質問：答え待ちと、答え（メインが読むと「読んだ」にする）。args: as?, repo?',
   answer: '渡辺さんの答えを書く（メインが会話で聞いた答えを残すとき）。args: as, id, answer, repo?',
   comments: '項目への書き込み（依頼には番号と状態：返事待ち／返事あり・要確認／対応済み）。args: id?（項目の id。省くと返事待ちだけ）, repo?',
-  reply: '項目に書き込む・返事をする（渡辺さんの依頼への返事）。args: as, id（項目の id）, text, reply_to?（依頼の番号。省くとその項目のまだ返事の無い依頼すべてへの返事）, repo?。返事すると依頼は「返事あり・要確認」になり、渡辺さんが確認して対応済みにする',
+  reply: '項目に書き込む・返事をする（渡辺さんの依頼への返事）。args: as, id（項目の id）, text, reply_to?（依頼の番号。まとめて返すときは [12, 13]。返事待ちが 1 件なら省いてよく、2 件以上なら必ず入れる）, repo?。返事すると依頼は「返事あり・要確認」になり、渡辺さんが確認して対応済みにする',
   log: '書き換えの履歴。args: id?（項目の id）, limit?, repo?',
   sync: 'GitHub の Issue・PR を今すぐ読み直す（ふだんは読むときに10分ごと）。args: repo?',
   fields: '項目の欄と、状態・種類・待っている相手の言葉の一覧',
@@ -204,14 +204,14 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       const cs = await listComments(env, repo);
       const st = new Map(requestStates(cs).map(r => [r.c.id, r.st]));
       const SL = { wait: '返事待ち', check: '返事あり・要確認', done: '対応済み' } as const;
-      const line = (c: Comment) => `${c.at.slice(5, 16).replace('T', ' ')} UTC ${c.by}${st.has(c.id) ? `（依頼 ${c.id}・${SL[st.get(c.id)!]}）` : c.reply_to ? `（依頼 ${c.reply_to} への返事）` : ''}：${c.text}`;
+      const line = (c: Comment) => `${c.at.slice(5, 16).replace('T', ' ')} UTC ${c.by}${st.has(c.id) ? `（依頼 ${c.id}・${SL[st.get(c.id)!]}）` : (c.to?.length || c.reply_to) ? `（依頼 ${(c.to?.length ? c.to : [c.reply_to]).join('・')} への返事）` : ''}：${c.text}`;
       if (a.id) { const xs = cs.filter(c => c.item === String(a.id)); return text(xs.length ? xs.map(line).join('\n') : '書き込みはありません。'); }
       const w = [...awaitingReply(cs)];
       return text(w.length ? w.map(([id, xs]) => `[${id}]\n${xs.map(c => '  ' + line(c)).join('\n')}`).join('\n') : '返事待ちの書き込みはありません。');
     }
     case 'reply': {
-      await addComment(env, repo, String(a.id ?? ''), as, String(a.text ?? ''), a.reply_to != null ? Number(a.reply_to) : undefined);
-      return text(`[${a.id}] に書きました${a.reply_to != null ? `（依頼 ${a.reply_to} への返事）` : ''}`);
+      const r = await addComment(env, repo, String(a.id ?? ''), as, String(a.text ?? ''), replyIds(a.reply_to));
+      return text(`[${a.id}] に書きました${r.to.length ? `（依頼 ${r.to.join('・')} への返事）` : ''}`);
     }
     case 'log': {
       const rows = await history(env, repo, a.id ? 'item:' + String(a.id) : undefined, Math.min(100, Number(a.limit) || 20));

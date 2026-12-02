@@ -65,7 +65,7 @@ test('MCP：取り込み → 読む → 自分の担当 → 書く → 履歴', 
     assert.match((await call(env, 'today')).text, /渡辺さんからの書き込み（返事待ち、1）[\s\S]*統計値の欄が長い/);
     assert.match((await call(env, 'reply', { as: 'メイン', id: 'ui-3', text: '減らします' })).text, /書きました/);
     assert.doesNotMatch((await call(env, 'today')).text, /返事待ち、/);
-    assert.match((await call(env, 'comments', { id: 'ui-3' })).text, /メイン：減らします/);
+    assert.match((await call(env, 'comments', { id: 'ui-3' })).text, /メイン（依頼 1 への返事）：減らします/);
     assert.ok((await call(env, 'nope')).error);
   } finally { undo(); }
 });

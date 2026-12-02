@@ -118,7 +118,9 @@ test('項目への書き込み：渡辺さんが最後なら返事待ち、返�
   await addComment(env, REPO, 'ui-3', '渡辺さん', '平均と中央値だけでよいかも');
   let w = awaitingReply(await listComments(env, REPO));
   assert.equal(w.get('ui-3')!.length, 2);
-  await addComment(env, REPO, 'ui-3', 'メイン', '平均と中央値だけにします');
+  // 返事待ちが 2 件あるのに返事先を省くと断る（「両方に返事あり」が付かないように）
+  await assert.rejects(addComment(env, REPO, 'ui-3', 'メイン', '平均と中央値だけにします'), /返事待ちの依頼が 2 件[\s\S]*依頼 1：統計値の欄が長い/);
+  await addComment(env, REPO, 'ui-3', 'メイン', '平均と中央値だけにします', [1, 2]);
   w = awaitingReply(await listComments(env, REPO));
   assert.equal(w.size, 0);
   assert.equal((await planView(env, REPO, { sync: false })).comments.length, 3);
@@ -247,4 +249,29 @@ test('書く文の上限：上限ちょうどは全文を残し、1字でも超�
   await assert.rejects(closeThread(env, REPO, 'moon', '渡辺さん', just(LIMITS.memo + 1)), TooLong);
   assert.equal((await listThreads(env, REPO)).length, 0, '断ったときは閉じていない');
   assert.deepEqual(v.limits, LIMITS, '画面は同じ表を受け取る');
+});
+
+test('返事先：返事待ちが 2 件なら必ず決める。1 件なら省いてもそれへ。複数はまとめて明示。宛先の無い返事は前の依頼を巻き込まない', async () => {
+  const env = fakeEnv();
+  await importPlan(env, REPO, 'メイン', SEED as never);
+  const a = await addComment(env, REPO, 'ui-3', '渡辺さん', 'iPhone で確認して');
+  const b = await addComment(env, REPO, 'ui-3', '渡辺さん', '手順を直して');
+  // 渡辺さんの再現：返事先を省いた「iPhone を確認しました」で両方が返事ありになっていた → 断る
+  await assert.rejects(addComment(env, REPO, 'ui-3', 'メイン', 'iPhone を確認しました'), /reply_to/);
+  assert.deepEqual(requestStates(await listComments(env, REPO)).map(r => r.st), ['wait', 'wait'], '断ったときは何も変わらない');
+  await addComment(env, REPO, 'ui-3', 'メイン', 'iPhone を確認しました', a.id);
+  assert.deepEqual(requestStates(await listComments(env, REPO)).map(r => r.st), ['check', 'wait'], 'その依頼だけ返事あり');
+  // 残り 1 件なら省いてもそれへ（返事先は表に残る）
+  const r = await addComment(env, REPO, 'ui-3', 'メイン', '手順を直しました');
+  assert.deepEqual(r.to, [b.id]);
+  assert.deepEqual((await listComments(env, REPO)).at(-1)!.to, [b.id]);
+  // 文字列の "12,13" も受ける・ほかの項目の依頼は断る
+  const c = await addComment(env, REPO, 'ui-3', '渡辺さん', 'A'), d = await addComment(env, REPO, 'ui-3', '渡辺さん', 'B');
+  await assert.rejects(addComment(env, REPO, 'ui-2', 'メイン', 'x', c.id), /ではありません/);
+  await addComment(env, REPO, 'ui-3', 'メイン', '両方やりました', `${c.id},${d.id}` as never);
+  assert.deepEqual(requestStates(await listComments(env, REPO)).map(r => r.st), ['check', 'check', 'check', 'check']);
+  // 返事待ちが 0 件のときの返事（ひとこと）は、あとから来る依頼を巻き込まない
+  await addComment(env, REPO, 'ui-3', 'メイン', '補足です');
+  await addComment(env, REPO, 'ui-3', '渡辺さん', '新しい依頼');
+  assert.equal(requestStates(await listComments(env, REPO)).at(-1)!.st, 'wait');
 });

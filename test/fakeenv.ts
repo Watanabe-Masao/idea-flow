@@ -11,7 +11,8 @@ class Stmt {
   bind(...a: unknown[]) { const s = new Stmt(this.db, this.sql); s.args = a.map(conv); return s; }
   async all() { return { results: this.db.prepare(this.sql).all(...(this.args as never[])) }; }
   async first() { return this.db.prepare(this.sql).get(...(this.args as never[])) ?? null; }
-  async run() { this.db.prepare(this.sql).run(...(this.args as never[])); return { success: true }; }
+  // D1 と同じく meta.last_row_id・changes を返す
+  async run() { const r = this.db.prepare(this.sql).run(...(this.args as never[])); return { success: true, meta: { last_row_id: Number(r.lastInsertRowid), changes: Number(r.changes) } }; }
 }
 
 export function fakeEnv() {

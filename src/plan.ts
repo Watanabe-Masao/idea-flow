@@ -347,26 +347,47 @@ export async function markSeen(env: Env, repo: string) {
 // ---- 項目への書き込み（渡辺さんが画面から書き、メインが読んで返事をする） ----
 
 export const OWNER_NAME = '渡辺さん';
-export type Comment = { id: number; item: string; by: string; text: string; at: string; reply_to?: number | null; done_at?: string | null };
+export type Comment = { id: number; item: string; by: string; text: string; at: string; reply_to?: number | null; done_at?: string | null; /** 返事先（plan_reply_links）。2 件以上もある */ to?: number[] };
 const isOwner = (by: string) => by.startsWith(OWNER_NAME);
 
-export async function addComment(env: Env, repo: string, item: string, by: string, text: string, replyTo?: number) {
+/** 返事先を数の並びにする（12・[12, 13]・"12,13"） */
+export function replyIds(v: unknown): number[] {
+  const xs = Array.isArray(v) ? v : v == null || v === '' ? [] : String(v).split(/[,、\s]+/);
+  return [...new Set(xs.map(Number).filter(n => Number.isInteger(n) && n > 0))];
+}
+
+export async function addComment(env: Env, repo: string, item: string, by: string, text: string, replyTo?: number | number[]) {
   if (!by.trim()) throw new Error('as（書く人の名前）が要ります');
   if (!text.trim()) throw new Error('書くことが空です');
   const it = await getItem(env, repo, item);
   if (!it) throw new Error(`項目 ${item} はありません`);
-  if (replyTo != null) {
-    if (isOwner(by)) throw new Error('reply_to は返事のときだけ');
-    const r = await env.DB.prepare('SELECT item, by FROM plan_comments WHERE repo = ? AND id = ?').bind(repo, replyTo).first<{ item: string; by: string }>();
-    if (!r || r.item !== item || !isOwner(r.by)) throw new Error(`依頼 ${replyTo} は [${item}] の渡辺さんの書き込みではありません`);
+  const body = fit(text.trim(), 'comment', '書き込み');
+  let to = replyIds(replyTo);
+  if (to.length && isOwner(by)) throw new Error('reply_to は返事のときだけ');
+  if (!isOwner(by)) {
+    const waits = requestStates(await listComments(env, repo)).filter(r => r.c.item === item && r.st === 'wait');
+    for (const id of to) {
+      const r = await env.DB.prepare('SELECT item, by FROM plan_comments WHERE repo = ? AND id = ?').bind(repo, id).first<{ item: string; by: string }>();
+      if (!r || r.item !== item || !isOwner(r.by)) throw new Error(`依頼 ${id} は [${item}] の渡辺さんの書き込みではありません`);
+    }
+    // 返事先を省いたとき：返事待ちが 1 件ならそれへ。2 件以上なら、どれへの返事かを決めてもらう（全部に「返事あり」が付かないように）
+    if (!to.length && waits.length === 1) to = [waits[0].c.id];
+    if (!to.length && waits.length > 1) throw new Error(`[${item}] に返事待ちの依頼が ${waits.length} 件あります。どれへの返事か reply_to に番号を入れてください（まとめて返すときは [${waits.map(r => r.c.id).join(', ')}] のように全部）。\n${waits.map(r => `依頼 ${r.c.id}：${Array.from(r.c.text).slice(0, 60).join('')}`).join('\n')}`);
   }
-  await env.DB.prepare('INSERT INTO plan_comments (repo, item, by, text, at, reply_to) VALUES (?,?,?,?,?,?)').bind(repo, item, by.trim(), fit(text.trim(), 'comment', '書き込み'), nowIso(), replyTo ?? null).run();
+  const ins = await env.DB.prepare('INSERT INTO plan_comments (repo, item, by, text, at, reply_to) VALUES (?,?,?,?,?,?)').bind(repo, item, by.trim(), body, nowIso(), to[0] ?? null).run();
+  const rid = Number(ins.meta.last_row_id);
+  for (const id of to) await env.DB.prepare('INSERT OR IGNORE INTO plan_reply_links (repo, reply_id, request_id) VALUES (?,?,?)').bind(repo, rid, id).run();
   // 閉じたスレッドに新しい依頼が来たら開き直す（依頼が閉じた一覧に取り残されないように）
   if (isOwner(by)) await reopenIfClosed(env, repo, it.project, by.trim(), `新しい依頼（[${item}]）`);
+  return { id: rid, to };
 }
 
 export async function listComments(env: Env, repo: string): Promise<Comment[]> {
-  return (await env.DB.prepare('SELECT id, item, by, text, at, reply_to, done_at FROM plan_comments WHERE repo = ? ORDER BY id').bind(repo).all<Comment>()).results;
+  const cs = (await env.DB.prepare('SELECT id, item, by, text, at, reply_to, done_at FROM plan_comments WHERE repo = ? ORDER BY id').bind(repo).all<Comment>()).results;
+  const ls = (await env.DB.prepare('SELECT reply_id, request_id FROM plan_reply_links WHERE repo = ?').bind(repo).all<{ reply_id: number; request_id: number }>()).results;
+  const m = new Map<number, number[]>();
+  for (const l of ls) m.set(l.reply_id, [...(m.get(l.reply_id) ?? []), l.request_id]);
+  return cs.map(c => m.has(c.id) ? { ...c, to: m.get(c.id)!.sort((a, b) => a - b) } : c);
 }
 
 /** 依頼（渡辺さんの書き込み）ごとの状態：wait=返事待ち／check=返事あり・要確認／done=対応済み。replies は返事の id */
@@ -375,7 +396,9 @@ export function requestStates(cs: Comment[]): ReqState[] {
   const out: ReqState[] = [], byId = new Map<number, ReqState>();
   for (const c of cs) {
     if (isOwner(c.by)) { const r: ReqState = { c, st: c.done_at ? 'done' : 'wait', replies: [] }; out.push(r); byId.set(c.id, r); continue; }
-    const targets = c.reply_to != null ? [byId.get(c.reply_to)].filter(Boolean) as ReqState[] : out.filter(r => r.c.item === c.item && !r.replies.length);
+    // 返事先：つながりの表（複数あり）→ reply_to → どちらも無い前からの返事は「まだ返事の無い前の依頼すべて」
+    const ids = c.to?.length ? c.to : c.reply_to != null ? [c.reply_to] : null;
+    const targets = ids ? ids.map(id => byId.get(id)).filter(Boolean) as ReqState[] : out.filter(r => r.c.item === c.item && !r.replies.length);
     for (const r of targets) { r.replies.push(c.id); if (r.st === 'wait') r.st = 'check'; }
   }
   return out;
