@@ -333,3 +333,21 @@ test('状態の決め方はサーバーに一つ：次に動く人・プロジ�
   assert.equal(w.projects.find(p => p.id === 'moon')!.state, 'judge');
   assert.equal(w.items.find(x => x.id === 'moon-2')!.actor.how, '決める');
 });
+
+test('着手候補：始められる予定だけを、期限→優先度→済むと動く数→計画の順で、根拠つきで並べる。優先度の無いものは未評価', async () => {
+  const env = await setup();
+  const d = (n: number) => new Date(Date.now() + 9 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'a', t: 'A 未評価' });
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'b', t: 'B 高', prio: 'high' });
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'c', t: 'C 期限が近い', due: d(2), prio: 'low' });
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'e', t: 'E 未評価・2件を動かす' });
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'f', t: 'F Eのあと', deps: ['e'] });
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'g', t: 'G Fのあと', deps: ['f'] });
+  await assert.rejects(setItem(env, REPO, 'メイン', 'a', { prio: 'top' }), /prio は/);
+  await assert.rejects(setItem(env, REPO, '満月の物語', 'a', { prio: 'high' }), /メインに頼む/);
+  const v = await planView(env, REPO, { sync: false });
+  assert.deepEqual(v.candidates.map(c => c.id), ['c', 'b', 'e', 'a']);
+  const c = v.candidates[0];
+  assert.match(c.why[0], /期限 .*（あと 2 日）/); assert.equal(c.why[1], '優先度 低');
+  assert.deepEqual(v.candidates.find(x => x.id === 'e')!.why, ['優先度 未評価', '済むと 2 件が動ける']);
+});

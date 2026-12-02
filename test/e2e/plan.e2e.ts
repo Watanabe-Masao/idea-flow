@@ -184,6 +184,13 @@ for (const k of kinds) {
     assert.match(await lane.innerText(), /⛔ まだ始められない：着手条件「素材がそろう」/, '着手条件はサーバーの決めた理由のまま出る');
     const solo = await pg.locator('.lane.solo').innerText();
     assert.match(solo, /ほかとつながっていない工程[\s\S]*1日の画面/); assert.doesNotMatch(solo, /WPE/);
+    // 着手候補（つながりのタブ）：サーバーの並びと根拠のまま。止まっている予定は理由つきで別に
+    await pg.click('#t-link');
+    const cand = await pg.locator('.cand').innerText();
+    assert.match(cand, /着手候補[\s\S]*候補になる項目[\s\S]*優先 高/); assert.doesNotMatch(cand.split('まだ始められない')[0], /条件待ちの項目/);
+    await pg.locator('.cand-b summary').click();
+    assert.match(await pg.locator('.cand-b').innerText(), /条件待ちの項目[\s\S]*⛔ 着手条件「素材がそろう」/);
+    await pg.click('#t-time');
     const ui = await pg.locator('.rm-i', { hasText: '1日の画面' }).innerText();
     assert.match(ui, /進行中[\s\S]*1\/2[\s\S]*◉ 実機の手直し[\s\S]*いま取り組んでいる完了条件/);
     // 押すとたたむ・ひらく（業務の状態とは別に、この端末に残す）
