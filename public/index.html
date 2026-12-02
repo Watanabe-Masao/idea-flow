@@ -657,17 +657,8 @@ const MAINNOTE = "トークのメインの部屋から";
 
 /* 次に誰が動くか（ux-4）。ホームと止まりで同じ決め方を使う（画面ごとに別の決め方をしない）。
    me＝渡辺さんが動けば進む／ai＝メイン・ほかのスレッド・CI が動けば進む／date＝日付が来れば進む／data＝データがたまれば進む */
-function actorOf(x) {
- const w = x.wait || [];
- if (x.s === "judge" || w[0] === "human") return { who: "me", label: "渡辺さん", how: "決める" };
- if (w[0] === "device") return { who: "me", label: "渡辺さん", how: "実機で確かめる" };
- if (x.ball && !["done", "stop"].includes(x.s)) return { who: "me", label: "渡辺さん", how: x.ball === "date" ? "日付が来たら動く" : x.ball === "after" ? "ほかの作業のあとで動く" : "動く" };
- if (w[0] === "data") return { who: "data", label: w[1] || "データ", how: "データがたまる・届く" };
- if (w[0] === "date") return { who: "date", label: x.mile ? md(x.mile) : w[1] || "日付", how: "日付が来る" };
- if (x.s === "hold") return { who: "ai", label: "メイン", how: "差し込みが済んだら戻す" };
- if (w[0] === "work") return { who: "ai", label: w[1] || "ほかの作業", how: "作業が済む" };
- return { who: "ai", label: x.owner || "メイン", how: "進める" };
-}
+/* 次に誰が動くか・プロジェクトの状態・依頼の状態は、サーバーが一つの決め方で出す（v3-b）。コネクタの mine・today も同じ結果を使う */
+const actorOf = (x) => x.actor || { who: "ai", label: x.owner || "メイン", how: "進める" };
 
 /* ひとつのリポジトリの /api/plan（エスケープ済み）から、スレッドと対応を組み立てる */
 function model(v) {
@@ -676,14 +667,9 @@ function model(v) {
  const byId = Object.fromEntries(items.map((x) => [x.id, x]));
  const groupOf = (id) => byId[id] ? byId[id].project : null;
  const owner = (q) => { const id = q.item || (q.q.match(/^\[([\w-]+)\]/) || [])[1]; return byId[id] && byId[id].project !== "inbox" ? id : null; };
- // 依頼（渡辺さんの書き込み）の状態：wait=返事待ち／check=返事あり・要確認／done=対応済み（サーバーの requestStates と同じ決め方）
- const reqs = [], reqOf = {};
- for (const c of v.comments || []) {
-  if (fromMe(c)) { const r = { c, st: c.done_at ? "done" : "wait", replies: [] }; reqs.push(r); reqOf[c.id] = r; continue; }
-  const ids = c.to && c.to.length ? c.to : c.reply_to != null ? [c.reply_to] : null;
-  const tg = ids ? ids.map((id) => reqOf[id]).filter(Boolean) : reqs.filter((r) => r.c.item === c.item && !r.replies.length);
-  tg.forEach((r) => { r.replies.push(c.id); if (r.st === "wait") r.st = "check"; });
- }
+ // 依頼（渡辺さんの書き込み）の状態：wait=返事待ち／check=返事あり・要確認／done=対応済み。決めるのはサーバー（requests）
+ const reqs = [], reqOf = {}, cOf = Object.fromEntries((v.comments || []).map((c) => [c.id, c]));
+ for (const r of v.requests || []) if (cOf[r.id]) { const x = { c: cOf[r.id], st: r.st, replies: r.replies }; reqs.push(x); reqOf[r.id] = x; }
  const TH = Object.fromEntries((v.threads || []).map((r) => [r.thread, r]));
  const msgs = [];
  (v.questions || []).forEach((q) => { const it = owner(q); msgs.push({ at: q.asked_at, side: "l", by: q.asked_by, q, item: it }); if (q.answered_at) msgs.push({ at: q.answered_at, side: "r", by: q.answered_by || "渡辺さん", text: q.answer, item: it, qid: q.id }); });
@@ -1045,16 +1031,7 @@ document.getElementById("open-all").onclick = () => { folded = new Set(); saveFo
 /* 工程ごとの流れ（ux-3、2026-12-02）：縦のタイムライン。今ある工程（プロジェクト）・完了条件（goals）・項目・Issue を並べ直すだけの表示で、新しい正本は持たない。
    工程の状態はここで決めず、項目の状態と完了条件から出す（条件が 0 件は「条件未設定」で、済みにしない。「いまここ」は進行中の条件だけで、推測しない） */
 const PSTATE = { done: ["済み", "✓"], doing: ["進行中", "◉"], judge: ["判断待ち", "⏱"], stop: ["停止中", "Ⅱ"], todo: ["未着手", "○"], none: ["条件未設定", "◌"] };
-function pstate(p) {
- const its = p.items.filter((x) => x.s !== "stop");
- if (!p.goals.length) return "none";
- if (p.goals.every((g) => g[1] === "done")) return "done";
- if (its.some((x) => x.s === "judge")) return "judge";
- const live = its.some((x) => ["doing", "review"].includes(x.s)) || p.goals.some((g) => g[1] === "doing");
- if (!live && its.some((x) => x.s === "hold")) return "stop";
- if (live || its.some((x) => ["wait", "date"].includes(x.s))) return "doing";
- return "todo";
-}
+const pstate = (p) => p.state || "none";
 let OPENP = null;
 function steps() {
  const mark = { done: "✓", doing: "◉", todo: "○" };

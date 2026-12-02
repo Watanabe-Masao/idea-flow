@@ -317,3 +317,19 @@ test('着手条件：満たすまで進行中にできない（理由つき）�
   assert.match(moon.blockers[0].why, /先のプロジェクト ui/);
   assert.ok(v.items.find(x => x.id === 'ui-3')!.blockers.some(b => b.ref === 'ui-2'));
 });
+
+test('状態の決め方はサーバーに一つ：次に動く人・プロジェクトの状態・依頼の状態が /api/plan に載る', async () => {
+  const env = await setup();
+  await addComment(env, REPO, 'ui-3', '渡辺さん', '見ました');
+  const v = await planView(env, REPO, { sync: false });
+  const it = (id: string) => v.items.find(x => x.id === id)!;
+  assert.deepEqual(it('ui-3').actor, { who: 'me', label: '渡辺さん', how: '実機で確かめる' });
+  assert.equal(it('moon-2').actor.who, 'ai');
+  assert.equal(v.projects.find(p => p.id === 'ui')!.state, 'doing');
+  assert.equal(v.projects.find(p => p.id === 'moon')!.state, 'doing');
+  assert.deepEqual(v.requests.map(r => r.st), ['wait']);
+  await setItem(env, REPO, 'メイン', 'moon-2', { s: 'judge' });
+  const w = await planView(env, REPO, { sync: false });
+  assert.equal(w.projects.find(p => p.id === 'moon')!.state, 'judge');
+  assert.equal(w.items.find(x => x.id === 'moon-2')!.actor.how, '決める');
+});

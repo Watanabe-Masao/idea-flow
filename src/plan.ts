@@ -133,6 +133,35 @@ export function itemBlockers(it: { project: string; deps?: string[] }, projects:
 }
 export const blockerText = (b: Blocker) => b.kind === 'entry' ? `着手条件「${b.t}」` : b.kind === 'after' ? `先のプロジェクト ${b.ref}「${b.t}」が済んでいない` : `つながりの項目 [${b.ref}]「${b.t}」が済んでいない`;
 
+/** 次に誰が動くか（ひとつの決め方。画面の対応一覧・止まり と コネクタの mine・today が同じものを使う）。
+ *  who：me＝渡辺さん／ai＝スレッド（メインほか）／date＝日付が来る／data＝データがたまる・届く。s は GitHub を重ねた状態（eff） */
+export type Actor = { who: 'me' | 'ai' | 'date' | 'data'; label: string; how: string };
+const mdj = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+export function actorOf(x: { s: string; wait?: [string, string]; ball?: string; mile?: string; owner?: string }): Actor {
+  const w = x.wait ?? [] as unknown as [string, string];
+  if (x.s === 'judge' || w[0] === 'human') return { who: 'me', label: '渡辺さん', how: '決める' };
+  if (w[0] === 'device') return { who: 'me', label: '渡辺さん', how: '実機で確かめる' };
+  if (x.ball && !['done', 'stop'].includes(x.s)) return { who: 'me', label: '渡辺さん', how: x.ball === 'date' ? '日付が来たら動く' : x.ball === 'after' ? 'ほかの作業のあとで動く' : '動く' };
+  if (w[0] === 'data') return { who: 'data', label: w[1] || 'データ', how: 'データがたまる・届く' };
+  if (w[0] === 'date') return { who: 'date', label: x.mile ? mdj(x.mile) : w[1] || '日付', how: '日付が来る' };
+  if (x.s === 'hold') return { who: 'ai', label: 'メイン', how: '差し込みが済んだら戻す' };
+  if (w[0] === 'work') return { who: 'ai', label: w[1] || 'ほかの作業', how: '作業が済む' };
+  return { who: 'ai', label: x.owner || 'メイン', how: '進める' };
+}
+
+/** プロジェクトの状態（工程の流れ）。完了条件と項目（eff）から出す。条件 0 件は none（済みにしない） */
+export const PROJECT_STATES = { done: '済み', doing: '進行中', judge: '判断待ち', stop: '停止中', todo: '未着手', none: '条件未設定' } as const;
+export function projectState(p: Project, items: { project: string; eff: string }[]): keyof typeof PROJECT_STATES {
+  const its = items.filter(x => x.project === p.id && x.eff !== 'stop');
+  if (!p.goals?.length) return 'none';
+  if (p.goals.every(g => g[1] === 'done')) return 'done';
+  if (its.some(x => x.eff === 'judge')) return 'judge';
+  const live = its.some(x => ['doing', 'review'].includes(x.eff)) || p.goals.some(g => g[1] === 'doing');
+  if (!live && its.some(x => x.eff === 'hold')) return 'stop';
+  if (live || its.some(x => ['wait', 'date'].includes(x.eff))) return 'doing';
+  return 'todo';
+}
+
 export async function planView(env: Env, repo: string, opts: { sync?: boolean } = {}) {
   if (opts.sync !== false) await syncGh(env, repo).catch(e => console.error(e));
   const p = await loadPlan(env, repo);
@@ -144,13 +173,15 @@ export async function planView(env: Env, repo: string, opts: { sync?: boolean } 
   const items = p.items.map((x, i) => { const e = effective(x, G); const qa = (x.qa ?? []).map(([id, r]) => [id, qaAuto[i][id]?.r ?? r] as [string, string]); return { ...x, qa: x.qa ? qa : undefined, qaWhy: qaAuto[i], eff: e.s, why: e.why, pr: prDates(x, G), merged: ['done', 'stop'].includes(e.s) ? [] : mergedSince(x, G) }; });
   const withWhy = (bs: Blocker[]) => bs.map(b => ({ ...b, why: blockerText(b) }));
   const pblock = Object.fromEntries(p.projects.map(x => [x.id, withWhy(projectBlockers(x, p.projects, items))]));
-  const projects = p.projects.map(x => ({ ...x, blockers: pblock[x.id], done: projectDone(x, items) }));
-  for (const x of items as (typeof items[number] & { blockers?: Blocker[] })[]) x.blockers = withWhy(itemBlockers(x, p.projects, items));
+  const projects = p.projects.map(x => ({ ...x, blockers: pblock[x.id], done: projectDone(x, items), state: projectState(x, items) }));
+  for (const x of items as (typeof items[number] & { blockers?: Blocker[]; actor?: Actor })[]) { x.blockers = withWhy(itemBlockers(x, p.projects, items)); x.actor = actorOf({ ...x, s: x.eff }); }
   const questions = await listQuestions(env, repo);
   const comments = await listComments(env, repo);
+  // 依頼の状態（wait／check／done と、どの返事がどの依頼へか）。画面はこれをそのまま使う
+  const requests = requestStates(comments).map(r => ({ id: r.c.id, st: r.st, replies: r.replies }));
   const threads = await listThreads(env, repo);
   const sync = await env.DB.prepare('SELECT synced_at FROM gh_sync WHERE repo = ?').bind(repo).first<{ synced_at: string }>();
-  return { repo, today: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), projects, items: items as (typeof items[number] & { blockers: Blocker[] })[], questions, comments, threads, limits: LIMITS, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
+  return { repo, today: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), projects, items: items as (typeof items[number] & { blockers: (Blocker & { why: string })[]; actor: Actor })[], questions, comments, requests, threads, limits: LIMITS, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
 }
 
 // ---- GitHub の写し ----
