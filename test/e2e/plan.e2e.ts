@@ -189,6 +189,21 @@ for (const k of kinds) {
     assert.equal(await pg.locator('#rmT').inputValue(), '', '送れたら空に');
     const last = await pg.locator('#room .m.r .bb').last().innerText();
     assert.equal(last.length, 20000); assert.ok(last.endsWith('末'), '末尾まで残る');
+  test(`${k}：遅れて届いた古い既読で、画面の既読が巻き戻らない`, async () => {
+    await fetch(`${URL0}__test/ask`);
+    const { pg, errs } = await open(b!, 390);
+    await pg.locator('[data-app]').first().click();
+    assert.equal(await pg.locator('[data-room="@main"] .badge').count(), 1, '新しい質問は未読');
+    // 開く前の古い既読（空）を、次の読み込みで返す（遅れて届いた古い応答のかわり）
+    await pg.route('**/api/seen', (r) => r.request().method() === 'GET' ? r.fulfill({ json: [] }) : r.continue());
+    await pg.click('[data-room="@main"]'); await pg.click('#rmBack');
+    await pg.waitForFunction(() => document.querySelector('#room')?.hasAttribute('hidden'));
+    assert.equal(await pg.locator('[data-room="@main"] .badge').count(), 0, '開いたので既読');
+    // 画面に戻ってきたとき（読み直し）に古い既読が届く
+    await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await pg.waitForTimeout(800);
+    await pg.locator('[data-room="@main"]').waitFor();
+    assert.equal(await pg.locator('[data-room="@main"] .badge').count(), 0, '古い応答で未読に戻らない');
     assert.deepEqual(errs, []);
     await pg.close();
   });
