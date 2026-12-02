@@ -248,6 +248,48 @@ for (const k of kinds) {
     await pg.close();
   });
 
+  test(`${k}：スマホの細部（下書きが残る・戻るとスクロール位置が戻る・最後に読んだ時刻と読み直し）`, async () => {
+    // 画面の service worker を止めて開く（試験の「読めない」を画面まで届けるため）
+    const ctx = await b!.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const pg = await ctx.newPage(), errs: string[] = [];
+    pg.on('pageerror', (e) => errs.push(String(e)));
+    await pg.goto(URL0); await pg.waitForSelector('#gate:not([hidden])');
+    await pg.fill('#tok', 'adm'); await pg.click('#saveTok'); await pg.waitForSelector('.room');
+    // 最後に読んだ時刻と読み直し
+    await pg.waitForFunction(() => /\d\d:\d\d ↻/.test(document.querySelector('#sync')?.textContent ?? ''));
+    await pg.click('#sync');
+    await pg.waitForFunction(() => /\d\d:\d\d ↻/.test(document.querySelector('#sync')?.textContent ?? ''));
+    // 読めなかったら知らせ、最後に読めた時刻は残す
+    await pg.route('**/api/repos', (r) => r.fulfill({ status: 500, json: { error: 'x' } }));
+    await pg.click('#sync');
+    await pg.waitForFunction(() => /読めませんでした・\d\d:\d\d ↻/.test(document.querySelector('#sync')?.textContent ?? ''));
+    await pg.unroute('**/api/repos');
+    // 下書き：書きかけで画面を読み直しても残り、送れたら消える
+    await pg.locator('[data-app]').first().click(); await pg.click('[data-room="ui"]');
+    await pg.fill('#rmT', '書きかけの依頼');
+    await pg.reload(); await pg.waitForSelector('.room');
+    await pg.locator('[data-app]').first().click(); await pg.click('[data-room="ui"]');
+    assert.equal(await pg.locator('#rmT').inputValue(), '書きかけの依頼', '下書きが残る');
+    await pg.click('#rmGo');
+    await pg.waitForFunction(() => /に書き込みました/.test(document.querySelector('#msg')?.textContent ?? ''));
+    await pg.click('#rmBack'); await pg.click('[data-room="ui"]');
+    assert.equal(await pg.locator('#rmT').inputValue(), '', '送れたら下書きは消える');
+    await pg.click('#rmBack');
+    // 戻るとスクロール位置が戻る（ホーム → アプリ → 戻る、タブを切り替えて戻る）
+    await pg.click('#tvBack'); await pg.waitForSelector('#h-me');
+    // 押す行が見える所まで動かしてから、その位置を覚える（押すときの位置に戻るのが正しい）
+    await pg.locator('[data-app]').first().scrollIntoViewIfNeeded(); await pg.waitForTimeout(100);
+    const y0 = await pg.evaluate(() => window.scrollY);
+    assert.ok(y0 > 50, `下の方まで動いている（${y0}）`);
+    await pg.locator('[data-app]').first().click(); await pg.click('#tvBack'); await pg.waitForTimeout(200);
+    const y1 = await pg.evaluate(() => window.scrollY);
+    assert.ok(Math.abs(y1 - y0) < 5, `アプリから戻ると元の位置（${y0} → ${y1}）`);
+    await pg.click('#t-time'); await pg.click('#t-talk'); await pg.waitForTimeout(200);
+    assert.ok(Math.abs(await pg.evaluate(() => window.scrollY) - y0) < 5, 'タブを切り替えて戻ると元の位置');
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
+
   for (const width of [390, 1024]) test(`${k}・${width}：時系列 → 行を押すとカード（自動の状態・種類・つながり）→ 止まり・つながり・品質項目`, async () => {
     const { pg, errs } = await open(b!, width);
     await pg.click('#t-time');
@@ -274,6 +316,12 @@ for (const k of kinds) {
     assert.match(await pg.locator('#talk').innerText(), /保存済み・メイン未確認/);
     assert.ok(await pg.locator('.copyb[data-copy*="[ui-3]"]').count() >= 1, 'ui-3 の一言をコピーできる');
     await pg.click('#t-stop'); assert.match(await pg.locator('#kpis').innerText(), /レビュー待ち/);
+    // 止まり：理由・解除条件・次の対応者。自分が動けば進むものと、待っていれば進むものを分ける
+    const sb = await pg.locator('#stop-body').innerText();
+    assert.match(sb, /あなたが動けば進む[\s\S]*実機で見る：ひと目[\s\S]*止まっている理由[\s\S]*実機での確認[\s\S]*解除条件[\s\S]*気になる所をスクリーンショットで[\s\S]*次の対応者[\s\S]*渡辺さん[\s\S]*待っていれば進む/);
+    const wtSec = sb.split('待っていれば進む')[1];
+    assert.match(wtSec, /CI の見直し[\s\S]*渡辺さんの対応は不要/);
+    assert.doesNotMatch(wtSec.split('マージされた')[0], /実機で見る：ひと目/, '自分の番は待ちの欄に入らない');
     for (const t of ['stop', 'link', 'qa']) { await pg.click('#t-' + t); assert.ok(await pg.locator('#v-' + t).isVisible()); }
     const over = await pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(over <= 0, `横にはみ出していない（${over}px）`);

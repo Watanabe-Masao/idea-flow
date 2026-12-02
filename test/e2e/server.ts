@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { fakeEnv } from '../fakeenv.ts';
 import { handleApi } from '../../src/api.ts';
-import { addComment, ask, importPlan, setProject } from '../../src/plan.ts';
+import { addComment, ask, importPlan, setItem, setProject } from '../../src/plan.ts';
 import { REPO, SEED, fakeGitHub } from '../fixture.ts';
 
 export async function start(port = 8788): Promise<Server> {
@@ -15,6 +15,8 @@ export async function start(port = 8788): Promise<Server> {
   await ask(env, REPO, 'メイン', 'PR #104 をマージしてよいか', { kind: 'approve', why: 'CI の test が success' });
   // 形をそろえた質問（ux-2）をひとつ。ほかは前の形（目的などが無い）でも出せること
   await ask(env, REPO, 'メイン', '複雑さの測り方を決める', { options: ['既存の道具を組み合わせる', '独自の測り方を作る', '追加で調べる'], notes: ['実装が軽い', '自由だが保守が増える', '今は決めない'], why: '今の複雑さを数にして、PR ごとの増減を見つけるため', rec: '既存の道具を組み合わせる', rec_why: 'すぐ CI に入れられ、あとで足せる', impact: '測る仕組みと CI への組み込み方が決まる' });
+  // ほかの作業を待っている工程（止まりで「待っていれば進む」に出る）
+  await setItem(env, REPO, 'メイン', 'ui-1', { s: 'wait', wait: ['work', 'CI の見直し'] });
   // 完了条件が 0 件の工程（時系列で「条件未設定」になり、済みにならないこと）
   await setProject(env, REPO, 'メイン', 'empty', { name: '条件の無い工程', goals: [] });
   for (const q of ['見本の B 案でよいか', '#651 をマージしてよいか', '色は緑でよいか', '字幕を大きくするか']) await ask(env, REPO, 'メイン', q, { options: ['はい', 'あとで'] });
