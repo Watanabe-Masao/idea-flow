@@ -475,12 +475,18 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 /* ---- 止まり（ux-4）：理由・解除条件・次の対応者 ---- */
 .stopc .sdl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:6px 0 4px;font-size:13.5px;line-height:1.5}
 .stopc dt{color:var(--mute);font-size:12px;font-weight:700;white-space:nowrap;padding-top:1px}.stopc dd{margin:0;overflow-wrap:anywhere}
+
+/* ---- スマホの細部（ux-5）：読み直し ---- */
+.topr{display:flex;align-items:center;gap:6px;min-width:0}
+.syncb{flex:none;border:1px solid var(--rule);background:var(--card);color:var(--mute);font:inherit;font-size:12px;font-weight:700;border-radius:var(--r-pill);min-height:36px;padding:0 10px;cursor:pointer;font-variant-numeric:tabular-nums;white-space:nowrap}
+.syncb.err{color:var(--danger);border-color:var(--danger);background:var(--danger-soft)}
+.syncb.busy{opacity:.7}
 </style>
 
 <div class="wrap">
  <header class="top">
   <h1 id="h1">トーク</h1>
-  <select id="repo" aria-label="リポジトリ"></select>
+  <span class="topr"><button class="syncb" id="sync" aria-label="読み直す" title="読み直す">↻</button><select id="repo" aria-label="リポジトリ"></select></span>
  </header>
  <div class="card gate" id="gate" hidden><label for="tok" class="mute">合言葉（ADMIN_TOKEN）</label><input id="tok" type="password" autocomplete="current-password"><button id="saveTok">使う</button></div>
  <div id="msg" aria-live="polite"></div>
@@ -510,6 +516,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 let TOK = ""; try { TOK = localStorage.getItem("idea-flow-token") || ""; } catch {}
 async function api(path) {
  const r = await fetch(path, { headers: { authorization: "Bearer " + TOK } });
+ if (r.headers.get("x-idea-flow-cache")) STALE = true;
  if (r.status === 401) { $("#gate").hidden = false; throw new Error("合言葉を入れてください"); }
  const b = await r.json(); if (!r.ok) throw new Error(b.error || r.status); return b;
 }
@@ -568,7 +575,11 @@ function useRepo(r) {
  render();
 }
 async function reload(r) { const v = await fetchPlan(r); TODAY = v.today; MODELS[r] = model(v); if (r === REPO) useRepo(r); else renderTalk(); }
+// 最後に読めた時刻と読み直し（ux-5）。読めなかったときは、最後に読めた時刻を残したまま知らせる
+let LAST_OK = null, LOADING = false, STALE = false;
+function syncState(st) { const b = document.getElementById("sync"); if (!b) return; b.classList.toggle("err", st === "err"); b.classList.toggle("busy", st === "busy"); b.textContent = st === "busy" ? "読んでいます" : st === "stale" ? "つながっていません・最後に読んだもの ↻" : `${st === "err" ? "読めませんでした・" : ""}${LAST_OK ? hm(LAST_OK) : ""} ↻`; b.classList.toggle("err", st === "err" || st === "stale"); b.setAttribute("aria-label", st === "err" ? "読めませんでした。読み直す" : "読み直す"); }
 async function boot() {
+ if (LOADING) return; LOADING = true; STALE = false; syncState("busy");
  try {
   const repos = await api("/api/repos");
   if (!REPO || !repos.includes(REPO)) REPO = repos[0] || "Watanabe-Masao/weather-note-cf";
@@ -583,7 +594,9 @@ async function boot() {
   MODELS = next;
   $("#msg").textContent = "";
   useRepo(MODELS[REPO] ? REPO : Object.keys(MODELS)[0]);
- } catch (e) { $("#msg").textContent = navigator.onLine === false ? "つながっていません（最後に読んだものを出せるときは出します）" : String(e.message || e); }
+  if (STALE) syncState("stale"); else { LAST_OK = new Date(); syncState("ok"); }
+ } catch (e) { syncState("err"); $("#msg").textContent = navigator.onLine === false ? "つながっていません（最後に読んだものを出せるときは出します）" : String(e.message || e); }
+ finally { LOADING = false; }
 }
 // 時系列の窓：幅（1週・2週・5週）と、今日からいくつ前後に動かしたか
 const WIDTHS = { w1: ["1週", 7], w2: ["2週", 14], m1: ["5週", 35] };
@@ -600,6 +613,12 @@ const fromMe = (c) => c.by.startsWith("渡辺さん");
    未読は「届いた話（質問・ほかの人の書き込み）をまだ開いていない」だけを数える。
    未回答（質問）・返事待ち（書き込み）は対応の状態、判断待ち・渡辺さんの番は工程の状態。対応一覧ではこの二つを混ぜない ---- */
 let CLOSING = false, HOLDQ = null, SELQ = {};
+// 画面ごとのスクロール位置（ux-5：戻ったときに元の位置へ）
+const SCROLLS = {};
+// 入力中の文の下書き（ux-5：アプリを閉じても・画面が読み直されても残す。送れたら消す）
+const draftKey = () => `idea-flow-draft|${REPO}|${ROOM}`;
+const draftGet = () => { try { return localStorage.getItem(draftKey()) || ""; } catch { return ""; } };
+const draftSet = (t) => { try { t ? localStorage.setItem(draftKey(), t) : localStorage.removeItem(draftKey()); } catch {} };
 let ROOM = null, MODE = null, PICK = null, TV = "home", SHOWDONE = false, QTEXT = "", RENDERED_TAB = false, LOGS = {};
 let MODELS = {};
 try { localStorage.removeItem("idea-flow-seen"); } catch {}
@@ -741,7 +760,7 @@ function renderTalk() {
  box.innerHTML = h;
  box.querySelectorAll("[data-copy]").forEach((b) => b.onclick = () => copyText(unesc(b.dataset.copy)));
  box.querySelectorAll(".tile[href]").forEach((a) => a.onclick = (e) => { e.preventDefault(); const t = document.getElementById(a.getAttribute("href").slice(1)); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); });
- box.querySelectorAll("[data-app]").forEach((b) => b.onclick = () => { useRepo(b.dataset.app); TV = "repo"; try { history.pushState({ tv: "repo" }, ""); } catch {} renderTalk(); window.scrollTo(0, 0); });
+ box.querySelectorAll("[data-app]").forEach((b) => b.onclick = () => { SCROLLS.home = window.scrollY; useRepo(b.dataset.app); TV = "repo"; try { history.pushState({ tv: "repo" }, ""); } catch {} renderTalk(); window.scrollTo(0, 0); });
  box.querySelectorAll("[data-act-thread]").forEach((b) => b.onclick = () => { useRepo(b.dataset.actRepo); openRoom(b.dataset.actThread, true, b.dataset.actItem || null); });
 }
 function renderRepo(box, M) {
@@ -803,7 +822,7 @@ function openRoom(key, push = true, pick = null) {
 function closeRoom() { ROOM = null; MODE = null; PICK = null; CLOSING = false; HOLDQ = null; $("#room").hidden = true; document.body.style.overflow = ""; document.body.classList.remove("in-room"); renderTalk(); }
 function rebuild(repo) { if (MODELS[repo]) MODELS[repo] = model(MODELS[repo].v); renderTalk(); }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && TOK && Object.keys(MODELS).length && !ROOM) boot(); });
-window.addEventListener("popstate", () => { if (!$("#sheet").hidden) $("#sheet").hidden = true; if (ROOM) closeRoom(); else if (TV === "repo") { TV = "home"; renderTalk(); } });
+window.addEventListener("popstate", () => { if (!$("#sheet").hidden) $("#sheet").hidden = true; if (ROOM) closeRoom(); else if (TV === "repo") { TV = "home"; renderTalk(); requestAnimationFrame(() => window.scrollTo(0, SCROLLS.home || 0)); } });
 const itag = (id) => { const x = MODELS[REPO] && MODELS[REPO].byId[id]; return id && x ? `<button class="itag" data-item="${id}">${id}　${x.t}</button>` : ""; };
 function bubble(m, showTag) {
  const d = new Date(m.at), time = m.dateOnly ? "" : hm(d), tag = showTag ? itag(m.item) : "";
@@ -851,7 +870,7 @@ function drawRoom(scroll) {
  const opts = t.kind === "group" ? [...t.items.filter((x) => !isDone(x)), ...t.items.filter(isDone)] : [];
  if (t.kind === "group" && !opts.some((x) => x.id === PICK)) { const lm = [...t.msgs].reverse().find((m) => m.item && opts.some((x) => x.id === m.item && !isDone(x))); PICK = lm ? lm.item : opts[0] ? opts[0].id : null; }
  const ph = MODE ? `Q${MODE} にことばで答える` : t.kind === "group" ? "この項目について聞く・頼む" : t.kind === "inbox" ? "思いついたこと・頼みたいこと" : "メインへの一言（差し込みに残ります）";
- const keep = document.getElementById("rmT"); const draft = keep ? keep.value : "";
+ const keep = document.getElementById("rmT"); const draft = keep ? keep.value : draftGet();
  const banner = t.closed ? `<div class="pin closedp"><b>閉じた</b><span>${ago(t.closedAt)}${t.memo ? `・終了メモ：${linkify(t.memo)}` : ""}<br><span class="mute">書き込むと自動で開き直します</span></span></div>` : "";
  const hdr = t.kind === "group" ? `<button class="hbtn" id="rmOC">${t.closed ? "再開" : "閉じる"}</button>` : "<span></span>";
  const notDone = t.items.filter((x) => !isDone(x));
@@ -862,7 +881,7 @@ function drawRoom(scroll) {
  const ta = $("#rmT"); ta.value = draft;
  const lk = MODE ? "answer" : t.kind === "group" ? "comment" : "inbox";
  const cnt = () => { const n = tlen(ta.value), max = LIM[lk], c = $("#rmCount"); if (!c) return; c.hidden = n < max * 0.8; c.textContent = `${n.toLocaleString("ja-JP")} / ${max.toLocaleString("ja-JP")}字${n > max ? "（多すぎます。分けて送ってください）" : ""}`; c.classList.toggle("over", n > max); };
- const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(140, ta.scrollHeight) + "px"; cnt(); }; ta.oninput = grow; grow();
+ const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(140, ta.scrollHeight) + "px"; cnt(); }; ta.oninput = () => { grow(); draftSet(ta.value); }; grow();
  const box = $("#rmMsgs"); if (scroll !== false) box.scrollTop = box.scrollHeight;
  $("#rmBack").onclick = () => history.back();
  if ($("#rmOC")) $("#rmOC").onclick = () => { if (t.closed) act("/api/thread", { thread: t.key, action: "reopen" }, "再開しました"); else { CLOSING = true; drawRoom(false); } };
@@ -893,7 +912,7 @@ async function send(o, btn, lk) {
   if (o.answer) await post("/api/answer", { id: +o.answer, answer: o.text });
   else if (t.kind === "group") { if (!PICK) throw new Error("送り先の項目を選んでください"); await post("/api/comment", { item: PICK, text: o.text }); }
   else await post("/api/inbox", t.kind === "main" ? { t: o.text, note: MAINNOTE } : { t: o.text });
-  const ta = document.getElementById("rmT"); if (ta && o.typed) ta.value = "";
+  const ta = document.getElementById("rmT"); if (ta && o.typed) { ta.value = ""; draftSet(""); }
   MODE = null;
   await reload(REPO);
   $("#msg").textContent = o.answer ? `Q${o.answer} に答えました` : t.kind === "group" ? `${PICK} に書き込みました（保存済み・メイン未確認）。「一言をコピー」でメインに送ると、読んで返事します` : "差し込みに残しました（メインが振り分けます）";
@@ -939,7 +958,7 @@ document.getElementById("nb-stop").hidden = !judge.length; document.getElementBy
 /* tabs */
 const views = ["talk", "time", "stop", "link", "qa"];
 const TITLES = { talk: "ホーム", time: "時系列", stop: "止まり", link: "つながり", qa: "品質項目" };
-function show(v) { views.forEach((x) => { document.getElementById("v-" + x).hidden = x !== v; document.getElementById("t-" + x).setAttribute("aria-selected", x === v); }); $("#h1").textContent = TITLES[v]; try { localStorage.setItem("kotei-tab", v); } catch {} }
+function show(v) { const cur = views.find((x) => !document.getElementById("v-" + x).hidden); if (cur) SCROLLS[cur] = window.scrollY; views.forEach((x) => { document.getElementById("v-" + x).hidden = x !== v; document.getElementById("t-" + x).setAttribute("aria-selected", x === v); }); $("#h1").textContent = TITLES[v]; try { localStorage.setItem("kotei-tab", v); } catch {} if (cur && cur !== v) requestAnimationFrame(() => window.scrollTo(0, SCROLLS[v] || 0)); }
 views.forEach((v) => document.getElementById("t-" + v).onclick = () => show(v));
 document.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => show(b.dataset.go));
 
@@ -1158,6 +1177,7 @@ if (!RENDERED_TAB) { RENDERED_TAB = true; let t = "talk"; try { t = localStorage
 if (ROOM) openRoom(ROOM, false);
 }
 
+document.getElementById("sync").onclick = () => boot();
 /* ---- de-3・de-4：知らせの帯、読み込み中の形、払う操作、キーボードと入力欄 ---- */
 function skel(n) { return Array.from({ length: n }, () => `<div class="skrow" aria-hidden="true"><span class="av"></span><span class="rm"><span class="skl-line"></span><span class="skl-line short"></span></span><span></span></div>`).join("") + `<span class="sr">読んでいます</span>`; }
 // 知らせ（#msg）は下に出る小さな帯。しばらくすると消える
