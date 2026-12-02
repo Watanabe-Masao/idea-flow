@@ -13,6 +13,15 @@ export type Change =
 const md = (d?: string) => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
 const show = (v: unknown) => v == null ? '（無し）' : typeof v === 'string' ? v : JSON.stringify(v);
 
+const MARK: Record<string, string> = { done: '✓', doing: '◐', todo: '○' };
+/** 完了条件・着手条件の差は、条件ごとに一行（人が読める形。JSON を並べない） */
+function goalDiff(name: string, label: string, a: [string, string][], b: [string, string][]) {
+  const out: string[] = [];
+  for (const [t, st] of b) { const o = a.find(g => g[0] === t); if (!o) out.push(`${name}：${label}を足す「${t}」${MARK[st] ?? st}`); else if (o[1] !== st) out.push(`${name}：${label}「${t}」${MARK[o[1]] ?? o[1]} → ${MARK[st] ?? st}`); }
+  for (const [t] of a) if (!b.some(g => g[0] === t)) out.push(`${name}：${label}を外す「${t}」`);
+  return out.length ? out : [`${name}：${label}は変わらない`];
+}
+
 /** 変える中身を確かめて、手元の工程に重ねる（書かない） */
 function overlay(projects: Project[], items: Item[], changes: Change[]) {
   const ps = projects.map(p => ({ ...p })), its = items.map(x => ({ ...x }));
@@ -36,7 +45,12 @@ function overlay(projects: Project[], items: Item[], changes: Change[]) {
       if ('pin' in (c.patch ?? {}) || 'pin_why' in (c.patch ?? {})) throw new Error('ピンは渡辺さんが決める（提案に入れない）');
       let p = ps.find(q => q.id === c.id);
       if (!p) { p = { id: c.id, ord: ps.length, name: '', goals: [] }; ps.push(p); said.push(`プロジェクトを足す：${c.id}`); }
-      for (const [k, v] of Object.entries(c.patch)) { said.push(`プロジェクト ${p.name || c.id}：${k} ${show((p as Record<string, unknown>)[k])} → ${show(v)}`); if (v === null) delete (p as Record<string, unknown>)[k]; else (p as Record<string, unknown>)[k] = v; }
+      for (const [k, v] of Object.entries(c.patch)) {
+        const cur = (p as Record<string, unknown>)[k];
+        if ((k === 'goals' || k === 'entry') && (Array.isArray(v) || v === null)) said.push(...goalDiff(p.name || c.id, k === 'goals' ? '完了条件' : '着手条件', (cur ?? []) as [string, string][], (v ?? []) as [string, string][]));
+        else said.push(`プロジェクト ${p.name || c.id}：${k} ${show(cur)} → ${show(v)}`);
+        if (v === null) delete (p as Record<string, unknown>)[k]; else (p as Record<string, unknown>)[k] = v;
+      }
       if (!p.name) throw new Error('name（プロジェクトの名前）が要ります');
     } else throw new Error('op は set・add・project');
   }

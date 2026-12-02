@@ -21,6 +21,9 @@ test('影響評価：書かずに、着手候補・止まり・プロジェク�
   assert.match(im.text, /⛔ 始められなくなる：\[b\] 絵を描く（着手条件「予算が通る」、つながりの項目 \[a\]/);
   assert.match(im.text, /⚠ 進行中に影響：\[moon-1\]/, '進行中の項目にも響くことを出す');
   assert.match(im.text, /満月の物語：⛔ 着手条件「予算が通る」/);
+  assert.match(im.text, /・満月の物語：着手条件を足す「予算が通る」○/, '条件は一行ずつ、JSON を並べない');
+  const g = await impact(env, REPO, [{ op: 'project', id: 'ui', patch: { goals: [['ひと目が入る', 'done'], ['実機の手直し', 'done'], ['新しい条件', 'todo']] } }]);
+  assert.match(g.text, /1日の画面：完了条件「実機の手直し」◐ → ✓/); assert.match(g.text, /1日の画面：完了条件を足す「新しい条件」○/); assert.doesNotMatch(g.text, /\[\[/);
   assert.match(im.text, /⚠ ぶつかる：\[b\] 絵を描く は 12\/10 に始める予定。待っている \[a\] 素材を集める は 12\/20 に終わる/);
   assert.equal((await getItem(env, REPO, 'b'))!.deps, undefined, '書いていない');
   await assert.rejects(impact(env, REPO, [{ op: 'set', id: 'zz', patch: { s: 'plan' } }]), /項目 zz/);
