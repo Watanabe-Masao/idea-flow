@@ -83,3 +83,21 @@ test('MCP：差し込みの長文は read（id）で全文が読める', async (
     assert.ok(t.includes('全文：\n' + long), t);
   } finally { undo(); }
 });
+
+test('MCP：メインが today・comments で依頼を読むと「メインが拾った」印が付く（画面の「メイン未確認」が消える）', async () => {
+  const undo = fakeGitHub();
+  try {
+    const env = fakeEnv();
+    await call(env, 'import', { as: 'メイン', ...SEED });
+    const { addComment, listComments } = await import('../src/plan.ts');
+    await addComment(env, REPO, 'ui-3', '渡辺さん', '統計値の欄が長い');
+    assert.equal((await listComments(env, REPO))[0].picked_at ?? null, null, '保存しただけでは未確認');
+    const t = (await call(env, 'today', {})).text;
+    assert.match(t, /依頼 1・渡辺さん/);
+    assert.ok((await listComments(env, REPO))[0].picked_at, 'today で読んだら印');
+    // 返事が付いた依頼・ほかの依頼は、読んでいないものだけに付く
+    await addComment(env, REPO, 'ui-2', '渡辺さん', '色を見て');
+    await call(env, 'comments', { id: 'ui-2' });
+    assert.ok((await listComments(env, REPO)).find(c => c.item === 'ui-2')!.picked_at);
+  } finally { undo(); }
+});

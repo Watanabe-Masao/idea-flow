@@ -56,14 +56,14 @@ for (const k of kinds) {
     assert.ok(await pg.locator('[data-room="moon"]').isVisible()); assert.equal(await pg.locator('[data-room="ui"]').count(), 0);
     await pg.fill('#tq', '');
     await pg.click('[data-done="1"]'); assert.match(await pg.locator('#talk').innerText(), /閉じたスレッドも/); await pg.click('[data-done="0"]');
-    // 一覧に戻る → 対応一覧（質問・依頼と工程を分けて出す）
+    // ホームに戻る：あなたの番（質問・依頼と工程を分けて）・待っていれば進む・プロジェクト
     await pg.click('#tvBack');
-    await pg.waitForSelector('[data-seg="acts"]');
-    await pg.click('[data-seg="acts"]');
-    const acts = await pg.locator('#talk').innerText();
-    assert.match(acts, /質問・依頼[\s\S]*工程/); assert.match(acts, /渡辺さんの番（工程）/);
-    await pg.click('[data-achip="mine"]');
-    await pg.locator('[data-act-thread="ui"]').first().click();
+    await pg.waitForSelector('#h-me');
+    const home = await pg.locator('#talk').innerText();
+    assert.match(home, /あなたの番[\s\S]*質問・依頼[\s\S]*工程[\s\S]*待っていれば進む[\s\S]*プロジェクト/);
+    assert.match(home, /渡辺さんの番（工程）/);
+    assert.match(await pg.locator('.tile.me').innerText(), /\d+\s*あなたの番/);
+    await pg.locator('#h-me ~ .act [data-act-thread="ui"]').first().click();
     assert.ok(await pg.locator('#room').isVisible(), '対応からスレッドへ');
     assert.match(await pg.locator('#room .pin').innerText(), /スクリーンショット/);
     await pg.click('#rmBack');
@@ -98,7 +98,8 @@ for (const k of kinds) {
     // 依頼を書く → メインの返事 → 要確認 → 確認した → 対応済み
     await pg.selectOption('#rmItem', 'moon-1');
     await pg.fill('#rmT', '払う試験の結果を見せて'); await pg.click('#rmGo');
-    await pg.waitForFunction(() => /依頼・返事待ち/.test(document.querySelector('#room')?.textContent ?? ''));
+    await pg.waitForFunction(() => /依頼・保存済み・メイン未確認/.test(document.querySelector('#room')?.textContent ?? ''));
+    assert.match(await pg.locator('#room [data-copy]').last().getAttribute('data-copy') ?? '', /\[moon-1\] に依頼 \d+ を書きました。today を読んで/);
     await fetch(`${URL0}__test/reply?item=moon-1`);
     await pg.reload(); await toMoon();
     assert.match(await pg.locator('#room').innerText(), /依頼・返事あり・要確認/);
@@ -233,14 +234,16 @@ for (const k of kinds) {
     assert.ok(await pg.locator('#room .m.r .itag', { hasText: 'ui-3' }).count() >= 1, '書いた項目の札がある');
     await pg.click('#rmBack');
     await pg.waitForFunction(() => document.querySelector('#room')?.hasAttribute('hidden'));
-    await pg.click('#t-talk'); await pg.click('[data-seg="acts"]');
-    assert.match(await pg.locator('#talk').innerText(), /返事待ち/);
+    // ホーム：書いた依頼は「保存済み・メイン未確認」で、メインへの一言をコピーできる（メインが読むまで）
+    await pg.click('#t-talk');
+    assert.match(await pg.locator('#talk').innerText(), /保存済み・メイン未確認/);
+    assert.ok(await pg.locator('.copyb[data-copy*="[ui-3]"]').count() >= 1, 'ui-3 の一言をコピーできる');
     await pg.click('#t-stop'); assert.match(await pg.locator('#kpis').innerText(), /レビュー待ち/);
     for (const t of ['stop', 'link', 'qa']) { await pg.click('#t-' + t); assert.ok(await pg.locator('#v-' + t).isVisible()); }
     const over = await pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(over <= 0, `横にはみ出していない（${over}px）`);
     // 差し込みの部屋に書くと、受け口に出る
-    await pg.click('#t-talk'); await pg.click('[data-seg="apps"]'); await pg.locator('[data-app]').first().click(); await pg.click('[data-room="@inbox"]');
+    await pg.click('#t-talk'); await pg.locator('[data-app]').first().click(); await pg.click('[data-room="@inbox"]');
     await pg.fill('#rmT', `字幕を大きく ${width}`); await pg.click('#rmGo');
     await pg.waitForFunction((w) => document.querySelector('#room')?.textContent?.includes(`字幕を大きく ${w}`), width);
     await pg.click('#rmBack'); await pg.click('#t-time');

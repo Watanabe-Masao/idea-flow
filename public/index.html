@@ -403,6 +403,23 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 
 .tcount{display:block;max-width:760px;margin:0 auto 4px;text-align:right;font-size:var(--fs-xs);color:var(--mute);font-variant-numeric:tabular-nums}
 .tcount.over{color:var(--danger);font-weight:700}
+
+/* ---- ホーム（ux-1） ---- */
+.hdate{margin:2px 0 8px;color:var(--mute);font-size:var(--fs-sm);font-weight:700}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:6px}
+.tile{display:flex;flex-direction:column;gap:2px;background:var(--card);border:1px solid var(--rule);border-radius:var(--r-md);padding:10px 12px;color:var(--ink);text-decoration:none;box-shadow:var(--sh-1)}
+.tile b{font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}.tile span{font-size:12px;color:var(--mute);font-weight:700}
+.tile.me{background:var(--accent);border-color:var(--accent)}.tile.me b,.tile.me span{color:var(--onfill)}
+.hs{font-size:17px;margin:22px 2px 6px;scroll-margin-top:12px}.hs .mute{font-size:12.5px;font-weight:500}
+.none{margin:4px 4px 10px;font-size:13px}
+.act{padding:0;display:block;overflow:hidden}
+.actmain{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;padding:10px 12px;cursor:pointer}
+.actmain b{font-size:14.5px;line-height:1.45;overflow-wrap:anywhere}.actmain small{font-size:12px;color:var(--mute);overflow-wrap:anywhere}
+.copyb{display:block;width:100%;border:0;border-top:1px solid var(--rule);background:var(--accent-soft);color:var(--accent);font:inherit;font-size:13px;font-weight:700;min-height:44px;cursor:pointer}
+.t-new{background:var(--danger-soft);color:var(--danger)}
+.rq.rq-new{color:var(--danger)}
+.recent{display:flex;flex-direction:column;gap:1px;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-bottom:1px solid var(--rule);padding:9px 4px;cursor:pointer;min-height:44px}
+.recent small{font-size:11.5px;color:var(--mute)}.recent span{font-size:13.5px;overflow-wrap:anywhere}
 </style>
 
 <div class="wrap">
@@ -420,7 +437,7 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
  <div class="asof" id="asof" style="margin-top:18px"></div>
 </div>
 <nav class="nav" role="tablist" aria-label="画面">
- <button role="tab" id="t-talk" aria-selected="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>トーク<i class="badge" id="nb-talk" hidden></i></button>
+ <button role="tab" id="t-talk" aria-selected="true"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>ホーム<i class="badge" id="nb-talk" hidden></i></button>
  <button role="tab" id="t-time" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M4 6h9M7 12h11M5 18h7"/></svg>時系列</button>
  <button role="tab" id="t-stop" aria-selected="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M10 9v6M14 9v6"/></svg>止まり<i class="badge" id="nb-stop" hidden></i></button>
  <button role="tab" id="t-link" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>つながり</button>
@@ -528,7 +545,7 @@ const fromMe = (c) => c.by.startsWith("渡辺さん");
    未読は「届いた話（質問・ほかの人の書き込み）をまだ開いていない」だけを数える。
    未回答（質問）・返事待ち（書き込み）は対応の状態、判断待ち・渡辺さんの番は工程の状態。対応一覧ではこの二つを混ぜない ---- */
 let CLOSING = false, HOLDQ = null;
-let ROOM = null, MODE = null, PICK = null, TV = "home", SEG = "apps", ACHIP = "all", SHOWDONE = false, QTEXT = "", RENDERED_TAB = false, LOGS = {};
+let ROOM = null, MODE = null, PICK = null, TV = "home", SHOWDONE = false, QTEXT = "", RENDERED_TAB = false, LOGS = {};
 let MODELS = {};
 try { localStorage.removeItem("idea-flow-seen"); } catch {}
 // 既読は D1 に持つ（③。iPhone と PC で同じ）。値は「そのスレッドで最後に見たメッセージの時刻」（サーバーの時刻）。端末の時計は使わない
@@ -609,13 +626,21 @@ function model(v) {
  // 対応一覧。kind: q=未回答, reply=返事待ち（ここまで質問・依頼の状態）, judge=判断待ち, ball=渡辺さんの番（ここから工程の状態）
  const acts = [];
  (v.questions || []).filter((q) => !q.answered_at).forEach((q) => { const it = owner(q); const t = it ? tOf(it) : threads[0]; acts.push({ kind: "q", repo, thread: t, item: it, title: q.q, who: "渡辺さん", mine: true, at: q.hold_until || q.asked_at, when: q.hold_until ? `保留・再確認 ${md(q.hold_until)}` : "聞いた " + ago(q.asked_at) }); });
- reqs.filter((r) => r.st !== "done" && byId[r.c.item]).forEach((r) => acts.push(r.st === "wait" ? { kind: "reply", repo, thread: tOf(r.c.item), item: r.c.item, title: r.c.text, who: "メイン", mine: false, at: r.c.at, when: "書いた " + ago(r.c.at) } : { kind: "check", repo, thread: tOf(r.c.item), item: r.c.item, title: r.c.text, who: "渡辺さん", mine: true, at: r.c.at, when: "返事あり" }));
+ reqs.filter((r) => r.st !== "done" && byId[r.c.item]).forEach((r) => acts.push(r.st === "wait" ? { kind: r.c.picked_at ? "reply" : "new", repo, thread: tOf(r.c.item), item: r.c.item, title: r.c.text, who: "メイン", mine: false, at: r.c.at, when: r.c.picked_at ? `メインが読んだ ${ago(r.c.picked_at)}` : "書いた " + ago(r.c.at), req: r.c.id } : { kind: "check", repo, thread: tOf(r.c.item), item: r.c.item, title: r.c.text, who: "渡辺さん", mine: true, at: r.c.at, when: "返事あり" }));
  items.filter((x) => x.project !== "inbox" && x.s === "judge").forEach((x) => acts.push({ kind: "judge", repo, thread: tOf(x.id), item: x.id, title: x.t, who: x.owner || "", mine: x.owner === "渡辺さん" || !!x.ball || (x.wait && x.wait[0] === "human"), at: x.mile || x.due || x.from || "", when: x.mile ? md(x.mile) : x.due ? "期限 " + md(x.due) : whenOf(x) }));
+ // 待っている相手（工程の状態）：渡辺さん・端末なら「あなたの番」、ほかの作業・日付・データなら「待っていれば進む」
+ items.filter((x) => x.project !== "inbox" && x.wait && !isDone(x) && x.s !== "judge" && !x.ball).forEach((x) => { const me = ["human", "device"].includes(x.wait[0]); acts.push({ kind: me ? "mewait" : "wait", repo, thread: tOf(x.id), item: x.id, title: x.t, who: x.wait[1], mine: me, at: x.mile || x.due || x.to || x.from || "", when: `${W[x.wait[0]] || ""}${x.mile ? `・${md(x.mile)}` : ""}` }); });
  items.filter((x) => x.project !== "inbox" && x.ball && !isDone(x) && x.s !== "judge").forEach((x) => acts.push({ kind: "ball", repo, thread: tOf(x.id), item: x.id, title: x.ask || x.t, who: "渡辺さん", mine: true, at: x.due || x.mile || x.from || "", when: [BALL[x.ball], x.due ? "期限 " + md(x.due) : ""].filter(Boolean).join("・") }));
  return { repo, v, threads, acts, byId };
 }
-const AK = { q: ["未回答", "t-q"], reply: ["返事待ち", "t-reply"], check: ["返事あり・要確認", "t-check"], judge: ["判断待ち（工程）", "t-judge"], ball: ["渡辺さんの番（工程）", "t-ball"] };
+const AK = { q: ["未回答", "t-q"], new: ["保存済み・メイン未確認", "t-new"], reply: ["メインが確認・返事待ち", "t-reply"], check: ["返事あり・要確認", "t-check"], mewait: ["確認待ち（工程）", "t-ball"], wait: ["待ち（工程）", "t-done"], judge: ["判断待ち（工程）", "t-judge"], ball: ["渡辺さんの番（工程）", "t-ball"] };
 const tags = (t) => [t.open ? `<span class="tg t-q">未回答 ${t.open}</span>` : "", t.check && t.check.length ? `<span class="tg t-check">要確認 ${t.check.length}</span>` : "", t.waiting.length ? `<span class="tg t-reply">返事待ち ${t.waiting.length}</span>` : "", t.judge.length ? `<span class="tg t-judge">判断待ち ${t.judge.length}</span>` : "", t.ball.length ? `<span class="tg t-ball">渡辺さんの番 ${t.ball.length}</span>` : ""].join("");
+// メインに送る一言（項目 ID と依頼の番号つき）。iPhone でコピーして、メインのスレッドに貼る
+const copyLine = (repo, item, ids) => `【idea-flow】${short(repo)} の [${item}] に依頼 ${ids.join("・")} を書きました。today を読んで返事をお願いします。`;
+async function copyText(t) {
+ try { await navigator.clipboard.writeText(t); $("#msg").textContent = "コピーしました。メインのスレッドに貼ってください"; }
+ catch { const ta = document.createElement("textarea"); ta.value = t; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand("copy"); } catch {} ta.remove(); $("#msg").textContent = ok ? "コピーしました。メインのスレッドに貼ってください" : "コピーできませんでした：" + t; }
+}
 const lastText = (m) => m ? (m.side === "r" ? "" : m.by + "：") + (m.q ? m.q.q : m.text) : "";
 
 function renderTalk() {
@@ -624,25 +649,29 @@ function renderTalk() {
  const nb = document.getElementById("nb-talk"); nb.hidden = !total; nb.textContent = total > 99 ? "99+" : total;
  const box = $("#talk");
  if (TV === "repo" && MODELS[REPO]) { renderRepo(box, MODELS[REPO]); return; }
+ // ホーム：開いたら「自分の番」と「待っていれば進む」。その下にプロジェクト（アプリ）と最近の動き
  const acts = Ms.flatMap((M) => M.acts);
- let h = `<div class="seg2" role="tablist"><button role="tab" data-seg="apps" aria-selected="${SEG === "apps"}">アプリ</button><button role="tab" data-seg="acts" aria-selected="${SEG === "acts"}">対応一覧${acts.length ? `<span class="n">${acts.length}</span>` : ""}</button></div>`;
- if (SEG === "apps") {
-  h += Ms.map((M) => {
-   const ts = M.threads, un = ts.reduce((k, t) => k + t.unread, 0);
-   const last = ts.filter((t) => t.last).sort((a, b) => b.last.at.localeCompare(a.last.at))[0];
-   const sum = { open: ts.reduce((k, t) => k + t.open, 0), check: ts.flatMap((t) => t.check), waiting: ts.flatMap((t) => t.waiting), judge: ts.flatMap((t) => t.judge), ball: ts.flatMap((t) => t.ball) };
-   return `<button class="room" data-app="${esc(M.repo)}"><span class="av a-app">${appAv(M.repo)}</span><span class="rm"><b class="rn">${esc(short(M.repo))}</b><span class="rp">${last ? `${last.name}：${last.last.q ? last.last.q.q : last.last.text}` : `スレッド ${ts.filter((t) => t.kind === "group" && t.active).length}`}</span><span class="tgs">${tags(sum)}</span></span><span class="rt"><small>${last ? ago(last.last.at, last.last.dateOnly) : ""}</small>${un ? `<i class="badge">${un}</i>` : ""}</span></button>`;
-  }).join("") || skel(3);
- } else {
-  const f = ACHIP === "mine" ? acts.filter((a) => a.mine) : acts;
-  h += `<div class="chips"><button data-achip="all" aria-pressed="${ACHIP === "all"}">すべて<span class="n">${acts.length}</span></button><button data-achip="mine" aria-pressed="${ACHIP === "mine"}">自分の番<span class="n">${acts.filter((a) => a.mine).length}</span></button></div>`;
-  const sec = (title, ks, note) => { const xs = f.filter((a) => ks.includes(a.kind)).sort((a, b) => String(a.at).localeCompare(String(b.at))); return `<h3 class="ah">${title}<span class="mute">${note}</span></h3>` + (xs.length ? xs.map((a) => `<button class="act" data-act-repo="${esc(a.repo)}" data-act-thread="${a.thread.key}" data-act-item="${a.item || ""}"><span class="tg ${AK[a.kind][1]}">${AK[a.kind][0]}</span><b>${clip(a.title, 120)}</b><small>${esc(short(a.repo))}・${a.thread.name}${a.item ? `・${a.item}` : ""}${a.who ? `・担当 ${a.who}` : ""}${a.when ? `・${a.when}` : ""}</small></button>`).join("") : `<p class="mute" style="margin:6px 4px 14px">ありません</p>`); };
-  h += sec("質問・依頼", ["q", "check", "reply"], "　答える・確かめる・返事を待つもの");
-  h += sec("工程", ["judge", "ball"], "　項目の状態から");
- }
+ const ME = ["q", "check", "judge", "ball", "mewait"], WT = ["new", "reply", "wait"];
+ const me = acts.filter((a) => ME.includes(a.kind)), wt = acts.filter((a) => WT.includes(a.kind));
+ const d0 = new Date(TODAY + "T00:00:00");
+ let h = `<p class="hdate">${d0.getMonth() + 1}月${d0.getDate()}日 ${"日月火水木金土"[d0.getDay()]}曜日</p>
+ <div class="tiles"><a class="tile me" href="#h-me"><b>${me.length}</b><span>あなたの番</span></a><a class="tile" href="#h-wt"><b>${wt.length}</b><span>待っていれば進む</span></a><div class="tile"><b>${total}</b><span>未読</span></div></div>`;
+ const row = (a) => `<div class="act"><button class="actmain" data-act-repo="${esc(a.repo)}" data-act-thread="${a.thread.key}" data-act-item="${a.item || ""}"><span class="tg ${AK[a.kind][1]}">${AK[a.kind][0]}</span><b>${clip(a.title, 120)}</b><small>${esc(short(a.repo))}・${a.thread.name}${a.item ? `・${a.item}` : ""}${a.who ? `・${a.who}` : ""}${a.when ? `・${a.when}` : ""}</small></button>${a.kind === "new" ? `<button class="copyb" data-copy="${esc(copyLine(a.repo, a.item, [a.req]))}">メインへの一言をコピー</button>` : ""}</div>`;
+ const block = (id, title, note, xs, groups) => { let o = `<h2 class="hs" id="${id}">${title}<span class="mute">${note}</span></h2>`; if (!xs.length) return o + `<p class="mute none">ありません</p>`; for (const [gt, ks] of groups) { const ys = xs.filter((a) => ks.includes(a.kind)).sort((p, q) => String(p.at).localeCompare(String(q.at))); if (ys.length) o += `<h3 class="ah">${gt}</h3>` + ys.map(row).join(""); } return o; };
+ h += block("h-me", "あなたの番", "　答える・確かめる・決める", me, [["質問・依頼", ["q", "check"]], ["工程", ["judge", "ball", "mewait"]]]);
+ h += block("h-wt", "待っていれば進む", "　メイン・ほかの作業・日付", wt, [["質問・依頼", ["new", "reply"]], ["工程", ["wait"]]]);
+ h += `<h2 class="hs">プロジェクト</h2>` + (Ms.map((M) => {
+  const ts = M.threads, un = ts.reduce((k, t) => k + t.unread, 0);
+  const last = ts.filter((t) => t.last).sort((a, b) => b.last.at.localeCompare(a.last.at))[0];
+  const sum = { open: ts.reduce((k, t) => k + t.open, 0), check: ts.flatMap((t) => t.check), waiting: ts.flatMap((t) => t.waiting), judge: ts.flatMap((t) => t.judge), ball: ts.flatMap((t) => t.ball) };
+  const now = ts.filter((t) => t.kind === "group" && t.active && t.items.some((x) => x.s === "doing"));
+  return `<button class="room" data-app="${esc(M.repo)}"><span class="av a-app">${appAv(M.repo)}</span><span class="rm"><b class="rn">${esc(short(M.repo))}</b><span class="rp">${now.length ? `進行中：${now.map((t) => t.name).slice(0, 2).join("／")}` : last ? `${last.name}：${last.last.q ? last.last.q.q : last.last.text}` : `スレッド ${ts.filter((t) => t.kind === "group" && t.active).length}`}</span><span class="tgs">${tags(sum)}</span></span><span class="rt"><small>${last ? ago(last.last.at, last.last.dateOnly) : ""}</small>${un ? `<i class="badge">${un}</i>` : ""}</span></button>`;
+ }).join("") || skel(3));
+ const recent = Ms.flatMap((M) => M.threads.flatMap((t) => t.msgs.filter((m) => !m.dateOnly).map((m) => ({ m, t, M })))).sort((a, b) => b.m.at.localeCompare(a.m.at)).slice(0, 6);
+ if (recent.length) h += `<h2 class="hs">最近の動き</h2>` + recent.map(({ m, t, M }) => `<button class="recent" data-act-repo="${esc(M.repo)}" data-act-thread="${t.key}" data-act-item="${m.item || ""}"><small>${esc(short(M.repo))}・${t.name}・${ago(m.at)}</small><span>${m.side === "r" ? "渡辺さん" : m.by}：${clip(m.q ? m.q.q : m.text, 80)}</span></button>`).join("");
  box.innerHTML = h;
- box.querySelectorAll("[data-seg]").forEach((b) => b.onclick = () => { SEG = b.dataset.seg; renderTalk(); });
- box.querySelectorAll("[data-achip]").forEach((b) => b.onclick = () => { ACHIP = b.dataset.achip; renderTalk(); });
+ box.querySelectorAll("[data-copy]").forEach((b) => b.onclick = () => copyText(unesc(b.dataset.copy)));
+ box.querySelectorAll(".tile[href]").forEach((a) => a.onclick = (e) => { e.preventDefault(); const t = document.getElementById(a.getAttribute("href").slice(1)); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); });
  box.querySelectorAll("[data-app]").forEach((b) => b.onclick = () => { useRepo(b.dataset.app); TV = "repo"; try { history.pushState({ tv: "repo" }, ""); } catch {} renderTalk(); window.scrollTo(0, 0); });
  box.querySelectorAll("[data-act-thread]").forEach((b) => b.onclick = () => { useRepo(b.dataset.actRepo); openRoom(b.dataset.actThread, true, b.dataset.actItem || null); });
 }
@@ -653,7 +682,7 @@ function renderRepo(box, M) {
  const act = ts.filter((t) => t.active), done = ts.filter((t) => !t.active);
  const xs = (SHOWDONE ? done : act).sort((a, b) => (b.last ? b.last.at : "").localeCompare(a.last ? a.last.at : "") || (a.kind === "group") - (b.kind === "group"));
  const prev = (t) => t.closed && t.memo ? `終了メモ：${t.memo}` : t.last ? lastText(t.last) : t.kind !== "group" ? t.sub : (() => { const n = t.items.filter((x) => !isDone(x)); return n.length ? `${n.length} 項目：${n.map((x) => x.t).slice(0, 2).join("／")}` : "すべて済み"; })();
- box.innerHTML = `<div class="rhd"><button class="link" id="tvBack">‹ アプリ</button><b>${esc(short(M.repo))}</b></div>
+ box.innerHTML = `<div class="rhd"><button class="link" id="tvBack">‹ ホーム</button><b>${esc(short(M.repo))}</b></div>
  <input id="tq" type="search" placeholder="スレッド名・項目・#番号で探す" value="${esc(QTEXT)}" aria-label="探す">
  <div class="chips"><button data-done="0" aria-pressed="${!SHOWDONE}">開いている<span class="n">${act.length}</span></button><button data-done="1" aria-pressed="${SHOWDONE}">閉じたスレッド<span class="n">${done.length}</span></button></div>
  ${xs.map((t) => `<button class="room" data-room="${t.key}"><span class="av ${t.cls}" style="${t.av.length > 3 ? "font-size:12px" : ""}">${t.av}</span><span class="rm"><b class="rn">${t.name}</b><span class="rp">${prev(t)}</span><span class="tgs">${t.kind === "group" && t.sub ? `<span class="tg">${linkify(t.sub)}</span>` : ""}${tags(t)}${t.canClose ? `<span class="tg t-done">すべて済み・閉じられます</span>` : ""}${t.closed ? `<span class="tg t-done">閉じた ${ago(t.closedAt)}</span>` : ""}</span></span><span class="rt"><small>${t.last ? ago(t.last.at, t.last.dateOnly) : ""}</small>${t.unread ? `<i class="badge">${t.unread}</i>` : ""}</span></button>`).join("") || `<p class="empty">${q ? "見つかりません" : "ありません"}</p>`}
@@ -717,8 +746,9 @@ function bubble(m, showTag) {
   const body = `<span class="qh ${ans ? "done" : ""}">質問 Q${q.id}${ans ? "・答えた" : "・未回答" + hold}</span>${linkify(q.q)}${!ans && q.options.length ? `<div class="qopts">${q.options.map((o) => `<button class="seg-b" data-ans="${q.id}" data-v="${o}">${o}</button>`).join("")}</div>` : ""}${!ans ? `<div class="free"><button class="link" data-free="${q.id}">ことばで答える</button>　<button class="link" data-hold="${q.id}">${q.hold_until ? "再確認の日を変える" : "保留"}</button></div>${holdUi}` : ""}`;
   return `<div class="m l"><span class="av small a-main">${ini(m.by)}</span><div class="col2"><span class="who">${m.by}</span>${tag}<div class="bb">${body}</div></div><small>${time}</small></div>`;
  }
- const RS = { wait: ["返事待ち", "rq-wait"], check: ["返事あり・要確認", "rq-check"], done: ["対応済み", "rq-done"] };
- const rq = m.req ? `<span class="rq ${RS[m.req.st][1]}">依頼・${RS[m.req.st][0]}${m.req.st === "check" ? ` <button class="seg-b" data-confirm="${m.cid}">確認した</button>` : ""}</span>` : "";
+ const RS = { wait: ["メインが確認・返事待ち", "rq-wait"], check: ["返事あり・要確認", "rq-check"], done: ["対応済み", "rq-done"] };
+ const unp = m.req && m.req.st === "wait" && !m.req.c.picked_at;
+ const rq = m.req ? `<span class="rq ${unp ? "rq-new" : RS[m.req.st][1]}">依頼・${unp ? "保存済み・メイン未確認" : RS[m.req.st][0]}${m.req.st === "check" ? ` <button class="seg-b" data-confirm="${m.cid}">確認した</button>` : ""}${unp ? ` <button class="seg-b" data-copy="${esc(copyLine(REPO, m.item, [m.cid]))}">一言をコピー</button>` : ""}</span>` : "";
  if (m.side === "r") return `<div class="m r"><small>${time}</small><div class="col2">${tag}<div class="bb">${linkify(m.text)}</div>${rq}</div></div>`;
  const quote = m.replyTo ? `<span class="quote">↩ ${m.replyTo.length > 40 ? m.replyTo.slice(0, 40) + "…" : m.replyTo}</span>` : "";
  return `<div class="m l"><span class="av small a-main">${ini(m.by)}</span><div class="col2"><span class="who">${m.by}</span>${tag}<div class="bb">${quote}${linkify(m.text)}</div></div><small>${time}</small></div>`;
@@ -761,6 +791,7 @@ function drawRoom(scroll) {
  if ($("#rmOC")) $("#rmOC").onclick = () => { if (t.closed) act("/api/thread", { thread: t.key, action: "reopen" }, "再開しました"); else { CLOSING = true; drawRoom(false); } };
  if ($("#clNo")) $("#clNo").onclick = () => { CLOSING = false; drawRoom(false); };
  if ($("#clGo")) $("#clGo").onclick = () => { const memo = $("#clMemo").value.trim(), n = tlen(memo); if (n > LIM.memo) { alertRoom(`終了メモが長すぎます（${n.toLocaleString("ja-JP")}字・上限 ${LIM.memo.toLocaleString("ja-JP")}字）。閉じていません`); return; } act("/api/thread", { thread: t.key, action: "close", memo }, "閉じました", () => { CLOSING = false; }); };
+ document.querySelectorAll("#room [data-copy]").forEach((b) => b.onclick = () => copyText(unesc(b.dataset.copy)));
  document.querySelectorAll("#room [data-confirm]").forEach((b) => b.onclick = () => act("/api/confirm", { id: +b.dataset.confirm }, "確認して対応済みにしました"));
  document.querySelectorAll("#room [data-hold]").forEach((b) => b.onclick = () => { HOLDQ = b.dataset.hold; drawRoom(false); });
  document.querySelectorAll("#room [data-hold-no]").forEach((b) => b.onclick = () => { HOLDQ = null; drawRoom(false); });
@@ -786,7 +817,7 @@ async function send(o, btn, lk) {
   const ta = document.getElementById("rmT"); if (ta && o.typed) ta.value = "";
   MODE = null;
   await reload(REPO);
-  $("#msg").textContent = o.answer ? `Q${o.answer} に答えました` : t.kind === "group" ? `${PICK} に書き込みました。メインに一言送ると、読んで返事します` : "差し込みに残しました（メインが振り分けます）";
+  $("#msg").textContent = o.answer ? `Q${o.answer} に答えました` : t.kind === "group" ? `${PICK} に書き込みました（保存済み・メイン未確認）。「一言をコピー」でメインに送ると、読んで返事します` : "差し込みに残しました（メインが振り分けます）";
   if (ROOM) { markSeen(REPO, ROOM); rebuild(REPO); drawRoom(); }
  } catch (e) { $("#msg").textContent = String(e.message || e); alertRoom(String(e.message || e)); }
  finally { if (btn && document.body.contains(btn)) btn.disabled = false; }
@@ -828,7 +859,7 @@ document.getElementById("nb-stop").hidden = !judge.length; document.getElementBy
 
 /* tabs */
 const views = ["talk", "time", "stop", "link", "qa"];
-const TITLES = { talk: "トーク", time: "時系列", stop: "止まり", link: "つながり", qa: "品質項目" };
+const TITLES = { talk: "ホーム", time: "時系列", stop: "止まり", link: "つながり", qa: "品質項目" };
 function show(v) { views.forEach((x) => { document.getElementById("v-" + x).hidden = x !== v; document.getElementById("t-" + x).setAttribute("aria-selected", x === v); }); $("#h1").textContent = TITLES[v]; try { localStorage.setItem("kotei-tab", v); } catch {} }
 views.forEach((v) => document.getElementById("t-" + v).onclick = () => show(v));
 document.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => show(b.dataset.go));

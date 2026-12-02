@@ -347,7 +347,7 @@ export async function markSeen(env: Env, repo: string) {
 // ---- 項目への書き込み（渡辺さんが画面から書き、メインが読んで返事をする） ----
 
 export const OWNER_NAME = '渡辺さん';
-export type Comment = { id: number; item: string; by: string; text: string; at: string; reply_to?: number | null; done_at?: string | null; /** 返事先（plan_reply_links）。2 件以上もある */ to?: number[] };
+export type Comment = { id: number; item: string; by: string; text: string; at: string; reply_to?: number | null; done_at?: string | null; /** メインがコネクタで読んだ時刻（保存済み・メイン未確認と分ける） */ picked_at?: string | null; /** 返事先（plan_reply_links）。2 件以上もある */ to?: number[] };
 const isOwner = (by: string) => by.startsWith(OWNER_NAME);
 
 /** 返事先を数の並びにする（12・[12, 13]・"12,13"） */
@@ -383,7 +383,7 @@ export async function addComment(env: Env, repo: string, item: string, by: strin
 }
 
 export async function listComments(env: Env, repo: string): Promise<Comment[]> {
-  const cs = (await env.DB.prepare('SELECT id, item, by, text, at, reply_to, done_at FROM plan_comments WHERE repo = ? ORDER BY id').bind(repo).all<Comment>()).results;
+  const cs = (await env.DB.prepare('SELECT id, item, by, text, at, reply_to, done_at, picked_at FROM plan_comments WHERE repo = ? ORDER BY id').bind(repo).all<Comment>()).results;
   const ls = (await env.DB.prepare('SELECT reply_id, request_id FROM plan_reply_links WHERE repo = ?').bind(repo).all<{ reply_id: number; request_id: number }>()).results;
   const m = new Map<number, number[]>();
   for (const l of ls) m.set(l.reply_id, [...(m.get(l.reply_id) ?? []), l.request_id]);
@@ -402,6 +402,12 @@ export function requestStates(cs: Comment[]): ReqState[] {
     for (const r of targets) { r.replies.push(c.id); if (r.st === 'wait') r.st = 'check'; }
   }
   return out;
+}
+
+/** メインが依頼を読んだ印（まだ付いていないものだけ） */
+export async function markPicked(env: Env, repo: string, ids: number[]) {
+  const at = nowIso();
+  for (const id of ids) await env.DB.prepare('UPDATE plan_comments SET picked_at = ? WHERE repo = ? AND id = ? AND picked_at IS NULL').bind(at, repo, id).run();
 }
 
 /** 依頼を「確認して対応済み」にする（返事が届いたものだけ） */

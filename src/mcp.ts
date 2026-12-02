@@ -3,7 +3,7 @@
 import type { Env } from './types.ts';
 import { safeEqual } from './util.ts';
 import { REPO_RE } from './gh.ts';
-import { addComment, addItem, fit, replyIds, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
+import { addComment, addItem, fit, markPicked, replyIds, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
 
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -142,6 +142,8 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       const open = qs.filter(q => !q.answered_at), fresh = qs.filter(q => q.answered_at && !q.seen_at);
       const out = groups.filter(([, xs]) => xs.length).map(([h, xs]) => `■ ${h}（${xs.length}）\n${xs.map(line).join('\n')}`);
       const wait = [...awaitingReply(v.comments)];
+      // メインが読んだ印（画面の「メイン未確認」が「返事待ち」に変わる）
+      await markPicked(env, repo, wait.flatMap(([, cs]) => cs.map(c => c.id)));
       if (wait.length) out.unshift(`■ 渡辺さんからの書き込み（返事待ち、${wait.length}）\n${wait.map(([id, cs]) => { const x = v.items.find(y => y.id === id); return `- [${id}] ${x?.t ?? ''}\n${cs.map(c => `    依頼 ${c.id}・渡辺さん（${c.at.slice(5, 16).replace('T', ' ')} UTC）：${c.text}`).join('\n')}`; }).join('\n')}\n（action="reply" で返事。reply_to に依頼の番号を入れると、その依頼だけへの返事になる）`);
       if (fresh.length) out.unshift(`■ 渡辺さんの答え（まだ読んでいない、${fresh.length}）\n${fresh.map(qline).join('\n')}\n（action="questions" を as="メイン" で読むと「読んだ」になる）`);
       if (open.length) out.push(`■ 渡辺さんへの質問（答え待ち、${open.length}）\n${open.map(qline).join('\n')}`);
@@ -205,8 +207,9 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       const st = new Map(requestStates(cs).map(r => [r.c.id, r.st]));
       const SL = { wait: '返事待ち', check: '返事あり・要確認', done: '対応済み' } as const;
       const line = (c: Comment) => `${c.at.slice(5, 16).replace('T', ' ')} UTC ${c.by}${st.has(c.id) ? `（依頼 ${c.id}・${SL[st.get(c.id)!]}）` : (c.to?.length || c.reply_to) ? `（依頼 ${(c.to?.length ? c.to : [c.reply_to]).join('・')} への返事）` : ''}：${c.text}`;
-      if (a.id) { const xs = cs.filter(c => c.item === String(a.id)); return text(xs.length ? xs.map(line).join('\n') : '書き込みはありません。'); }
+      if (a.id) { const xs = cs.filter(c => c.item === String(a.id)); await markPicked(env, repo, xs.filter(c => st.get(c.id) === 'wait').map(c => c.id)); return text(xs.length ? xs.map(line).join('\n') : '書き込みはありません。'); }
       const w = [...awaitingReply(cs)];
+      await markPicked(env, repo, w.flatMap(([, xs]) => xs.map(c => c.id)));
       return text(w.length ? w.map(([id, xs]) => `[${id}]\n${xs.map(c => '  ' + line(c)).join('\n')}`).join('\n') : '返事待ちの書き込みはありません。');
     }
     case 'reply': {
