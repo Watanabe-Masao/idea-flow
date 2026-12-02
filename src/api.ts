@@ -1,7 +1,7 @@
 // 画面の API。合言葉（ADMIN_TOKEN）が要る。書くのは基本コネクタから、画面からは差し込みと答えだけ。
 import type { Env } from './types.ts';
 import { errorJson, json, safeEqual } from './util.ts';
-import { addComment, answer, Blocked, closeThread, confirmRequest, DEFAULT_REPO, history, holdQuestion, interrupt, listTalkSeen, markTalkSeen, planView, reopenThread, syncGh } from './plan.ts';
+import { addComment, answer, Blocked, TooLong, closeThread, confirmRequest, DEFAULT_REPO, history, holdQuestion, interrupt, listTalkSeen, markTalkSeen, planView, reopenThread, syncGh } from './plan.ts';
 import { REPO_RE } from './gh.ts';
 
 const isAdmin = (req: Request, env: Env) => {
@@ -44,6 +44,7 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
     }
     return errorJson('見つかりません', 404);
   } catch (e) {
+    if (e instanceof TooLong) return errorJson(e.message, 413);
     console.error(e);
     return errorJson(e instanceof Error ? e.message : String(e), 500);
   }

@@ -400,6 +400,9 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .itag{min-height:26px;line-height:22px}
 .sheet .in{touch-action:pan-y}
 .roomv{will-change:transform}
+
+.tcount{display:block;max-width:760px;margin:0 auto 4px;text-align:right;font-size:var(--fs-xs);color:var(--mute);font-variant-numeric:tabular-nums}
+.tcount.over{color:var(--danger);font-weight:700}
 </style>
 
 <div class="wrap">
@@ -462,7 +465,12 @@ const qaOf = (x) => x.qa || [];
 const passCount = (x) => qaOf(x).filter((q) => q[1] === "合格").length;
 let REPO = ""; try { REPO = localStorage.getItem("idea-flow-repo") || ""; } catch {}
 const escAll = (o) => typeof o === "string" ? esc(o) : Array.isArray(o) ? o.map(escAll) : o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, escAll(v)])) : o;
+// 書く文の上限（サーバーの LIMITS と同じ表を /api/plan から受け取る）。上限を超えたら送らず、入力欄に残す
+let LIM = { comment: 20000, answer: 20000, inbox: 20000, question: 4000, memo: 4000, note: 4000 };
+const tlen = (t) => Array.from(t).length;
 function applyPlan(v) {
+ if (v.limits) LIM = { ...LIM, ...v.limits };
+ window.__lim = LIM; // 試験で「画面の確かめがすり抜けた」ときを作るため
  TODAY = v.today; GH = "https://github.com/" + v.repo; LAYERS = v.layers || []; QA = v.qa || {}; KINDS = v.kinds || {};
  ISS = Object.fromEntries(Object.entries(v.gh).map(([n, g]) => [n, { title: g.title, state: g.state, pr: g.pr, merged: !!g.merged_at, tasks: g.tasks }]));
  ISS_AT = v.synced_at ? new Date(v.synced_at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "まだ";
@@ -739,14 +747,16 @@ function drawRoom(scroll) {
  const closeP = CLOSING ? `<div class="compose closep"><b>このスレッドを閉じる</b>${t.blockers.length ? `<p>残っているものがあるので、まだ閉じられません。</p><ul>${t.blockers.map((b) => `<li><span class="tg ${b.k === "未回答" ? "t-q" : b.k === "要確認" ? "t-check" : "t-reply"}">${b.k}</span> ${b.text}<span class="mute">（担当 ${b.who}）</span></li>`).join("")}</ul><div class="row3"><button class="link" id="clNo">もどる</button></div>` : `${notDone.length ? `<p class="mute">まだ済んでいない項目が ${notDone.length} あります（閉じても工程の状態はそのまま）。</p>` : ""}${t.judge.length ? `<p class="mute">工程の判断待ち：${t.judge.map((x) => x.id).join("・")}</p>` : ""}<textarea id="clMemo" rows="2" placeholder="終了メモ（確かめたこと・再開の条件）"></textarea><div class="row3"><button class="btn" id="clGo">閉じる</button><button class="link" id="clNo">やめる</button></div>`}</div>` : "";
  $("#room").innerHTML = `<div class="rh"><button class="icon" id="rmBack" aria-label="一覧に戻る">‹</button><div><h2>${t.name}</h2><p>${sub}</p></div>${hdr}</div>${banner}${pin}
  <div class="msgs" id="rmMsgs"><div class="in2">${h}</div></div>
- ${closeP}<div class="compose"${CLOSING ? " hidden" : ""}>${MODE ? `<div class="mode"><span>Q${MODE} への答え</span><button id="rmMode" aria-label="答えるのをやめる">×</button></div>` : opts.length ? `<div class="mode"><label for="rmItem">送り先</label><select id="rmItem">${opts.map((x) => `<option value="${x.id}"${x.id === PICK ? " selected" : ""}>${x.id}　${x.t}${isDone(x) ? "（済み）" : ""}</option>`).join("")}</select></div>` : ""}<div class="row2"><textarea id="rmT" rows="1" placeholder="${ph}"></textarea><button class="send" id="rmGo" aria-label="送る"><svg viewBox="0 0 24 24"><path d="M3 20l18-8L3 4l2 7 9 1-9 1z"/></svg></button></div></div>`;
+ ${closeP}<div class="compose"${CLOSING ? " hidden" : ""}>${MODE ? `<div class="mode"><span>Q${MODE} への答え</span><button id="rmMode" aria-label="答えるのをやめる">×</button></div>` : opts.length ? `<div class="mode"><label for="rmItem">送り先</label><select id="rmItem">${opts.map((x) => `<option value="${x.id}"${x.id === PICK ? " selected" : ""}>${x.id}　${x.t}${isDone(x) ? "（済み）" : ""}</option>`).join("")}</select></div>` : ""}<small class="tcount" id="rmCount" hidden aria-live="polite"></small><div class="row2"><textarea id="rmT" rows="1" placeholder="${ph}"></textarea><button class="send" id="rmGo" aria-label="送る"><svg viewBox="0 0 24 24"><path d="M3 20l18-8L3 4l2 7 9 1-9 1z"/></svg></button></div></div>`;
  const ta = $("#rmT"); ta.value = draft;
- const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(140, ta.scrollHeight) + "px"; }; ta.oninput = grow; grow();
+ const lk = MODE ? "answer" : t.kind === "group" ? "comment" : "inbox";
+ const cnt = () => { const n = tlen(ta.value), max = LIM[lk], c = $("#rmCount"); if (!c) return; c.hidden = n < max * 0.8; c.textContent = `${n.toLocaleString("ja-JP")} / ${max.toLocaleString("ja-JP")}字${n > max ? "（多すぎます。分けて送ってください）" : ""}`; c.classList.toggle("over", n > max); };
+ const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(140, ta.scrollHeight) + "px"; cnt(); }; ta.oninput = grow; grow();
  const box = $("#rmMsgs"); if (scroll !== false) box.scrollTop = box.scrollHeight;
  $("#rmBack").onclick = () => history.back();
  if ($("#rmOC")) $("#rmOC").onclick = () => { if (t.closed) act("/api/thread", { thread: t.key, action: "reopen" }, "再開しました"); else { CLOSING = true; drawRoom(false); } };
  if ($("#clNo")) $("#clNo").onclick = () => { CLOSING = false; drawRoom(false); };
- if ($("#clGo")) $("#clGo").onclick = () => act("/api/thread", { thread: t.key, action: "close", memo: $("#clMemo").value.trim() }, "閉じました", () => { CLOSING = false; });
+ if ($("#clGo")) $("#clGo").onclick = () => { const memo = $("#clMemo").value.trim(), n = tlen(memo); if (n > LIM.memo) { alertRoom(`終了メモが長すぎます（${n.toLocaleString("ja-JP")}字・上限 ${LIM.memo.toLocaleString("ja-JP")}字）。閉じていません`); return; } act("/api/thread", { thread: t.key, action: "close", memo }, "閉じました", () => { CLOSING = false; }); };
  document.querySelectorAll("#room [data-confirm]").forEach((b) => b.onclick = () => act("/api/confirm", { id: +b.dataset.confirm }, "確認して対応済みにしました"));
  document.querySelectorAll("#room [data-hold]").forEach((b) => b.onclick = () => { HOLDQ = b.dataset.hold; drawRoom(false); });
  document.querySelectorAll("#room [data-hold-no]").forEach((b) => b.onclick = () => { HOLDQ = null; drawRoom(false); });
@@ -757,10 +767,13 @@ function drawRoom(scroll) {
  document.querySelectorAll("#room [data-item]").forEach((b) => b.onclick = () => open(b.dataset.item));
  document.querySelectorAll("#room [data-ans]").forEach((b) => b.onclick = () => send({ answer: b.dataset.ans, text: unesc(b.dataset.v) }, b));
  document.querySelectorAll("#room [data-free]").forEach((b) => b.onclick = () => { MODE = b.dataset.free; drawRoom(false); $("#rmT").focus(); });
- $("#rmGo").onclick = () => { const v = ta.value.trim(); if (!v) return; send(MODE ? { answer: MODE, text: v, typed: true } : { text: v, typed: true }, $("#rmGo")); };
+ $("#rmGo").onclick = () => { const v = ta.value.trim(); if (!v) return; send(MODE ? { answer: MODE, text: v, typed: true } : { text: v, typed: true }, $("#rmGo"), lk); };
 }
-async function send(o, btn) {
+async function send(o, btn, lk) {
  const t = curThread(); if (!t) return;
+ // 上限を超えた文は送らない（切って送らない）。入力欄はそのまま残す
+ const k = lk || (o.answer ? "answer" : t.kind === "group" ? "comment" : "inbox"), n = tlen(o.text);
+ if (n > LIM[k]) { const m = `長すぎます（${n.toLocaleString("ja-JP")}字・上限 ${LIM[k].toLocaleString("ja-JP")}字）。送っていません。分けて送ってください`; $("#msg").textContent = m; alertRoom(m); return; }
  if (btn) btn.disabled = true;
  try {
   if (o.answer) await post("/api/answer", { id: +o.answer, answer: o.text });

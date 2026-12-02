@@ -13,6 +13,13 @@ export const isMain = (as: string) => MAIN_NAMES.includes(as.trim());
 export const STATES: Record<string, string> = { done: '済み', doing: '進行中', review: 'レビュー待ち', plan: '予定', wait: '待ち', judge: '判断待ち', hold: '中断', date: '決まった日', stop: '中止' };
 /** 差し込み（まだどのプロジェクトにも入れていないもの）を入れるプロジェクト */
 export const INBOX = 'inbox';
+
+/** 書く文の上限（文字数＝コードポイント）。上限を超えたら切らずに断る（「上限内は全文、超えたら送らない」）。画面も同じ表で送る前に確かめる */
+export const LIMITS = { comment: 20000, answer: 20000, inbox: 20000, question: 4000, memo: 4000, note: 4000 } as const;
+export const textLen = (t: string) => Array.from(t).length;
+export class TooLong extends Error { constructor(label: string, n: number, max: number) { super(`${label}が長すぎます（${n.toLocaleString('ja-JP')}字・上限 ${max.toLocaleString('ja-JP')}字）。送っていません。分けて送ってください`); } }
+/** 上限を確かめる（切らない）。超えたら TooLong */
+export function fit(t: string, kind: keyof typeof LIMITS, label: string): string { const n = textLen(t); if (n > LIMITS[kind]) throw new TooLong(label, n, LIMITS[kind]); return t; }
 /** 種類（GitHub の Issue の型の考え方） */
 export const KINDS: Record<string, string> = { feat: '機能', fix: '不具合', research: '調査', ops: '保守・運用', check: '確認', doc: '文書', event: '日付' };
 /** 待っている相手の種類 */
@@ -113,7 +120,7 @@ export async function planView(env: Env, repo: string, opts: { sync?: boolean } 
   const comments = await listComments(env, repo);
   const threads = await listThreads(env, repo);
   const sync = await env.DB.prepare('SELECT synced_at FROM gh_sync WHERE repo = ?').bind(repo).first<{ synced_at: string }>();
-  return { repo, today: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), projects: p.projects, items, questions, comments, threads, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
+  return { repo, today: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), projects: p.projects, items, questions, comments, threads, limits: LIMITS, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
 }
 
 // ---- GitHub の写し ----
@@ -273,9 +280,9 @@ export async function interrupt(env: Env, repo: string, by: string, t: string, o
   do id = `${INBOX}-${k++}`; while (await getItem(env, repo, id));
   const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
   // 長い話は、題を1行目の短い形（60字まで）にし、全文は body に持つ（全文を切らない）
-  const full = t.trim().slice(0, 20000), line1 = full.split(/\r?\n/)[0].trim();
+  const full = fit(t.trim(), 'inbox', '差し込み'), line1 = full.split(/\r?\n/)[0].trim();
   const title = line1.length > 60 ? line1.slice(0, 60) + '…' : full.length > line1.length ? line1 + '…' : line1;
-  const it = { id, project: INBOX, ord: k, t: title, s: 'plan', from: today, owner: 'メイン', note: opts.note?.slice(0, 1000), kind: opts.kind, body: title === full ? undefined : full } as Item;
+  const it = { id, project: INBOX, ord: k, t: title, s: 'plan', from: today, owner: 'メイン', note: opts.note != null ? fit(opts.note, 'note', 'メモ') : undefined, kind: opts.kind, body: title === full ? undefined : full } as Item;
   checkItem(it);
   await writeItem(env, repo, it, by);
   await log(env, repo, by, 'item:' + id, null, it, '差し込み');
@@ -312,7 +319,7 @@ export async function ask(env: Env, repo: string, by: string, q: string, opts: {
   if (opts.item && !(await getItem(env, repo, opts.item))) throw new Error(`項目 ${opts.item} はありません`);
   const same = await env.DB.prepare('SELECT id FROM plan_questions WHERE repo = ? AND q = ? AND answered_at IS NULL').bind(repo, q.trim()).first<{ id: number }>();
   if (same) return { id: same.id, dup: true };
-  await env.DB.prepare('INSERT INTO plan_questions (repo, item, q, options, asked_by, asked_at) VALUES (?,?,?,?,?,?)').bind(repo, opts.item ?? null, q.trim().slice(0, 1000), JSON.stringify((opts.options ?? []).slice(0, 4).map(String)), by, nowIso()).run();
+  await env.DB.prepare('INSERT INTO plan_questions (repo, item, q, options, asked_by, asked_at) VALUES (?,?,?,?,?,?)').bind(repo, opts.item ?? null, fit(q.trim(), 'question', '質問'), JSON.stringify((opts.options ?? []).slice(0, 4).map(String)), by, nowIso()).run();
   { const id = opts.item ?? (q.trim().match(/^\[([\w-]+)\]/) ?? [])[1]; const it = id ? await getItem(env, repo, id) : null; if (it) await reopenIfClosed(env, repo, it.project, by, `新しい質問（[${id}]）`); }
   const r = await env.DB.prepare('SELECT MAX(id) AS id FROM plan_questions WHERE repo = ?').bind(repo).first<{ id: number }>();
   return { id: r!.id, dup: false };
@@ -322,7 +329,7 @@ export async function answer(env: Env, repo: string, id: number, text: string, b
   if (!text.trim()) throw new Error('答えが空です');
   const cur = await env.DB.prepare('SELECT * FROM plan_questions WHERE repo = ? AND id = ?').bind(repo, id).first<Record<string, unknown>>();
   if (!cur) throw new Error(`質問 ${id} はありません`);
-  await env.DB.prepare('UPDATE plan_questions SET answer = ?, answered_at = ?, answered_by = ?, seen_at = NULL WHERE repo = ? AND id = ?').bind(text.trim().slice(0, 2000), nowIso(), by, repo, id).run();
+  await env.DB.prepare('UPDATE plan_questions SET answer = ?, answered_at = ?, answered_by = ?, seen_at = NULL WHERE repo = ? AND id = ?').bind(fit(text.trim(), 'answer', '答え'), nowIso(), by, repo, id).run();
   await log(env, repo, by, 'question:' + id, cur.answer ? { answer: cur.answer } : null, { q: cur.q, answer: text.trim() }, '答え');
 }
 
@@ -353,7 +360,7 @@ export async function addComment(env: Env, repo: string, item: string, by: strin
     const r = await env.DB.prepare('SELECT item, by FROM plan_comments WHERE repo = ? AND id = ?').bind(repo, replyTo).first<{ item: string; by: string }>();
     if (!r || r.item !== item || !isOwner(r.by)) throw new Error(`依頼 ${replyTo} は [${item}] の渡辺さんの書き込みではありません`);
   }
-  await env.DB.prepare('INSERT INTO plan_comments (repo, item, by, text, at, reply_to) VALUES (?,?,?,?,?,?)').bind(repo, item, by.trim(), text.trim().slice(0, 2000), nowIso(), replyTo ?? null).run();
+  await env.DB.prepare('INSERT INTO plan_comments (repo, item, by, text, at, reply_to) VALUES (?,?,?,?,?,?)').bind(repo, item, by.trim(), fit(text.trim(), 'comment', '書き込み'), nowIso(), replyTo ?? null).run();
   // 閉じたスレッドに新しい依頼が来たら開き直す（依頼が閉じた一覧に取り残されないように）
   if (isOwner(by)) await reopenIfClosed(env, repo, it.project, by.trim(), `新しい依頼（[${item}]）`);
 }
@@ -411,7 +418,7 @@ export async function closeThread(env: Env, repo: string, thread: string, by: st
   if (pre.blockers.length) throw new Blocked(pre.blockers, '残っているものがあるので閉じられません\n' + blockText(pre.blockers));
   const cur = await env.DB.prepare('SELECT state, memo FROM talk_threads WHERE repo = ? AND thread = ?').bind(repo, thread).first<{ state: string; memo: string | null }>();
   if (cur?.state === 'closed') return;
-  const at = nowIso(), m = memo?.trim().slice(0, 2000) || null;
+  const at = nowIso(), m = memo?.trim() ? fit(memo.trim(), 'memo', '終了メモ') : null;
   await env.DB.prepare('INSERT INTO talk_threads (repo, thread, state, memo, at, by) VALUES (?,?,?,?,?,?) ON CONFLICT (repo, thread) DO UPDATE SET state = excluded.state, memo = excluded.memo, at = excluded.at, by = excluded.by').bind(repo, thread, 'closed', m, at, by).run();
   // 閉じたあとにもう一度確かめる（同じ時に別の端末から依頼・質問が入ったら開き直す）
   const post = await threadBlockers(env, repo, thread);

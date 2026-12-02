@@ -163,6 +163,35 @@ for (const k of kinds) {
     await pg.close();
   });
 
+  test(`${k}：上限を超えた書き込みは送らず、入力欄に残す。上限ちょうどは全文が残る`, async () => {
+    const { pg, errs } = await open(b!, 390);
+    await pg.locator('[data-app]').first().click(); await pg.click('[data-room="moon"]');
+    await pg.selectOption('#rmItem', 'moon-2');
+    const over = 'あ'.repeat(20000) + '超';
+    await pg.fill('#rmT', over);
+    assert.ok(await pg.locator('#rmCount.over').isVisible(), '数が赤く出る');
+    const n0 = await pg.locator('#room .m.r').count();
+    await pg.click('#rmGo');
+    await pg.waitForFunction(() => /長すぎます（20,001字・上限 20,000字）/.test(document.querySelector('#room')?.textContent ?? ''));
+    assert.equal(await pg.locator('#rmT').inputValue(), over, '入力欄に原文が残る');
+    assert.equal(await pg.locator('#room .m.r').count(), n0, '送っていない');
+    // 画面の確かめが古くても（すり抜けても）、サーバーが断り、入力欄は残る
+    await pg.evaluate('window.__lim.comment = 99999');
+    await pg.click('#rmGo');
+    await pg.waitForFunction(() => /書き込みが長すぎます/.test(document.querySelector('#room')?.textContent ?? ''));
+    assert.equal(await pg.locator('#rmT').inputValue(), over, 'サーバーが断っても原文が残る');
+    assert.equal(await pg.locator('#room .m.r').count(), n0);
+    await pg.evaluate('window.__lim.comment = 20000');
+    const just = 'い'.repeat(19999) + '末';
+    await pg.fill('#rmT', just); await pg.click('#rmGo');
+    await pg.waitForFunction(() => /に書き込みました/.test(document.querySelector('#msg')?.textContent ?? ''));
+    assert.equal(await pg.locator('#rmT').inputValue(), '', '送れたら空に');
+    const last = await pg.locator('#room .m.r .bb').last().innerText();
+    assert.equal(last.length, 20000); assert.ok(last.endsWith('末'), '末尾まで残る');
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
   for (const width of [390, 1024]) test(`${k}・${width}：時系列 → 行を押すとカード（自動の状態・種類・つながり）→ 止まり・つながり・品質項目`, async () => {
     const { pg, errs } = await open(b!, width);
     await pg.click('#t-time');
