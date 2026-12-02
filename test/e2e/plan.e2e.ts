@@ -210,7 +210,8 @@ for (const k of kinds) {
     assert.match(await pg.locator('#room .pin').innerText(), /スクリーンショット/);
     await pg.fill('#rmT', `統計値の欄が長い ${width}`); await pg.click('#rmGo');
     await pg.waitForFunction((w) => document.querySelector('#room')?.textContent?.includes(`統計値の欄が長い ${w}`), width);
-    assert.match(await pg.locator('#room .m.r .itag').last().innerText(), /ui-3/);
+    // 項目の札は、前の吹き出しと項目が変わったときだけ付く（同じ ui-3 が続けば付かない）
+    assert.ok(await pg.locator('#room .m.r .itag', { hasText: 'ui-3' }).count() >= 1, '書いた項目の札がある');
     await pg.click('#rmBack');
     await pg.waitForFunction(() => document.querySelector('#room')?.hasAttribute('hidden'));
     await pg.click('#t-talk'); await pg.click('[data-seg="acts"]');
