@@ -534,7 +534,8 @@ try { localStorage.removeItem("idea-flow-seen"); } catch {}
 // 既読は D1 に持つ（③。iPhone と PC で同じ）。値は「そのスレッドで最後に見たメッセージの時刻」（サーバーの時刻）。端末の時計は使わない
 let SEEN = {};
 const seenOf = (repo, k) => SEEN[repo + "|" + k] || "";
-async function loadSeen() { try { const xs = await api("/api/seen"); const m = {}; xs.forEach((r) => { m[r.repo + "|" + r.thread] = r.upto; }); SEEN = m; } catch {} }
+// サーバーの既読は、画面が持っている既読と合わせて「進んでいる方」を残す（遅れて届いた古い応答で巻き戻さない。サーバーも大きい方を残す）
+async function loadSeen() { try { const xs = await api("/api/seen"); xs.forEach((r) => { const k = r.repo + "|" + r.thread; if (!SEEN[k] || r.upto > SEEN[k]) SEEN[k] = r.upto; }); } catch {} }
 function markSeen(repo, k) {
  const t = MODELS[repo] && MODELS[repo].threads.find((y) => y.key === k);
  const upto = t && t.last ? t.last.at : ""; if (!upto || upto <= seenOf(repo, k)) return;
