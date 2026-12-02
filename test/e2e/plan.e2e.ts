@@ -165,8 +165,9 @@ for (const k of kinds) {
 
   test(`${k}：上限を超えた書き込みは送らず、入力欄に残す。上限ちょうどは全文が残る`, async () => {
     const { pg, errs } = await open(b!, 390);
-    await pg.locator('[data-app]').first().click(); await pg.click('[data-room="moon"]');
-    await pg.selectOption('#rmItem', 'moon-2');
+    // 閉じる試験（満月）に依頼を残さないよう、閉じない「1日の画面」で試す（ブラウザごとに同じサーバーを使う）
+    await pg.locator('[data-app]').first().click(); await pg.click('[data-room="ui"]');
+    await pg.selectOption('#rmItem', 'ui-2');
     const over = 'あ'.repeat(20000) + '超';
     await pg.fill('#rmT', over);
     assert.ok(await pg.locator('#rmCount.over').isVisible(), '数が赤く出る');
