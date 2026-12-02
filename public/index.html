@@ -481,6 +481,13 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .syncb{flex:none;border:1px solid var(--rule);background:var(--card);color:var(--mute);font:inherit;font-size:12px;font-weight:700;border-radius:var(--r-pill);min-height:36px;padding:0 10px;cursor:pointer;font-variant-numeric:tabular-nums;white-space:nowrap}
 .syncb.err{color:var(--danger);border-color:var(--danger);background:var(--danger-soft)}
 .syncb.busy{opacity:.7}
+/* ---- 工程の流れ：系統（つながりのあるものだけ線でつなぐ） ---- */
+.lane{margin:0 0 18px}
+.lane-h{font-size:13.5px;margin:4px 2px 8px;color:var(--ink)}.lane-h .mute{font-weight:500;margin-left:4px}
+.lane.solo .rm-i::before{display:none}
+.lane.solo .rm-node{font-size:15px}
+.rm-pre{grid-column:1/-1;font-size:12px;color:var(--mute);line-height:1.4}
+.rm-hint{font-size:12.5px;margin:-6px 2px 14px}
 </style>
 
 <div class="wrap">
@@ -1058,13 +1065,13 @@ function steps() {
  const cnt = (k) => work.filter((p) => st[p.id] === k).length;
  let h = `<div class="rm-head"><div class="rm-row"><b>工程の進み</b><span><b>${done}</b> / ${work.length}</span></div><div class="rm-bar"><i style="width:${work.length ? done / work.length * 100 : 0}%"></i></div>
  <p class="mute rm-sum">進行中 ${cnt("doing")}・判断待ち ${cnt("judge")}・停止中 ${cnt("stop")}・条件未設定 ${cnt("none")}　<span>（済み＝完了条件がすべて済み。条件 0 件は済みにしない）</span></p>
- <div class="rm-tools"><button class="link" id="rmAllOpen">全部ひらく</button><button class="link" id="rmAllClose">全部たたむ</button></div></div><ol class="rm">`;
- work.forEach((p, i) => {
+ <div class="rm-tools"><button class="link" id="rmAllOpen">全部ひらく</button><button class="link" id="rmAllClose">全部たたむ</button></div></div>`;
+ const li = (p, i, pre, solo) => {
   const k = st[p.id], o = isOpen(p), nums = issNums(p.issue);
   const now = p.goals.filter((g) => g[1] === "doing");
   const gd = gdone(p);
-  h += `<li class="rm-i rm-${k}"><div class="rm-node" aria-hidden="true">${k === "done" ? "✓" : String(i + 1).padStart(2, "0")}</div><div class="rm-card${o ? " open" : ""}">
-  <button class="rm-top" data-rmp="${p.id}" aria-expanded="${o}"><span class="rm-st">${PSTATE[k][1]} ${PSTATE[k][0]}</span><span class="rm-n">${p.goals.length ? `${gd}/${p.goals.length}` : ""}</span><span class="rm-chev">${o ? "▴" : "▾"}</span><b class="rm-name">${p.name}</b>
+  const o2 = `<li class="rm-i rm-${k}"><div class="rm-node" aria-hidden="true">${k === "done" ? "✓" : solo ? PSTATE[k][1] : String(i + 1).padStart(2, "0")}</div><div class="rm-card${o ? " open" : ""}">
+  <button class="rm-top" data-rmp="${p.id}" aria-expanded="${o}"><span class="rm-st">${PSTATE[k][1]} ${PSTATE[k][0]}</span><span class="rm-n">${p.goals.length ? `${gd}/${p.goals.length}` : ""}</span><span class="rm-chev">${o ? "▴" : "▾"}</span><b class="rm-name">${p.name}</b>${pre.length ? `<span class="rm-pre">前：${pre.map((q) => q.name).join("・")}</span>` : ""}
   ${o && now.length ? `<span class="rm-now">${now.map((g) => `<span>◉ ${g[0]}</span>`).join("")}<small>いま取り組んでいる完了条件</small></span>` : ""}
   ${o && k === "judge" ? `<span class="rm-why">判断待ち：${p.items.filter((x) => x.s === "judge").map((x) => x.t).slice(0, 2).join("／")}</span>` : ""}
   ${o && k === "stop" ? `<span class="rm-why">止まっている：${p.items.filter((x) => x.s === "hold").map((x) => x.t).slice(0, 2).join("／")}</span>` : ""}
@@ -1073,8 +1080,20 @@ function steps() {
    <div class="rm-meta">${nums.length ? nums.map((n) => `<a class="gl" href="${GH}/issues/${n}" target="_blank" rel="noopener">#${n}${taskCount(n) ? `（${taskCount(n)}）` : ""}</a>`).join("") : ""}<span class="mute">項目 ${p.items.length}（済み ${p.items.filter((x) => x.s === "done").length}）</span><button class="link" data-rm-talk="${p.id}">スレッドを開く</button></div>
    <div class="st-list">${p.items.filter((x) => x.s !== "done").map((x) => `<button class="st-row" data-id="${x.id}"><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span><span class="st-t">${x.t}</span></button>`).join("")}</div></div>` : ""}
   </div></li>`;
- });
- h += `</ol>`;
+  return o2; };
+ // 系統（ux-3b、渡辺さん 12/2）：前後のつながりがあるプロジェクトだけを一本の線でつなぐ。つながりの無いプロジェクトは切り離す。
+ // つながり＝プロジェクトの after（明示）＋プロジェクトをまたぐ項目の deps（今あるデータから。正本は増やさない）
+ const ids = new Set(work.map((p) => p.id)), pre = Object.fromEntries(work.map((p) => [p.id, new Set((p.after || []).filter((x) => ids.has(x) && x !== p.id))]));
+ work.forEach((p) => p.items.forEach((x) => x.deps.forEach((d) => { if (d.proj && d.proj.id !== p.id && ids.has(d.proj.id)) pre[p.id].add(d.proj.id); })));
+ const par = Object.fromEntries(work.map((p) => [p.id, p.id])), find = (x) => par[x] === x ? x : (par[x] = find(par[x]));
+ work.forEach((p) => pre[p.id].forEach((q) => { par[find(p.id)] = find(q); }));
+ const groups = {}; work.forEach((p, i) => (groups[find(p.id)] = groups[find(p.id)] || []).push(p));
+ const topo = (ps) => { const left = new Set(ps.map((p) => p.id)), out = []; while (left.size) { const next = ps.filter((p) => left.has(p.id) && [...pre[p.id]].every((q) => !left.has(q))); const pick = next.length ? next[0] : ps.find((p) => left.has(p.id)); out.push(pick); left.delete(pick.id); } return out; };
+ const byId = Object.fromEntries(work.map((p) => [p.id, p]));
+ const lanesL = Object.values(groups).filter((g) => g.length > 1).map(topo), solos = Object.values(groups).filter((g) => g.length === 1).map((g) => g[0]);
+ lanesL.forEach((g) => { h += `<section class="lane"><h3 class="lane-h">つながっている工程 <span class="mute">${g.length}・${g.filter((p) => st[p.id] === "done").length} 済み</span></h3><ol class="rm">${g.map((p, i) => li(p, i, [...pre[p.id]].map((q) => byId[q]), false)).join("")}</ol></section>`; });
+ if (solos.length) h += `<section class="lane solo"><h3 class="lane-h">ほかとつながっていない工程 <span class="mute">${solos.length}</span></h3><ol class="rm">${solos.map((p) => li(p, 0, [], true)).join("")}</ol></section>`;
+ if (!lanesL.length && solos.length > 1) h += `<p class="mute rm-hint">前後のつながりは、項目の「つながり」か、プロジェクトの after（メインがコネクタで）で決まります。</p>`;
  if (inbox) {
   const xs = inbox.items.filter((x) => !["done", "stop"].includes(x.s)), hot = xs.filter((x) => x.s === "judge" || x.ball).length;
   h += `<details class="rm-inbox"${OPENP.has("inbox") ? " open" : ""}><summary><span>未振り分け・差し込み</span><span class="pill ${xs.length ? "p-wait" : "p-done"}">${xs.length}</span>${hot ? `<span class="pill p-judge">急ぎ ${hot}</span>` : ""}</summary><p class="mute">工程に振り分ける前の話。振り分けると、その工程に移る。</p>${xs.map((x) => `<button class="st-row" data-id="${x.id}"><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span><span class="st-t">${x.t}<br><span class="mute" style="font-size:12px">${x.from ? md(x.from) : ""}${x.kind && KINDS[x.kind] ? "・" + KINDS[x.kind] : ""}</span></span></button>`).join("") || `<p class="mute">ありません</p>`}</details>`;

@@ -26,7 +26,9 @@ export const KINDS: Record<string, string> = { feat: '機能', fix: '不具合',
 export const WAITS: Record<string, string> = { human: '人の判断', device: '実機での確認', data: 'データ（貼り付け・たまるのを待つ）', date: '決まった日', work: 'ほかの作業' };
 
 export type Goal = [string, 'done' | 'doing' | 'todo'];
-export type Project = { id: string; ord: number; name: string; issue?: string; goals: Goal[] };
+export type Project = { id: string; ord: number; name: string; issue?: string; goals: Goal[];
+  /** このプロジェクトの前に済ませるプロジェクト（工程の流れで同じ系統にまとめる）。項目どうしのつながり（deps）がプロジェクトをまたぐときも同じ系統になる */
+  after?: string[] };
 export type Prem = { t: string; moved?: boolean; asked?: boolean; note?: string };
 export type Item = {
   id: string; project: string; ord: number; t: string; s: string;
@@ -227,6 +229,19 @@ export async function setProject(env: Env, repo: string, as: string, id: string,
   const next = { ...(cur ?? { name: '', goals: [] }), ...patch } as Record<string, unknown>;
   if (!next.name) throw new Error('name（プロジェクトの名前）が要ります');
   if (!Array.isArray(next.goals) || !(next.goals as unknown[]).every(g => Array.isArray(g) && ['done', 'doing', 'todo'].includes(String((g as unknown[])[1])))) throw new Error('goals は [[文, done|doing|todo], …]');
+  if (next.after != null) {
+    if (!Array.isArray(next.after) || !(next.after as unknown[]).every(x => typeof x === 'string')) throw new Error('after はプロジェクトの id の並び（["wpe0"] など）');
+    const after = [...new Set(next.after as string[])];
+    if (after.includes(id)) throw new Error('after に自分は入れられません');
+    const ps = (await env.DB.prepare('SELECT id, data FROM plan_projects WHERE repo = ?').bind(repo).all<{ id: string; data: string }>()).results;
+    const ids = new Set(ps.map(p => p.id));
+    const miss = after.filter(x => !ids.has(x)); if (miss.length) throw new Error(`プロジェクト ${miss.join('・')} はありません`);
+    // 前後の決まりは輪にしない（必ず先に済ませるものが、回って自分に戻らない）
+    const g = new Map(ps.map(p => [p.id, (JSON.parse(p.data).after ?? []) as string[]])); g.set(id, after);
+    const seen = new Set<string>(), walk = (x: string): boolean => { if (x === id) return true; if (seen.has(x)) return false; seen.add(x); return (g.get(x) ?? []).some(walk); };
+    if (after.some(walk)) throw new Error(`after が輪になります（${id} の前に、${id} のあとのものが入る）`);
+    next.after = after.length ? after : undefined;
+  }
   const ord = Number(next.ord ?? 0); delete next.ord;
   await env.DB.prepare(`INSERT INTO plan_projects (repo, id, ord, data, updated_at, updated_by) VALUES (?,?,?,?,?,?)
     ON CONFLICT(repo, id) DO UPDATE SET ord=excluded.ord, data=excluded.data, updated_at=excluded.updated_at, updated_by=excluded.updated_by`).bind(repo, id, ord, JSON.stringify(clean(next)), nowIso(), as).run();

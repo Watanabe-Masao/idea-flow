@@ -25,7 +25,7 @@ const ACTIONS: Record<string, string> = {
   today: '今日見るもの：判断待ち・レビュー待ち・期限が近い・前提が動いた。args: repo?',
   set: `項目を書き換える。args: as, id, 書く欄（null で消す）, memo?（メモ欄に書く。ほかの欄と一緒でもよい）, note?（履歴に残す理由。ほかの欄が無いときはメモ欄に書く）, repo?。メイン以外は ${THREAD_FIELDS.join('・')} だけ`,
   add: '項目を足す（メインだけ）。args: as, project, item（t は必須。id を省くと「プロジェクト-番号」）, note?, repo?',
-  project: 'プロジェクトを足す・書き換える（メインだけ）。args: as, id, name?, issue?, goals?（[[文, done|doing|todo]]）, ord?, note?, repo?',
+  project: 'プロジェクトを足す・書き換える（メインだけ）。args: as, id, name?, issue?, goals?（[[文, done|doing|todo]]）, ord?, after?（このプロジェクトの前に済ませるプロジェクトの id の並び。工程の流れで同じ系統につながる。輪になると断る。[] で外す）, note?, repo?',
   meta: '品質項目（qa）・層（layers）を書き換える（メインだけ）。args: as, key, data, note?, repo?',
   import: '工程をまとめて入れ直す（メインだけ。最初の取り込み用。前のものは履歴に残る）。args: as, projects, qa?, layers?, repo?',
   interrupt: '差し込み（作業の合間に入った話）を残す（メインだけ）。args: as, t, note?, kind?, pause?（止めた項目の id。中断にして、何のために止めたかを残す）, repo?',
