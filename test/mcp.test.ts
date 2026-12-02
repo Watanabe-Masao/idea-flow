@@ -168,3 +168,21 @@ test('MCP：pin で主要・止めるを書け、read に印、next は止めた
     assert.match((await call(env, 'next')).text, /根拠：主要を進める（満月の物語）/);
   } finally { undo(); }
 });
+
+test('MCP：impact は書かずに差、propose は承認依頼、today に承認済み・未反映、apply で反映', async () => {
+  const undo = fakeGitHub();
+  try {
+    const env = fakeEnv();
+    await call(env, 'import', { as: 'メイン', ...SEED });
+    await call(env, 'add', { as: 'メイン', project: 'moon', item: { id: 'a', t: '素材を集める' } });
+    const ch = [{ op: 'set', id: 'a', patch: { prio: 'high' } }];
+    assert.match((await call(env, 'impact', { changes: ch })).text, /\[a\] 素材を集める：prio （無し） → high/);
+    const p = (await call(env, 'propose', { as: 'メイン', t: '素材を先に', changes: ch })).text;
+    const id = Number(p.match(/Q(\d+)/)![1]);
+    assert.match((await call(env, 'questions', { as: '調査' })).text, new RegExp(`承認 Q${id} \\[提案\\] 素材を先に`));
+    await call(env, 'answer', { as: 'メイン', id, answer: '承認する（渡辺さん）' });
+    assert.match((await call(env, 'today')).text, /承認された提案（まだ反映していない、1）/);
+    assert.match((await call(env, 'apply', { as: 'メイン', id })).text, /反映しました/);
+    assert.match((await call(env, 'read', { id: 'a' })).text, /優先度：高/);
+  } finally { undo(); }
+});

@@ -2,6 +2,7 @@
 // 道具は idea_flow ひとつ（action と args）。会話は始めた時点の道具の一覧を使い続けるので、入口の形は変えず、action を足す・替える。
 import type { Env } from './types.ts';
 import { safeEqual } from './util.ts';
+import { applyProposal, impact, propose, type Change } from './propose.ts';
 import { REPO_RE } from './gh.ts';
 import { addComment, addItem, blockerText, PRIOS, pinProject, checkCard, fit, markPicked, replyIds, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
 
@@ -28,6 +29,9 @@ const ACTIONS: Record<string, string> = {
   add: '項目を足す（メインだけ）。args: as, project, item（t は必須。id を省くと「プロジェクト-番号」）, note?, repo?',
   project: 'プロジェクトを足す・書き換える（メインだけ）。args: as, id, name?, issue?, goals?（[[文, done|doing|todo]]）, ord?, after?（このプロジェクトの前に済ませるプロジェクトの id の並び。工程の流れで同じ系統につながる。輪になると断る。[] で外す）, entry?（着手条件。goals と同じ形 [[文, done|todo]]。満たすまで項目を進行中にできない。[] で外す）, note?, repo?',
   pin: 'プロジェクトのピン（渡辺さんが決めたときだけ。メインが代わりに書く）。args: as, id, pin（main＝主要：着手候補で、これとこれの前に済ませるものを先に。1つだけで、新しく付けると前の主要は外れる／stop＝今は意図的に止める：着手候補に出さず、進行中にするのを断る／null＝外す）, why?（理由）, repo?',
+  impact: '影響評価（書かない）：工程を変える前に、変える中身を重ねて「変える前と後」を比べる（着手候補・止まり・プロジェクトの状態と系統・日付のぶつかり）。args: changes（[{op:"set", id, patch} | {op:"add", project, item} | {op:"project", id, patch}]）, repo?',
+  propose: '起案（メインだけ）：工程を変える提案を、影響評価をつけて渡辺さんへ承認依頼で出す。差し込みの振り分け・日付や順番の入れ替え・つながりや着手条件の変更など、進行中の工程に響く変更はこれを通す。args: as, t（何を変えるか一言）, changes（impact と同じ）, why?（なぜ変えるか）, item?（もとの差し込みなど）, repo?',
+  apply: '反映（メインだけ）：承認された提案を工程に書く。承認のあとに工程が動いて影響が変わっていたら書かずに断る（出し直す）。args: as, id（質問の番号）, repo?',
   meta: '品質項目（qa）・層（layers）を書き換える（メインだけ）。args: as, key, data, note?, repo?',
   import: '工程をまとめて入れ直す（メインだけ。最初の取り込み用。前のものは履歴に残る）。args: as, projects, qa?, layers?, repo?',
   interrupt: '差し込み（作業の合間に入った話）を残す（メインだけ）。args: as, t, note?, kind?, pause?（止めた項目の id。中断にして、何のために止めたかを残す）, repo?',
@@ -61,7 +65,7 @@ type VItem = View['items'][number];
 const md = (d?: string) => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
 const when = (x: VItem) => x.mile ? md(x.mile) : x.from ? (x.to && x.to !== x.from ? `${md(x.from)}〜${md(x.to)}` : md(x.from)) : x.later ? '来年・未定' : '時期なし';
 const st = (x: VItem) => `${STATES[x.eff] ?? x.eff}${x.eff !== x.s ? `（自動：${x.why}。手の状態は ${STATES[x.s]}）` : ''}`;
-const qline = (q: View['questions'][number]) => `- ${q.kind === 'approve' ? '承認 ' : ''}Q${q.id}${q.item ? ` [${q.item}]` : ''} ${q.q}${q.options.length ? `（${q.options.join('／')}${q.rec ? `・勧め ${q.rec}` : ''}）` : ''}${q.hold_until && !q.answer ? `［保留・再確認 ${q.hold_until}］` : ''}　聞いた ${q.asked_by}・${q.asked_at.slice(5, 16).replace('T', ' ')} UTC${q.answer ? `\n    答え：${q.answer}（${q.answered_at!.slice(5, 16).replace('T', ' ')} UTC）` : ''}`;
+const qline = (q: View['questions'][number]) => `- ${q.kind === 'approve' ? '承認 ' : ''}Q${q.id}${q.item ? ` [${q.item}]` : ''} ${q.q}${q.options.length ? `（${q.options.join('／')}${q.rec ? `・勧め ${q.rec}` : ''}）` : ''}${q.hold_until && !q.answer ? `［保留・再確認 ${q.hold_until}］` : ''}${q.proposal ? (q.applied_at ? '［提案・反映済み］' : q.answer && /^承認/.test(q.answer) ? '［提案・承認済み・未反映 → action="apply"］' : '［提案］') : ''}　聞いた ${q.asked_by}・${q.asked_at.slice(5, 16).replace('T', ' ')} UTC${q.answer ? `\n    答え：${q.answer}（${q.answered_at!.slice(5, 16).replace('T', ' ')} UTC）` : ''}`;
 const line = (x: VItem) => `- [${x.id}] ${x.t}　${st(x)}・${when(x)}${x.kind ? `・${KINDS[x.kind]}` : ''}${x.owner ? `・担当 ${x.owner}` : ''}${x.ref ? `・${x.ref}` : ''}${x.wait && x.eff !== 'done' ? `\n    待っている：${WAITS[x.wait[0]]}（${x.wait[1]}）` : ''}${x.ask && x.eff !== 'done' ? `\n    お願い：${x.ask}` : ''}${x.merged?.length ? `\n    PR #${x.merged.join('・#')} がマージされた（項目を書いたあと）` : ''}${['plan', 'wait', 'judge'].includes(x.eff) && x.blockers?.some(b => b.kind === 'dep') ? `\n    始められない：${x.blockers.filter(b => b.kind === 'dep').map(blockerText).join('、')}` : ''}${x.paused ? `\n    中断：${x.paused.why ?? ''}${x.paused.for ? `（[${x.paused.for}]）` : ''}` : ''}`;
 
 function detail(v: View, x: VItem) {
@@ -161,6 +165,8 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       // メインが読んだ印（画面の「メイン未確認」が「返事待ち」に変わる）
       await markPicked(env, repo, wait.flatMap(([, cs]) => cs.map(c => c.id)));
       if (wait.length) out.unshift(`■ 渡辺さんからの書き込み（返事待ち、${wait.length}）\n${wait.map(([id, cs]) => { const x = v.items.find(y => y.id === id); return `- [${id}] ${x?.t ?? ''}\n${cs.map(c => `    依頼 ${c.id}・渡辺さん（${c.at.slice(5, 16).replace('T', ' ')} UTC）：${c.text}`).join('\n')}`; }).join('\n')}\n（action="reply" で返事。reply_to に依頼の番号を入れると、その依頼だけへの返事になる）`);
+      const toApply = qs.filter(q => q.proposal && !q.applied_at && q.answer && /^承認/.test(q.answer));
+      if (toApply.length) out.unshift(`■ 承認された提案（まだ反映していない、${toApply.length}）\n${toApply.map(qline).join('\n')}\n（action="apply" で反映）`);
       if (fresh.length) out.unshift(`■ 渡辺さんの答え（まだ読んでいない、${fresh.length}）\n${fresh.map(qline).join('\n')}\n（action="questions" を as="メイン" で読むと「読んだ」になる）`);
       if (open.length) out.push(`■ 渡辺さんへの質問（答え待ち、${open.length}）\n${open.map(qline).join('\n')}`);
       return text(out.length ? out.join('\n\n') : '今日見るものはありません。');
@@ -190,6 +196,18 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       const pin = a.pin == null || a.pin === '' ? null : String(a.pin) as 'main' | 'stop';
       await pinProject(env, repo, as, String(a.id ?? ''), pin, a.why ? String(a.why) : undefined);
       return text(`${pin === 'main' ? '主要にしました' : pin === 'stop' ? '止めました' : 'ピンを外しました'}：プロジェクト ${a.id}`);
+    }
+    case 'impact': {
+      const im = await impact(env, repo, (a.changes ?? []) as Change[]);
+      return text(im.text);
+    }
+    case 'propose': {
+      const r = await propose(env, repo, as, String(a.t ?? ''), (a.changes ?? []) as Change[], { why: a.why ? String(a.why) : undefined, item: a.item ? String(a.item) : undefined });
+      return text(`提案を出しました（Q${r.id}、承認待ち）。承認されたら action="apply" id=${r.id}\n\n${r.impact.text}`);
+    }
+    case 'apply': {
+      const r = await applyProposal(env, repo, as, Number(a.id));
+      return text(`反映しました：Q${a.id}（${r.changes} 件）`);
     }
     case 'meta':
       await setMeta(env, repo, as, String(a.key ?? ''), a.data, note);
