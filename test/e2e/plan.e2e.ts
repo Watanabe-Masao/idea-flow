@@ -274,6 +274,12 @@ for (const k of kinds) {
     assert.match(await pg.locator('#talk').innerText(), /保存済み・メイン未確認/);
     assert.ok(await pg.locator('.copyb[data-copy*="[ui-3]"]').count() >= 1, 'ui-3 の一言をコピーできる');
     await pg.click('#t-stop'); assert.match(await pg.locator('#kpis').innerText(), /レビュー待ち/);
+    // 止まり：理由・解除条件・次の対応者。自分が動けば進むものと、待っていれば進むものを分ける
+    const sb = await pg.locator('#stop-body').innerText();
+    assert.match(sb, /あなたが動けば進む[\s\S]*実機で見る：ひと目[\s\S]*止まっている理由[\s\S]*実機での確認[\s\S]*解除条件[\s\S]*気になる所をスクリーンショットで[\s\S]*次の対応者[\s\S]*渡辺さん[\s\S]*待っていれば進む/);
+    const wtSec = sb.split('待っていれば進む')[1];
+    assert.match(wtSec, /CI の見直し[\s\S]*渡辺さんの対応は不要/);
+    assert.doesNotMatch(wtSec.split('マージされた')[0], /実機で見る：ひと目/, '自分の番は待ちの欄に入らない');
     for (const t of ['stop', 'link', 'qa']) { await pg.click('#t-' + t); assert.ok(await pg.locator('#v-' + t).isVisible()); }
     const over = await pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(over <= 0, `横にはみ出していない（${over}px）`);

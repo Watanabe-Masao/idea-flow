@@ -471,6 +471,10 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .rm-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12.5px;margin:4px 0 6px}
 .rm-inbox{margin-top:10px;background:var(--card);border:1px solid var(--rule);border-radius:var(--r-lg);padding:4px 14px}
 .rm-inbox summary{display:flex;gap:8px;align-items:center;min-height:48px;cursor:pointer;font-weight:700}
+
+/* ---- 止まり（ux-4）：理由・解除条件・次の対応者 ---- */
+.stopc .sdl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:6px 0 4px;font-size:13.5px;line-height:1.5}
+.stopc dt{color:var(--mute);font-size:12px;font-weight:700;white-space:nowrap;padding-top:1px}.stopc dd{margin:0;overflow-wrap:anywhere}
 </style>
 
 <div class="wrap">
@@ -624,6 +628,20 @@ const appAv = (r) => short(r).split(/[-_]/).filter(Boolean).map((w) => w[0]).joi
 const isDone = (x) => ["done", "stop"].includes(x.s);
 const MAINNOTE = "トークのメインの部屋から";
 
+/* 次に誰が動くか（ux-4）。ホームと止まりで同じ決め方を使う（画面ごとに別の決め方をしない）。
+   me＝渡辺さんが動けば進む／ai＝メイン・ほかのスレッド・CI が動けば進む／date＝日付が来れば進む／data＝データがたまれば進む */
+function actorOf(x) {
+ const w = x.wait || [];
+ if (x.s === "judge" || w[0] === "human") return { who: "me", label: "渡辺さん", how: "決める" };
+ if (w[0] === "device") return { who: "me", label: "渡辺さん", how: "実機で確かめる" };
+ if (x.ball && !["done", "stop"].includes(x.s)) return { who: "me", label: "渡辺さん", how: x.ball === "date" ? "日付が来たら動く" : x.ball === "after" ? "ほかの作業のあとで動く" : "動く" };
+ if (w[0] === "data") return { who: "data", label: w[1] || "データ", how: "データがたまる・届く" };
+ if (w[0] === "date") return { who: "date", label: x.mile ? md(x.mile) : w[1] || "日付", how: "日付が来る" };
+ if (x.s === "hold") return { who: "ai", label: "メイン", how: "差し込みが済んだら戻す" };
+ if (w[0] === "work") return { who: "ai", label: w[1] || "ほかの作業", how: "作業が済む" };
+ return { who: "ai", label: x.owner || "メイン", how: "進める" };
+}
+
 /* ひとつのリポジトリの /api/plan（エスケープ済み）から、スレッドと対応を組み立てる */
 function model(v) {
  const repo = unesc(v.repo);
@@ -680,7 +698,7 @@ function model(v) {
  reqs.filter((r) => r.st !== "done" && byId[r.c.item]).forEach((r) => acts.push(r.st === "wait" ? { kind: r.c.picked_at ? "reply" : "new", repo, thread: tOf(r.c.item), item: r.c.item, title: r.c.text, who: "メイン", mine: false, at: r.c.at, when: r.c.picked_at ? `メインが読んだ ${ago(r.c.picked_at)}` : "書いた " + ago(r.c.at), req: r.c.id } : { kind: "check", repo, thread: tOf(r.c.item), item: r.c.item, title: r.c.text, who: "渡辺さん", mine: true, at: r.c.at, when: "返事あり" }));
  items.filter((x) => x.project !== "inbox" && x.s === "judge").forEach((x) => acts.push({ kind: "judge", repo, thread: tOf(x.id), item: x.id, title: x.t, who: x.owner || "", mine: x.owner === "渡辺さん" || !!x.ball || (x.wait && x.wait[0] === "human"), at: x.mile || x.due || x.from || "", when: x.mile ? md(x.mile) : x.due ? "期限 " + md(x.due) : whenOf(x) }));
  // 待っている相手（工程の状態）：渡辺さん・端末なら「あなたの番」、ほかの作業・日付・データなら「待っていれば進む」
- items.filter((x) => x.project !== "inbox" && x.wait && !isDone(x) && x.s !== "judge" && !x.ball).forEach((x) => { const me = ["human", "device"].includes(x.wait[0]); acts.push({ kind: me ? "mewait" : "wait", repo, thread: tOf(x.id), item: x.id, title: x.t, who: x.wait[1], mine: me, at: x.mile || x.due || x.to || x.from || "", when: `${W[x.wait[0]] || ""}${x.mile ? `・${md(x.mile)}` : ""}` }); });
+ items.filter((x) => x.project !== "inbox" && x.wait && !isDone(x) && x.s !== "judge" && !x.ball).forEach((x) => { const me = actorOf(x).who === "me"; acts.push({ kind: me ? "mewait" : "wait", repo, thread: tOf(x.id), item: x.id, title: x.t, who: x.wait[1], mine: me, at: x.mile || x.due || x.to || x.from || "", when: `${W[x.wait[0]] || ""}${x.mile ? `・${md(x.mile)}` : ""}` }); });
  items.filter((x) => x.project !== "inbox" && x.ball && !isDone(x) && x.s !== "judge").forEach((x) => acts.push({ kind: "ball", repo, thread: tOf(x.id), item: x.id, title: x.ask || x.t, who: "渡辺さん", mine: true, at: x.due || x.mile || x.from || "", when: [BALL[x.ball], x.due ? "期限 " + md(x.due) : ""].filter(Boolean).join("・") }));
  return { repo, v, threads, acts, byId };
 }
@@ -1054,21 +1072,24 @@ function steps() {
 
 /* 止まっている所 */
 function stop() {
- const order = ["human", "device", "data", "work", "date"];
- const desc = { human: "決めれば先へ進むもの。上ほど、その先で止まっている工程が多い。", device: "渡辺さんの端末で見てもらうもの。", data: "貼ってもらう・たまるのを待つもの。", work: "ほかのスレッドや CI の作業を待っているもの。", date: "日付が来たら動くもの。" };
- let h = "";
+ // 止まっているもの＝待ちがある・判断待ち・中断・前の工程が済まずに始められない（始める日が来ているもの）
+ const depWait = (x) => x.deps.filter((d) => !["done", "stop"].includes(d.s));
+ const blocked = ALL.filter((x) => !["done", "stop"].includes(x.s) && x.project !== "inbox" && (x.wait || x.s === "judge" || x.s === "hold" || (x.s === "plan" && x.from && x.from <= TODAY && depWait(x).length)));
+ const since = (x) => { if (!x.updated_at) return ""; const d = Math.round((Date.now() - Date.parse(x.updated_at)) / 864e5); return d <= 0 ? "今日から" : `${d}日前から`; };
+ const why = (x) => x.s === "judge" ? `判断待ち${x.wait ? `：${x.wait[1]}` : ""}` : x.s === "hold" ? `中断：${x.paused && x.paused.why ? x.paused.why : "差し込みのため"}` : x.wait ? `${W[x.wait[0]]}：${x.wait[1]}` : `前の工程：${depWait(x).map((d) => d.t).join("、")}`;
+ const unblock = (x, a) => { const dw = depWait(x); const parts = []; if (x.ask && a.who === "me") parts.push(x.ask); else parts.push(`${a.label}が${a.how}`); if (dw.length && !x.wait) parts.push(`前の工程が済む（${dw.map((d) => d.id).join("・")}）`); return parts.join("／"); };
+ const card = (x) => { const a = actorOf(x); return `<button class="item stopc" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div>
+  <dl class="sdl"><dt>止まっている理由</dt><dd>${why(x)}</dd><dt>解除条件</dt><dd>${unblock(x, a)}</dd><dt>次の対応者</dt><dd>${a.label}${a.who === "me" ? "" : `<span class="mute">（渡辺さんの対応は不要）</span>`}</dd></dl>
+  <small>${[x.proj.name, since(x), x.blocks.length ? `後ろで ${x.blocks.length} 件が待っている` : "", x.due ? `期限 ${md(x.due)}` : ""].filter(Boolean).join("・")}</small></button>`; };
+ const order = (xs) => xs.sort((p, q) => q.blocks.length - p.blocks.length || String(p.due || p.mile || p.to || "").localeCompare(String(q.due || q.mile || q.to || "")));
+ const me = order(blocked.filter((x) => actorOf(x).who === "me")), wt = order(blocked.filter((x) => actorOf(x).who !== "me"));
+ let h = `<div class="grp"><h2><span class="pill p-judge">あなたが動けば進む</span> <span class="mute" style="font-size:14px">${me.length}</span></h2><p>決める・実機で確かめる・お願いされていること。後ろで待っている工程が多い順。</p><div class="list">${me.map(card).join("") || `<p class="mute">ありません</p>`}</div></div>`;
+ h += `<div class="grp"><h2><span class="pill p-wait">待っていれば進む</span> <span class="mute" style="font-size:14px">${wt.length}</span></h2><p>メイン・ほかのスレッド・CI の作業、日付、データを待っているもの。渡辺さんの対応は不要。</p><div class="list">${wt.map(card).join("") || `<p class="mute">ありません</p>`}</div></div>`;
+ // 見直しの合図（止まっているかどうかとは別）
  const grp = (title, pill, desc, xs, sub) => xs.length ? `<div class="grp"><h2><span class="pill ${pill}">${title}</span> <span class="mute" style="font-size:14px">${xs.length}</span></h2><p>${desc}</p><div class="list">${xs.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div><small>${sub(x)}</small></button>`).join("")}</div></div>` : "";
- h += grp("マージ済み", "p-doing", "関係する PR が、項目を最後に書いたあとにマージされた。状態を見直す。", merged, (x) => `PR #${x.merged.join("・#")}`);
- h += grp("中断", "p-wait", "差し込みのために止めたもの。差し込みが済んだら戻る。", held, (x) => x.paused ? `止めた理由：${x.paused.why || ""}` : "");
- if (stale.length) {
-  h += `<div class="grp"><h2><span class="pill p-doing">⚠</span>前提が動いた（確かめ直し）</h2><p>止まっている間に、頼りにしていたものが変わった工程。止まっている長さではなく、前提の変化で見つける。</p><div class="list">${stale.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div><small>${x.prem.filter((p) => p.moved && !p.asked).map((p) => p.t + (p.note ? "　→ " + p.note : "")).join("／")}</small></button>`).join("")}</div></div>`;
- }
- for (const k of order) {
-  const xs = stopped.filter((x) => x.wait[0] === k).sort((a, b) => b.blocks.length - a.blocks.length);
-  if (!xs.length) continue;
-  h += `<div class="grp"><h2>${W[k]} <span class="mute" style="font-size:14px">${xs.length}</span></h2><p>${desc[k]}</p><div class="list">${xs.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div><small>待っている相手：${x.wait[1]}${x.blocks.length ? `　・　この先で止まる工程 ${x.blocks.length}` : ""}　・　${x.proj.name}</small></button>`).join("")}</div></div>`;
- }
- if (asked.length) h += `<div class="grp"><h2><span class="pill p-plan">↻</span>確かめ直しを頼んだもの <span class="mute" style="font-size:14px">${asked.length}</span></h2><p>前提が動いたので、確かめ直しを頼んである工程。答えが来たら消える。</p><div class="list">${asked.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div><small>${x.prem.filter((p) => p.asked).map((p) => p.asked).join("／")}</small></button>`).join("")}</div></div>`;
+ h += grp("マージされた・状態を見直す", "p-doing", "関係する PR が、項目を最後に書いたあとにマージされた（PR のマージだけでは済みにしない）。", merged, (x) => `PR #${x.merged.join("・#")}`);
+ h += grp("⚠ 前提が動いた（確かめ直し）", "p-doing", "止まっている間に、頼りにしていたものが変わった工程。", stale, (x) => x.prem.filter((p) => p.moved && !p.asked).map((p) => p.t + (p.note ? "　→ " + p.note : "")).join("／"));
+ h += grp("↻ 確かめ直しを頼んだもの", "p-plan", "前提が動いたので、確かめ直しを頼んである工程。答えが来たら消える。", asked, (x) => x.prem.filter((p) => p.moved && p.asked).map((p) => p.t).join("／"));
  document.getElementById("stop-body").innerHTML = h;
 }
 
