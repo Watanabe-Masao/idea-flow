@@ -356,3 +356,33 @@ test('着手候補：割り込み（過ぎた期限・3日以内の決まった�
   assert.deepEqual(w('c').slice(0, 1), ['優先度 低']); assert.match(w('c')[1], /期限 .*（あと 2 日）/);
   assert.deepEqual(w('e'), ['優先度 未評価', '済むと 2 件が動ける']);
 });
+
+test('ピン：主要は1つだけで着手候補の割り込みの次に、止めるピンは候補に出さず進行中を断る。外せば戻る', async () => {
+  const env = await setup();
+  const { pinProject } = await import('../src/plan.ts');
+  await setProject(env, REPO, 'メイン', 'p0', { name: 'Phase 0', goals: [['調べる', 'todo']] });
+  await setProject(env, REPO, 'メイン', 'p1', { name: 'Phase 1', goals: [['作る', 'todo']] });
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'm', t: '満月の予定', prio: 'high' });
+  await addItem(env, REPO, 'メイン', 'p0', { id: 'z', t: 'Phase 0 の予定' });
+  await addItem(env, REPO, 'メイン', 'p1', { id: 'y', t: 'Phase 1 の予定' });
+  await assert.rejects(setProject(env, REPO, 'メイン', 'p1', { pin: 'main' }), /action="pin"/);
+  await assert.rejects(pinProject(env, REPO, '調査', 'p1', 'main'), /渡辺さんとメインだけ/);
+  await pinProject(env, REPO, '渡辺さん（画面）', 'moon', 'main');
+  await pinProject(env, REPO, '渡辺さん（画面）', 'p1', 'main', '年内に出す');
+  await setProject(env, REPO, 'メイン', 'p1', { after: ['p0'] });
+  let v = await planView(env, REPO, { sync: false });
+  assert.deepEqual(v.projects.filter(p => p.pin === 'main').map(p => p.id), ['p1'], '主要は1つだけ（前の主要は外れる）');
+  // p1 は p0 のあと（止められている）ので、p0 の予定が「主要の前に済ませる」で優先度 高 より先
+  assert.deepEqual(v.candidates.map(c => c.id), ['z', 'm']);
+  assert.match(v.candidates[0].why[0], /主要の前に済ませる（Phase 1）/);
+  // 止める：候補から消え、進行中を断る。状態は停止中
+  await pinProject(env, REPO, 'メイン', 'moon', 'stop', '素材待ち');
+  v = await planView(env, REPO, { sync: false });
+  assert.deepEqual(v.candidates.map(c => c.id), ['z']);
+  assert.equal(v.projects.find(p => p.id === 'moon')!.state, 'stop');
+  await assert.rejects(setItem(env, REPO, 'メイン', 'm', { s: 'doing' }), /いまは止めている（素材待ち）/);
+  await pinProject(env, REPO, '渡辺さん（画面）', 'moon', null);
+  v = await planView(env, REPO, { sync: false });
+  assert.ok(v.candidates.some(c => c.id === 'm'));
+  assert.match(String((await history(env, REPO, 'project:moon'))[0].note), /ピンを外した/);
+});

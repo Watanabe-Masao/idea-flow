@@ -3,7 +3,7 @@
 import type { Env } from './types.ts';
 import { safeEqual } from './util.ts';
 import { REPO_RE } from './gh.ts';
-import { addComment, addItem, blockerText, PRIOS, checkCard, fit, markPicked, replyIds, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
+import { addComment, addItem, blockerText, PRIOS, pinProject, checkCard, fit, markPicked, replyIds, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
 
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -27,6 +27,7 @@ const ACTIONS: Record<string, string> = {
   set: `項目を書き換える。args: as, id, 書く欄（null で消す）, force?（着手条件を満たしていないのに進行中にするときの理由。メインだけ。履歴に残る）, memo?（メモ欄に書く。ほかの欄と一緒でもよい）, note?（履歴に残す理由。ほかの欄が無いときはメモ欄に書く）, repo?。メイン以外は ${THREAD_FIELDS.join('・')} だけ`,
   add: '項目を足す（メインだけ）。args: as, project, item（t は必須。id を省くと「プロジェクト-番号」）, note?, repo?',
   project: 'プロジェクトを足す・書き換える（メインだけ）。args: as, id, name?, issue?, goals?（[[文, done|doing|todo]]）, ord?, after?（このプロジェクトの前に済ませるプロジェクトの id の並び。工程の流れで同じ系統につながる。輪になると断る。[] で外す）, entry?（着手条件。goals と同じ形 [[文, done|todo]]。満たすまで項目を進行中にできない。[] で外す）, note?, repo?',
+  pin: 'プロジェクトのピン（渡辺さんが決めたときだけ。メインが代わりに書く）。args: as, id, pin（main＝主要：着手候補で、これとこれの前に済ませるものを先に。1つだけで、新しく付けると前の主要は外れる／stop＝今は意図的に止める：着手候補に出さず、進行中にするのを断る／null＝外す）, why?（理由）, repo?',
   meta: '品質項目（qa）・層（layers）を書き換える（メインだけ）。args: as, key, data, note?, repo?',
   import: '工程をまとめて入れ直す（メインだけ。最初の取り込み用。前のものは履歴に残る）。args: as, projects, qa?, layers?, repo?',
   interrupt: '差し込み（作業の合間に入った話）を残す（メインだけ）。args: as, t, note?, kind?, pause?（止めた項目の id。中断にして、何のために止めたかを残す）, repo?',
@@ -116,7 +117,7 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
         const its = v.items.filter(x => x.project === p.id);
         const open = its.filter(x => !['done', 'stop'].includes(x.eff));
         const mark = (g: [string, string]) => g[1] === 'done' ? '✓' : g[1] === 'doing' ? '◐' : '○';
-        out.push('', `■ ${p.name}（${p.id}）${p.issue ? `　${p.issue}` : ''}`, ...(p.entry ?? []).map(g => `  着手条件 ${mark(g)} ${g[0]}`), ...p.goals.map(g => `  ${mark(g)} ${g[0]}`));
+        out.push('', `■ ${p.pin === 'main' ? '📌主要 ' : p.pin === 'stop' ? '⏸止めている ' : ''}${p.name}（${p.id}）${p.issue ? `　${p.issue}` : ''}`, ...(p.entry ?? []).map(g => `  着手条件 ${mark(g)} ${g[0]}`), ...p.goals.map(g => `  ${mark(g)} ${g[0]}`));
         if (p.blockers.length && !p.done) out.push(`  ⛔ まだ始められない：${p.blockers.map(blockerText).join('、')}`);
         out.push(...(a.project ? its : open).map(line));
         if (!a.project && its.length > open.length) out.push(`  （済み・中止 ${its.length - open.length} 件は project を指定すると出る）`);
@@ -184,6 +185,11 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       for (const k of ['as', 'id', 'note', 'repo']) delete patch[k];
       const p = await setProject(env, repo, as, String(a.id ?? ''), patch, note);
       return text(`書きました：プロジェクト ${p.id}`);
+    }
+    case 'pin': {
+      const pin = a.pin == null || a.pin === '' ? null : String(a.pin) as 'main' | 'stop';
+      await pinProject(env, repo, as, String(a.id ?? ''), pin, a.why ? String(a.why) : undefined);
+      return text(`${pin === 'main' ? '主要にしました' : pin === 'stop' ? '止めました' : 'ピンを外しました'}：プロジェクト ${a.id}`);
     }
     case 'meta':
       await setMeta(env, repo, as, String(a.key ?? ''), a.data, note);

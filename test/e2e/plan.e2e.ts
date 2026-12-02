@@ -193,6 +193,18 @@ for (const k of kinds) {
     await pg.click('#t-time');
     const ui = await pg.locator('.rm-i', { hasText: '1日の画面' }).innerText();
     assert.match(ui, /進行中[\s\S]*1\/2[\s\S]*◉ 実機の手直し[\s\S]*いま取り組んでいる完了条件/);
+    // ピン：主要にする → 今は止める（理由）→ 再開 → 主要を外す（ブラウザの2周目のため元に戻す）
+    const uiCard = () => pg.locator('.rm-i', { hasText: '1日の画面' });
+    await uiCard().locator('[data-pin="main"]').click();
+    await uiCard().locator('.pin-main').waitFor();
+    await uiCard().locator('[data-pinstop]').click();
+    await uiCard().locator('.pin-f input').fill('実機の結果待ち');
+    await uiCard().locator('[data-pin="stop"]').click();
+    await uiCard().locator('.pin-stop').waitFor();
+    assert.match(await uiCard().innerText(), /停止中[\s\S]*意図して止めている：実機の結果待ち/);
+    await uiCard().locator('[data-pin=""]', { hasText: '再開する' }).click();
+    await uiCard().locator('[data-pin="main"]').waitFor();
+    assert.equal(await uiCard().locator('.pin').count(), 0, '止めるピンを外すと、主要のピンも外れている（ピンは1つの欄）');
     // 押すとたたむ・ひらく（業務の状態とは別に、この端末に残す）
     const moonBody = () => pg.locator('.rm-i', { hasText: '満月の物語' }).locator('.rm-body').count();
     const b0 = await moonBody();
