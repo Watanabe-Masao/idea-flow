@@ -179,6 +179,25 @@ export function derive<T extends Item & { eff: string }>(ps: Project[], its: T[]
   return { projects, items, candidates: candidates(ps, items, today) };
 }
 
+/** 承認依頼（kind=approve）の答えを GitHub から決める：文に出てくる PR がすべてマージされたら「承認済み」、どれかがマージされずに閉じたら「承認されずに閉じた」。
+ *  マージは人の OK のあとにしかしない決まりなので、マージされた事実を承認の記録にする（チャットで OK をもらっても、書き戻しは要らない） */
+export async function settleApprovals(env: Env, repo: string) {
+  const qs = (await env.DB.prepare("SELECT id, q FROM plan_questions WHERE repo = ? AND kind = 'approve' AND answered_at IS NULL AND change IS NULL").bind(repo).all<{ id: number; q: string }>()).results;
+  const ns = qs.map(q => ({ id: q.id, n: numsOf(q.q) })).filter(x => x.n.length);
+  if (!ns.length) return;
+  const G = await ghMap(env, repo, [...new Set(ns.flatMap(x => x.n))]);
+  const at = nowIso();
+  for (const { id, n } of ns) {
+    const prs = n.map(k => G.get(k)).filter((g): g is GhItem => !!g && g.pr);
+    if (!prs.length || prs.length !== n.length) continue; // PR でない番号や、まだ写していない番号があれば決めない
+    const shut = prs.filter(g => g.state === 'closed' && !g.merged_at);
+    const text = prs.every(g => g.merged_at) ? `承認済み（${prs.map(g => '#' + g.n).join('・')} のマージで確認）` : shut.length && prs.every(g => g.state === 'closed') ? `承認されずに閉じた（${shut.map(g => '#' + g.n).join('・')} はマージされずに閉じた）` : null;
+    if (!text) continue;
+    await env.DB.prepare('UPDATE plan_questions SET answer = ?, answered_at = ?, answered_by = ?, seen_at = ? WHERE repo = ? AND id = ? AND answered_at IS NULL').bind(text, at, 'GitHub（自動）', at, repo, id).run();
+    await log(env, repo, 'GitHub（自動）', 'question:' + id, null, { answer: text }, '承認依頼を PR の状態で閉じた');
+  }
+}
+
 export async function planView(env: Env, repo: string, opts: { sync?: boolean } = {}) {
   if (opts.sync !== false) await syncGh(env, repo).catch(e => console.error(e));
   const p = await loadPlan(env, repo);
@@ -191,6 +210,7 @@ export async function planView(env: Env, repo: string, opts: { sync?: boolean } 
   const today = jstToday();
   const d = derive(p.projects, items, today);
   const projects = d.projects;
+  await settleApprovals(env, repo);
   const questions = await listQuestions(env, repo);
   const comments = await listComments(env, repo);
   // 依頼の状態（wait／check／done と、どの返事がどの依頼へか）。画面はこれをそのまま使う

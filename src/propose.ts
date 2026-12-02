@@ -2,7 +2,7 @@
 // 工程を変える前に、変える中身（changes）を手元で重ねて「変える前と後」を同じ決め方（derive）で比べ、差を出す。
 // 渡辺さんは差を見て承認する（承認依頼の質問に change として持つ。新しい表は作らない）。反映はメインが承認のあとで。
 import type { Env } from './types.ts';
-import { addItem, ask, checkItem, derive, effective, ghMap, INBOX, isMain, ITEM_FIELDS, jstToday, loadPlan, log, numsOf, setItem, setProject, PROJECT_STATES, type Item, type Project } from './plan.ts';
+import { addItem, answer, ask, checkItem, derive, effective, ghMap, INBOX, isMain, ITEM_FIELDS, jstToday, loadPlan, log, numsOf, setItem, setProject, PROJECT_STATES, type Item, type Project } from './plan.ts';
 import { nowIso } from './util.ts';
 
 export type Change =
@@ -139,14 +139,20 @@ export async function propose(env: Env, repo: string, as: string, t: string, cha
 const clip = (t: string) => { const a = Array.from(t); return a.length > 4000 ? a.slice(0, 3990).join('') + '\n…（続きは action="impact"）' : t; };
 
 /** 反映：承認された提案だけ。承認のあとに工程が動いて影響が変わっていたら、反映せずに出し直しを求める */
-export async function applyProposal(env: Env, repo: string, as: string, id: number) {
+export async function applyProposal(env: Env, repo: string, as: string, id: number, approved?: string) {
   if (!isMain(as)) throw new Error('反映はメインだけです');
-  const q = await env.DB.prepare('SELECT * FROM plan_questions WHERE repo = ? AND id = ?').bind(repo, id).first<Record<string, string | null>>();
+  let q = await env.DB.prepare('SELECT * FROM plan_questions WHERE repo = ? AND id = ?').bind(repo, id).first<Record<string, string | null>>();
   if (!q || !q.change) throw new Error(`提案 Q${id} はありません`);
+  // チャットで承認をもらったときは、答えの記録と反映を一度に（approved に、いつ・どう言われたか）
+  if (approved?.trim() && !q.answered_at) {
+    await answer(env, repo, id, `承認する（${approved.trim()}）`, '渡辺さん（メインが書いた）');
+    await env.DB.prepare('UPDATE plan_questions SET seen_at = ? WHERE repo = ? AND id = ?').bind(nowIso(), repo, id).run();
+    q = (await env.DB.prepare('SELECT * FROM plan_questions WHERE repo = ? AND id = ?').bind(repo, id).first<Record<string, string | null>>())!;
+  }
   if (q.applied_at) throw new Error(`Q${id} はもう反映しています（${q.applied_at.slice(0, 16)}）`);
   if (!q.answered_at) throw new Error(`Q${id} はまだ承認されていません`);
   if (!/^承認/.test(String(q.answer))) throw new Error(`Q${id} の答えは「${q.answer}」。承認ではないので反映しません`);
-  const { changes, diff } = JSON.parse(q.change) as { changes: Change[]; diff: [string, string[]][] };
+  const { changes, diff } = JSON.parse(q.change!) as { changes: Change[]; diff: [string, string[]][] };
   const now = await impact(env, repo, changes);
   // 日が変わって「あと N 日」が動いただけなら同じとみる
   const norm = (x: unknown) => JSON.stringify(x).replace(/（(あと \d+ 日|今日|過ぎている)）/g, '');
