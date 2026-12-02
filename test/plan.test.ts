@@ -275,3 +275,19 @@ test('返事先：返事待ちが 2 件なら必ず決める。1 件なら省い
   await addComment(env, REPO, 'ui-3', '渡辺さん', '新しい依頼');
   assert.equal(requestStates(await listComments(env, REPO)).at(-1)!.st, 'wait');
 });
+
+test('プロジェクトの前後（after）：あるプロジェクトだけ・自分は入れない・輪は断る・[] で外す', async () => {
+  const env = fakeEnv();
+  await importPlan(env, REPO, 'メイン', SEED as never);
+  await setProject(env, REPO, 'メイン', 'p0', { name: 'Phase 0', goals: [] });
+  await setProject(env, REPO, 'メイン', 'p1', { name: 'Phase 1', goals: [], after: ['p0'] });
+  await assert.rejects(setProject(env, REPO, 'メイン', 'p2', { name: 'Phase 2', goals: [], after: ['zz'] }), /zz はありません/);
+  await assert.rejects(setProject(env, REPO, 'メイン', 'p0', { after: ['p0'] }), /自分/);
+  await assert.rejects(setProject(env, REPO, 'メイン', 'p0', { after: ['p1'] }), /輪/);
+  await setProject(env, REPO, 'メイン', 'p2', { name: 'Phase 2', goals: [], after: ['p1'] });
+  await assert.rejects(setProject(env, REPO, 'メイン', 'p0', { after: ['p2'] }), /輪/, '回って戻る輪も断る');
+  const v = await planView(env, REPO, { sync: false });
+  assert.deepEqual(v.projects.find(p => p.id === 'p2')!.after, ['p1']);
+  await setProject(env, REPO, 'メイン', 'p2', { after: [] });
+  assert.equal((await planView(env, REPO, { sync: false })).projects.find(p => p.id === 'p2')!.after, undefined);
+});

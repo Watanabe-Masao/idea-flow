@@ -176,7 +176,13 @@ for (const k of kinds) {
     const steps = await pg.locator('#steps').innerText();
     assert.ok(!/undefined/.test(steps), 'undefined が出ない');
     assert.match(await pg.locator('.rm-i', { hasText: '条件の無い工程' }).innerText(), /条件未設定/);
-    assert.match(await pg.locator('.rm-head').innerText(), /0\s*\/\s*3/);
+    assert.match(await pg.locator('.rm-head').innerText(), /1\s*\/\s*5/);
+    // 系統：つながりのあるもの（Phase 0 → Phase 1）だけ一本の線。ほかは切り離す
+    const lane = pg.locator('.lane:not(.solo)');
+    assert.equal(await lane.count(), 1);
+    assert.match(await lane.innerText(), /つながっている工程[\s\S]*WPE Phase 0[\s\S]*WPE Phase 1[\s\S]*前：WPE Phase 0/);
+    const solo = await pg.locator('.lane.solo').innerText();
+    assert.match(solo, /ほかとつながっていない工程[\s\S]*1日の画面/); assert.doesNotMatch(solo, /WPE/);
     const ui = await pg.locator('.rm-i', { hasText: '1日の画面' }).innerText();
     assert.match(ui, /進行中[\s\S]*1\/2[\s\S]*◉ 実機の手直し[\s\S]*いま取り組んでいる完了条件/);
     // 押すとたたむ・ひらく（業務の状態とは別に、この端末に残す）
