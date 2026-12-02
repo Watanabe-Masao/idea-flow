@@ -27,7 +27,7 @@ const ACTIONS: Record<string, string> = {
   today: '今日見るもの：判断待ち・レビュー待ち・期限が近い・前提が動いた。args: repo?',
   set: `項目を書き換える。args: as, id, 書く欄（null で消す）, force?（着手条件を満たしていないのに進行中にするときの理由。メインだけ。履歴に残る）, memo?（メモ欄に書く。ほかの欄と一緒でもよい）, note?（履歴に残す理由。ほかの欄が無いときはメモ欄に書く）, repo?。メイン以外は ${THREAD_FIELDS.join('・')} だけ`,
   add: '項目を足す（メインだけ）。args: as, project, item（t は必須。id を省くと「プロジェクト-番号」）, note?, repo?',
-  project: 'プロジェクトを足す・書き換える（メインだけ）。args: as, id, name?, issue?, goals?（[[文, done|doing|todo]]）, ord?, after?（このプロジェクトの前に済ませるプロジェクトの id の並び。工程の流れで同じ系統につながる。輪になると断る。[] で外す）, entry?（着手条件。goals と同じ形 [[文, done|todo]]。満たすまで項目を進行中にできない。[] で外す）, note?, repo?',
+  project: 'プロジェクトを足す・書き換える（メインだけ）。args: as, id, name?, issue?, goals?（[[文, done|doing|todo, 済ませた PR?（"#103・#107"。済みにするときは何で済んだかを書く）]]）, ord?, after?（このプロジェクトの前に済ませるプロジェクトの id の並び。工程の流れで同じ系統につながる。輪になると断る。[] で外す）, entry?（着手条件。goals と同じ形 [[文, done|todo]]。満たすまで項目を進行中にできない。[] で外す）, note?, repo?',
   pin: 'プロジェクトのピン（渡辺さんが決めたときだけ。メインが代わりに書く）。args: as, id, pin（main＝主要：着手候補で、これとこれの前に済ませるものを先に。1つだけで、新しく付けると前の主要は外れる／stop＝今は意図的に止める：着手候補に出さず、進行中にするのを断る／null＝外す）, why?（理由）, repo?',
   impact: '影響評価（書かない）：工程を変える前に、変える中身を重ねて「変える前と後」を比べる（着手候補・止まり・プロジェクトの状態と系統・日付のぶつかり）。args: changes（[{op:"set", id, patch} | {op:"add", project, item} | {op:"project", id, patch}]）, repo?',
   propose: '起案（メインだけ）：工程を変える提案を、影響評価をつけて渡辺さんへ承認依頼で出す。差し込みの振り分け・日付や順番の入れ替え・つながりや着手条件の変更など、進行中の工程に響く変更はこれを通す。args: as, t（何を変えるか一言）, changes（impact と同じ）, why?（なぜ変えるか）, item?（もとの差し込みなど）, repo?',
@@ -120,8 +120,8 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       for (const p of ps) {
         const its = v.items.filter(x => x.project === p.id);
         const open = its.filter(x => !['done', 'stop'].includes(x.eff));
-        const mark = (g: [string, string]) => g[1] === 'done' ? '✓' : g[1] === 'doing' ? '◐' : '○';
-        out.push('', `■ ${p.pin === 'main' ? '📌主要 ' : p.pin === 'stop' ? '⏸止めている ' : ''}${p.name}（${p.id}）${p.issue ? `　${p.issue}` : ''}`, ...(p.entry ?? []).map(g => `  着手条件 ${mark(g)} ${g[0]}`), ...p.goals.map(g => `  ${mark(g)} ${g[0]}`));
+        const mark = (g: [string, string, string?]) => g[1] === 'done' ? '✓' : g[1] === 'doing' ? '◐' : '○';
+        out.push('', `■ ${p.pin === 'main' ? '📌主要 ' : p.pin === 'stop' ? '⏸止めている ' : ''}${p.name}（${p.id}）${p.issue ? `　${p.issue}` : ''}`, ...(p.entry ?? []).map(g => `  着手条件 ${mark(g)} ${g[0]}${g[2] ? `（${g[2]}）` : ''}`), ...p.goals.map(g => `  ${mark(g)} ${g[0]}${g[2] ? `（${g[2]}）` : ''}`));
         if (p.blockers.length && !p.done) out.push(`  ⛔ まだ始められない：${p.blockers.map(blockerText).join('、')}`);
         out.push(...(a.project ? its : open).map(line));
         if (!a.project && its.length > open.length) out.push(`  （済み・中止 ${its.length - open.length} 件は project を指定すると出る）`);

@@ -15,9 +15,15 @@ const show = (v: unknown) => v == null ? '（無し）' : typeof v === 'string' 
 
 const MARK: Record<string, string> = { done: '✓', doing: '◐', todo: '○' };
 /** 完了条件・着手条件の差は、条件ごとに一行（人が読める形。JSON を並べない） */
-function goalDiff(name: string, label: string, a: [string, string][], b: [string, string][]) {
+function goalDiff(name: string, label: string, a: [string, string, string?][], b: [string, string, string?][]) {
   const out: string[] = [];
-  for (const [t, st] of b) { const o = a.find(g => g[0] === t); if (!o) out.push(`${name}：${label}を足す「${t}」${MARK[st] ?? st}`); else if (o[1] !== st) out.push(`${name}：${label}「${t}」${MARK[o[1]] ?? o[1]} → ${MARK[st] ?? st}`); }
+  const ref = (r?: string) => r ? `（${r}）` : '';
+  for (const [t, st, r] of b) {
+    const o = a.find(g => g[0] === t);
+    if (!o) out.push(`${name}：${label}を足す「${t}」${MARK[st] ?? st}${ref(r)}`);
+    else if (o[1] !== st) out.push(`${name}：${label}「${t}」${MARK[o[1]] ?? o[1]} → ${MARK[st] ?? st}${ref(r)}`);
+    else if ((o[2] ?? '') !== (r ?? '')) out.push(`${name}：${label}「${t}」の済ませたもの ${o[2] || '（無し）'} → ${r || '（無し）'}`);
+  }
   for (const [t] of a) if (!b.some(g => g[0] === t)) out.push(`${name}：${label}を外す「${t}」`);
   return out.length ? out : [`${name}：${label}は変わらない`];
 }
@@ -47,7 +53,7 @@ function overlay(projects: Project[], items: Item[], changes: Change[]) {
       if (!p) { p = { id: c.id, ord: ps.length, name: '', goals: [] }; ps.push(p); said.push(`プロジェクトを足す：${c.id}`); }
       for (const [k, v] of Object.entries(c.patch)) {
         const cur = (p as Record<string, unknown>)[k];
-        if ((k === 'goals' || k === 'entry') && (Array.isArray(v) || v === null)) said.push(...goalDiff(p.name || c.id, k === 'goals' ? '完了条件' : '着手条件', (cur ?? []) as [string, string][], (v ?? []) as [string, string][]));
+        if ((k === 'goals' || k === 'entry') && (Array.isArray(v) || v === null)) said.push(...goalDiff(p.name || c.id, k === 'goals' ? '完了条件' : '着手条件', (cur ?? []) as [string, string, string?][], (v ?? []) as [string, string, string?][]));
         else said.push(`プロジェクト ${p.name || c.id}：${k} ${show(cur)} → ${show(v)}`);
         if (v === null) delete (p as Record<string, unknown>)[k]; else (p as Record<string, unknown>)[k] = v;
       }

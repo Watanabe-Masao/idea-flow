@@ -196,6 +196,7 @@ for (const k of kinds) {
     await pg.click('#t-time');
     const ui = await pg.locator('.rm-i', { hasText: '1日の画面' }).innerText();
     assert.match(ui, /進行中[\s\S]*1\/2[\s\S]*◉ 実機の手直し[\s\S]*いま取り組んでいる完了条件/);
+    assert.equal(await pg.locator('.rm-i', { hasText: '1日の画面' }).locator('.rm-goals .g-ref a.gl', { hasText: '#645' }).count(), 1, '済ませた PR が完了条件の横にリンクで出る');
     // ピン：主要にする → 今は止める（理由）→ 再開 → 主要を外す（ブラウザの2周目のため元に戻す）
     const uiCard = () => pg.locator('.rm-i', { hasText: '1日の画面' });
     await uiCard().locator('[data-pin="main"]').click();

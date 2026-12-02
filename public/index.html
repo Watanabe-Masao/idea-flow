@@ -466,12 +466,13 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .rm-body{padding:0 14px 12px}
 .rm-goals{list-style:none;padding:0;margin:0 0 8px;border-left:2px solid var(--rule);margin-left:8px}
 .rm-goals li{display:flex;gap:8px;padding:4px 0 4px 12px;font-size:13.5px;line-height:1.5;position:relative}
-.rm-goals li span{flex:none;width:16px;text-align:center;color:var(--mute)}
+.rm-goals li > span:first-child{flex:none;width:16px;text-align:center;color:var(--mute)}
 .cand h3{margin:0 0 4px;font-size:15px}.cand-l{list-style:none;padding:0;margin:8px 0 0;counter-reset:c}.cand-l li{counter-increment:c;position:relative}.cand-l .item small{display:block;margin-top:2px}.p-high{background:var(--judge);color:#fff}.p-mid{background:var(--doing);color:#fff}.p-low,.p-none{background:transparent;border:1px solid var(--rule);color:var(--mute)}.cand-b{margin-top:8px}.cand-b summary{cursor:pointer;font-size:13px;color:var(--mute)}.cand-b .item small{display:block}
 .pin{margin-left:6px;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:var(--r-pill);vertical-align:middle}.pin-main{background:var(--accent);color:#fff}.pin-stop{background:var(--rule);color:var(--mute)}.rm-pin{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin-top:6px;font-size:13px}.pin-f{display:flex;gap:6px;width:100%}.pin-f input{flex:1;min-width:0}
 .qdiff{white-space:pre-line;font-size:13px;line-height:1.55;max-height:50vh;overflow:auto}
+.rm-goals .g-t{flex:1}.g-ref{font-size:12px;white-space:nowrap}.g-ref .gl{margin-right:4px}
 .rm-entry-h{margin:2px 0 4px;font-size:12px;color:var(--mute);font-weight:700}.rm-block{color:var(--judge)}
-.rm-goals .g-done{color:var(--mute)}.rm-goals .g-done span{color:var(--done)}.rm-goals .g-doing{font-weight:700}.rm-goals .g-doing span{color:var(--doing)}
+.rm-goals .g-done{color:var(--mute)}.rm-goals .g-done > span:first-child{color:var(--done)}.rm-goals .g-doing{font-weight:700}.rm-goals .g-doing > span:first-child{color:var(--doing)}
 .rm-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12.5px;margin:4px 0 6px}
 .rm-inbox{margin-top:10px;background:var(--card);border:1px solid var(--rule);border-radius:var(--r-lg);padding:4px 14px}
 .rm-inbox summary{display:flex;gap:8px;align-items:center;min-height:48px;cursor:pointer;font-weight:700}
@@ -1060,7 +1061,7 @@ function steps() {
   ${o && k === "stop" ? `<span class="rm-why">${p.pin === "stop" ? `意図して止めている：${p.pin_why || "理由は書いていない"}` : `止まっている：${p.items.filter((x) => x.s === "hold").map((x) => x.t).slice(0, 2).join("／")}`}</span>` : ""}
   ${o && k === "none" ? `<span class="rm-why">完了条件が決まっていません（メインに頼んで決める）</span>` : ""}
   ${k !== "done" && p.blockers && p.blockers.some((b) => b.kind !== "stop") ? `<span class="rm-why rm-block">⛔ まだ始められない：${p.blockers.filter((b) => b.kind !== "stop").map((b) => b.why).join("、")}</span>` : ""}</button>
-  ${o ? `<div class="rm-body">${(p.entry || []).length ? `<p class="rm-entry-h">着手条件</p><ol class="rm-goals rm-entry">${p.entry.map((g) => `<li class="g-${g[1]}"><span>${mark[g[1]] || "○"}</span>${g[0]}</li>`).join("")}</ol><p class="rm-entry-h">完了条件</p>` : ""}${p.goals.length ? `<ol class="rm-goals">${p.goals.map((g) => `<li class="g-${g[1]}"><span>${mark[g[1]] || "○"}</span>${g[0]}</li>`).join("")}</ol>` : ""}
+  ${o ? `<div class="rm-body">${(p.entry || []).length ? `<p class="rm-entry-h">着手条件</p><ol class="rm-goals rm-entry">${p.entry.map((g) => `<li class="g-${g[1]}"><span>${mark[g[1]] || "○"}</span><span class="g-t">${g[0]}${g[2] ? ` <span class="g-ref">${linkify(g[2])}</span>` : ""}</span></li>`).join("")}</ol><p class="rm-entry-h">完了条件</p>` : ""}${p.goals.length ? `<ol class="rm-goals">${p.goals.map((g) => `<li class="g-${g[1]}"><span>${mark[g[1]] || "○"}</span><span class="g-t">${g[0]}${g[2] ? ` <span class="g-ref">${linkify(g[2])}</span>` : ""}</span></li>`).join("")}</ol>` : ""}
    <div class="rm-meta">${nums.length ? nums.map((n) => `<a class="gl" href="${GH}/issues/${n}" target="_blank" rel="noopener">#${n}${taskCount(n) ? `（${taskCount(n)}）` : ""}</a>`).join("") : ""}<span class="mute">項目 ${p.items.length}（済み ${p.items.filter((x) => x.s === "done").length}）</span><button class="link" data-rm-talk="${p.id}">スレッドを開く</button></div>
    <div class="rm-pin">${p.pin === "stop" ? `<span class="mute">止めている理由：${p.pin_why || "（書いていない）"}</span><button class="link" data-pin="" data-pp="${p.id}">再開する</button>` : `${p.pin === "main" ? `<button class="link" data-pin="" data-pp="${p.id}">主要を外す</button>` : `<button class="link" data-pin="main" data-pp="${p.id}">📌 主要にする</button>`}<button class="link" data-pinstop="${p.id}">⏸ 今は止める</button>`}
    <div class="pin-f" id="pinf-${p.id}" hidden><input id="pinw-${p.id}" placeholder="止める理由（いつまで・何を待つか）"><button class="btn" data-pin="stop" data-pp="${p.id}">止める</button></div></div>

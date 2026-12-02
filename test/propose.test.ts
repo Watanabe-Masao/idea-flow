@@ -84,3 +84,13 @@ test('apply に approved：チャットで承認をもらったら、答えの�
   assert.equal(q.answer, '承認する（チャットで「オッケー」12/3）'); assert.ok(q.applied_at); assert.ok(q.seen_at);
   assert.equal((await getItem(env, REPO, 'a'))!.prio, 'high');
 });
+
+test('完了条件に済ませた PR を残せる：形を確かめ、差に「（#…）」、PR だけを付けた差も出す', async () => {
+  const env = await setup();
+  await assert.rejects(setProject(env, REPO, 'メイン', 'ui', { goals: [['x', 'done', 103]] }), /goals は/);
+  const im = await impact(env, REPO, [{ op: 'project', id: 'ui', patch: { goals: [['ひと目が入る', 'done', '#645'], ['実機の手直し', 'done', '#649']] } }]);
+  assert.match(im.text, /完了条件「ひと目が入る」の済ませたもの （無し） → #645/);
+  assert.match(im.text, /完了条件「実機の手直し」◐ → ✓（#649）/);
+  await setProject(env, REPO, 'メイン', 'ui', { goals: [['ひと目が入る', 'done', '#645'], ['実機の手直し', 'doing']] });
+  assert.deepEqual((await planView(env, REPO, { sync: false })).projects.find(p => p.id === 'ui')!.goals[0], ['ひと目が入る', 'done', '#645']);
+});
