@@ -420,6 +420,18 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .rq.rq-new{color:var(--danger)}
 .recent{display:flex;flex-direction:column;gap:1px;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-bottom:1px solid var(--rule);padding:9px 4px;cursor:pointer;min-height:44px}
 .recent small{font-size:11.5px;color:var(--mute)}.recent span{font-size:13.5px;overflow-wrap:anywhere}
+
+/* ---- 質問のカード（ux-2） ---- */
+.bb .qq{display:block;font-size:16px;line-height:1.5;margin:2px 0 6px}
+.qsec{margin:8px 0;font-size:14px;line-height:1.6}.qsec b{display:block;font-size:var(--fs-xs);color:var(--mute);margin-bottom:1px}
+.qsec,.qopts2,.qact{white-space:normal}
+.qopts2{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.qopt{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--card);border:1.5px solid var(--rule);border-radius:var(--r-md);padding:10px 12px;min-height:48px;cursor:pointer;white-space:normal}
+.qopt .ql{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--soft);color:var(--mute)}
+.qopt .qt{display:flex;flex-direction:column;gap:2px;min-width:0}.qopt .qt b{font-size:14.5px;line-height:1.4}.qopt .qt small{font-size:12.5px;color:var(--mute);line-height:1.45}
+.qopt.on{border-color:var(--accent);background:var(--accent-soft)}.qopt.on .ql{background:var(--accent);color:var(--onfill)}
+.recb{white-space:nowrap;display:inline-block;font-style:normal;font-size:11px;font-weight:700;color:var(--accent);background:var(--accent-soft);border-radius:var(--r-pill);padding:1px 8px;margin-left:6px;vertical-align:2px}
+.qact{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-top:8px}.qact .btn{min-height:44px}.qact .btn:disabled{opacity:.45}
 </style>
 
 <div class="wrap">
@@ -544,7 +556,7 @@ const fromMe = (c) => c.by.startsWith("渡辺さん");
 /* ---- トーク（12/1 改善提案の①）：入口はアプリ → 工程グループのスレッド → 会話。
    未読は「届いた話（質問・ほかの人の書き込み）をまだ開いていない」だけを数える。
    未回答（質問）・返事待ち（書き込み）は対応の状態、判断待ち・渡辺さんの番は工程の状態。対応一覧ではこの二つを混ぜない ---- */
-let CLOSING = false, HOLDQ = null;
+let CLOSING = false, HOLDQ = null, SELQ = {};
 let ROOM = null, MODE = null, PICK = null, TV = "home", SHOWDONE = false, QTEXT = "", RENDERED_TAB = false, LOGS = {};
 let MODELS = {};
 try { localStorage.removeItem("idea-flow-seen"); } catch {}
@@ -743,7 +755,10 @@ function bubble(m, showTag) {
   const hold = !ans && q.hold_until ? `・保留（再確認 ${md(q.hold_until)}）` : "";
   const plus3 = (() => { const d = new Date(TODAY + "T00:00:00"); d.setDate(d.getDate() + 3); return dkey(d); })();
   const holdUi = String(HOLDQ) === String(q.id) ? `<div class="holdf"><label>再確認の日 <input type="date" id="hdD" value="${q.hold_until || plus3}" min="${TODAY}"></label><button class="seg-b" data-hold-go="${q.id}">保留にする</button>${q.hold_until ? `<button class="link" data-hold-off="${q.id}">保留をやめる</button>` : ""}<button class="link" data-hold-no>やめる</button></div>` : "";
-  const body = `<span class="qh ${ans ? "done" : ""}">質問 Q${q.id}${ans ? "・答えた" : "・未回答" + hold}</span>${linkify(q.q)}${!ans && q.options.length ? `<div class="qopts">${q.options.map((o) => `<button class="seg-b" data-ans="${q.id}" data-v="${o}">${o}</button>`).join("")}</div>` : ""}${!ans ? `<div class="free"><button class="link" data-free="${q.id}">ことばで答える</button>　<button class="link" data-hold="${q.id}">${q.hold_until ? "再確認の日を変える" : "保留"}</button></div>${holdUi}` : ""}`;
+  // 質問のカード（ux-2）：何を決めるか・目的・選択肢と一言（勧め）・勧めの根拠・影響。選んでから「回答を確定する」
+  const opts = q.options || [], notes = q.opt_notes || [], sel = SELQ[q.id];
+  const card = !ans ? `${q.why ? `<div class="qsec"><b>判断が必要な理由</b>${linkify(q.why)}</div>` : ""}${opts.length ? `<div class="qopts2" role="radiogroup" aria-label="選択肢">${opts.map((o, i) => `<button class="qopt${sel === o ? " on" : ""}" role="radio" aria-checked="${sel === o}" data-ans="${q.id}" data-v="${o}"><span class="ql">${String.fromCharCode(65 + i)}</span><span class="qt"><b>${o}${q.rec === o ? `<i class="recb">勧め</i>` : ""}</b>${notes[i] ? `<small>${notes[i]}</small>` : ""}</span></button>`).join("")}</div>` : ""}${q.rec_why ? `<div class="qsec"><b>${q.rec === "なし" ? "勧めが無い理由" : "勧めの根拠"}</b>${linkify(q.rec_why)}</div>` : ""}${q.impact ? `<div class="qsec"><b>この判断による影響</b>${linkify(q.impact)}</div>` : ""}<div class="qact">${opts.length ? `<button class="btn" data-ans-go="${q.id}"${sel ? "" : " disabled"}>回答を確定する</button>` : ""}<button class="link" data-free="${q.id}">ことばで答える</button><button class="link" data-hold="${q.id}">${q.hold_until ? "再確認の日を変える" : "保留する"}</button></div>${holdUi}` : "";
+  const body = `<span class="qh ${ans ? "done" : ""}">${opts.length ? "判断依頼" : "質問"} Q${q.id}${ans ? "・答えた" : "・未回答" + hold}</span><b class="qq">${linkify(q.q)}</b>${card}`;
   return `<div class="m l"><span class="av small a-main">${ini(m.by)}</span><div class="col2"><span class="who">${m.by}</span>${tag}<div class="bb">${body}</div></div><small>${time}</small></div>`;
  }
  const RS = { wait: ["メインが確認・返事待ち", "rq-wait"], check: ["返事あり・要確認", "rq-check"], done: ["対応済み", "rq-done"] };
@@ -800,7 +815,8 @@ function drawRoom(scroll) {
  if ($("#rmItem")) $("#rmItem").onchange = () => { PICK = $("#rmItem").value; };
  if ($("#rmMode")) $("#rmMode").onclick = () => { MODE = null; drawRoom(false); };
  document.querySelectorAll("#room [data-item]").forEach((b) => b.onclick = () => open(b.dataset.item));
- document.querySelectorAll("#room [data-ans]").forEach((b) => b.onclick = () => send({ answer: b.dataset.ans, text: unesc(b.dataset.v) }, b));
+ document.querySelectorAll("#room [data-ans]").forEach((b) => b.onclick = () => { SELQ[b.dataset.ans] = unesc(b.dataset.v); drawRoom(false); });
+ document.querySelectorAll("#room [data-ans-go]").forEach((b) => b.onclick = () => { const id = b.dataset.ansGo, v = SELQ[id]; if (!v) return; send({ answer: id, text: v }, b).then(() => { delete SELQ[id]; }); });
  document.querySelectorAll("#room [data-free]").forEach((b) => b.onclick = () => { MODE = b.dataset.free; drawRoom(false); $("#rmT").focus(); });
  $("#rmGo").onclick = () => { const v = ta.value.trim(); if (!v) return; send(MODE ? { answer: MODE, text: v, typed: true } : { text: v, typed: true }, $("#rmGo"), lk); };
 }

@@ -28,7 +28,7 @@ for (const k of kinds) {
   after(() => b!.close());
 
   test(`${k}：トーク：アプリ → スレッド → メインで答える。未読と未回答は別、探す・済み・対応一覧`, async () => {
-    await fetch(`${URL0}__test/ask`);
+    await fetch(`${URL0}__test/ask`); await fetch(`${URL0}__test/ask?card=1`);
     const { pg, errs } = await open(b!, 390);
     assert.match(await pg.locator('#nb-talk').innerText(), /^\d+$/, '下のタブに未読の数');
     const app = pg.locator('[data-app]').first();
@@ -39,7 +39,17 @@ for (const k of kinds) {
     const open0 = Number((await main.locator('.t-q').innerText()).replace(/\D/g, ''));
     await main.click();
     assert.ok(await pg.locator('#room').isVisible(), 'スレッドが開く');
-    await pg.locator('#room [data-ans]').first().click();
+    // 質問のカード：目的・選択肢と一言・勧め・根拠・影響。選んだだけでは送らず、確定で送る
+    const card = pg.locator('#room .bb:has([data-ans-go])', { hasText: '複雑さの測り方を決める' }).last();
+    const ct = await card.innerText();
+    assert.match(ct, /判断依頼 Q\d+[\s\S]*判断が必要な理由[\s\S]*既存の道具を組み合わせる[\s\S]*勧め[\s\S]*実装が軽い[\s\S]*勧めの根拠[\s\S]*この判断による影響/);
+    assert.ok(await card.locator('[data-ans-go]').isDisabled(), '選ぶまで確定できない');
+    await card.locator('[data-ans]').first().click();
+    await pg.waitForTimeout(300);
+    assert.ok(await card.locator('[data-ans-go]').isEnabled(), '選ぶと確定できる');
+    const n1 = await pg.locator('#room .m.r', { hasText: '既存の道具' }).count();
+    await card.locator('[data-ans-go]').click();
+    await pg.waitForFunction((n) => document.querySelectorAll('#room .m.r').length > 0 && [...document.querySelectorAll('#room .m.r')].filter((e) => e.textContent?.includes('既存の道具')).length > n, n1);
     await pg.waitForFunction(() => /に答えました/.test(document.querySelector('#msg')?.textContent ?? ''));
     assert.ok(await pg.locator('#room .m.r').count() >= 1, '答えは右の吹き出し');
     await pg.locator('#room [data-free]').first().click();
@@ -93,7 +103,7 @@ for (const k of kinds) {
     await pg.click('#rmOC');
     assert.match(await pg.locator('.closep').innerText(), /未回答[\s\S]*担当 渡辺さん/); assert.equal(await pg.locator('#clGo').count(), 0);
     await pg.click('#clNo');
-    await pg.locator('#room [data-ans]').last().click();
+    await pg.locator('#room [data-ans]').last().click(); await pg.locator('#room [data-ans-go]:not([disabled])').last().click();
     await pg.waitForFunction(() => /に答えました/.test(document.querySelector('#msg')?.textContent ?? ''));
     // 依頼を書く → メインの返事 → 要確認 → 確認した → 対応済み
     await pg.selectOption('#rmItem', 'moon-1');
