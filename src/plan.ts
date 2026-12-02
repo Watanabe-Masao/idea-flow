@@ -238,23 +238,30 @@ function checkItem(it: Partial<Item>) {
 }
 export const PRIOS: Record<string, string> = { high: '高', mid: '中', low: '低' };
 
-/** 着手候補（v3-c）：始められる（止めているものが無い）予定の項目を、根拠つきで並べる。
- *  並び：期限・決まった日が 7 日以内 → 優先度（高・中・未評価・低）→ 済むと動く項目の数 → 計画の順。点数は作らず、根拠の文を出す */
-export type Candidate = { id: string; prio: string; why: string[]; unlocks: number; soon?: string };
+/** 着手候補（v3-c）：始められる（止めているものが無い）予定の項目を、根拠つきで並べる。点数は作らず、根拠の文を出す。
+ *  並び（渡辺さん 12/2）：① 割り込み＝期限を過ぎたもの・動かせない「決まった日」が 3 日以内 → ② 優先度（高・中・未評価・低）
+ *  → ③ 同じ優先度の中は、自分で決めた期限の近い順 → 済むと動く項目の数 → 計画の順 */
+export type Candidate = { id: string; prio: string; why: string[]; unlocks: number; urgent: boolean };
 export function candidates(projects: Project[], items: { id: string; project: string; ord: number; t: string; eff: string; deps?: string[]; prio?: string; mile?: string; due?: string; blockers: unknown[] }[], today: string): Candidate[] {
   const open = (x: { eff: string }) => !['done', 'stop'].includes(x.eff);
   const down = (id: string, seen = new Set<string>()): Set<string> => { for (const y of items) if (open(y) && (y.deps ?? []).includes(id) && !seen.has(y.id)) { seen.add(y.id); down(y.id, seen); } return seen; };
-  const lim = new Date(Date.parse(today) + 7 * 864e5).toISOString().slice(0, 10);
+  const lim3 = new Date(Date.parse(today) + 3 * 864e5).toISOString().slice(0, 10);
+  const days = (d: string) => Math.round((Date.parse(d) - Date.parse(today)) / 864e5);
+  const left = (d: string) => d < today ? '（過ぎている）' : d === today ? '（今日）' : `（あと ${days(d)} 日）`;
   const pord = new Map(projects.map(p => [p.id, p.ord]));
   const rank = { high: 0, mid: 1, '': 2, low: 3 } as Record<string, number>;
   const out = items.filter(x => x.eff === 'plan' && x.project !== INBOX && !x.blockers.length).map(x => {
-    const unlocks = down(x.id).size, d = [x.due, x.mile].filter(Boolean).sort()[0];
-    const soon = d && d <= lim ? d : undefined;
+    const unlocks = down(x.id).size;
+    const over = [x.due, x.mile].filter((d): d is string => !!d && d < today).sort()[0];
+    const fixed = x.mile && x.mile >= today && x.mile <= lim3 ? x.mile : undefined;
+    const urgent = !!(over || fixed);
     const why: string[] = [];
-    if (soon) why.push(`${x.due === soon ? '期限' : '決まった日'} ${mdj(soon)}${soon < today ? '（過ぎている）' : `（あと ${Math.round((Date.parse(soon) - Date.parse(today)) / 864e5)} 日）`}`);
+    if (over) why.push(`割り込み：${x.due === over ? '期限' : '決まった日'} ${mdj(over)}（過ぎている）`);
+    else if (fixed) why.push(`割り込み：決まった日 ${mdj(fixed)}${left(fixed)}`);
     why.push(x.prio ? `優先度 ${PRIOS[x.prio]}` : '優先度 未評価');
+    if (x.due && x.due !== over) why.push(`期限 ${mdj(x.due)}${left(x.due)}`);
     if (unlocks) why.push(`済むと ${unlocks} 件が動ける`);
-    return { id: x.id, prio: x.prio ?? '', why, unlocks, soon, k: [soon ? 0 : 1, soon ?? '', rank[x.prio ?? ''], -unlocks, pord.get(x.project) ?? 0, x.ord] as (number | string)[] };
+    return { id: x.id, prio: x.prio ?? '', why, unlocks, urgent, k: [urgent ? 0 : 1, over ?? fixed ?? '', rank[x.prio ?? ''], x.due ?? '9999-99-99', -unlocks, pord.get(x.project) ?? 0, x.ord] as (number | string)[] };
   });
   out.sort((a, b) => { for (let i = 0; i < a.k.length; i++) if (a.k[i] !== b.k[i]) return a.k[i] < b.k[i] ? -1 : 1; return 0; });
   return out.map(({ k, ...c }) => c);

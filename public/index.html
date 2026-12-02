@@ -1120,7 +1120,7 @@ function link() {
  const cands = CANDS.filter((c) => byId[c.id]);
  const blocked = ALL.filter((x) => x.s === "plan" && x.project !== "inbox" && (x.blockers || []).length);
  // 着手候補（v3-c）：サーバーが根拠つきで並べたものをそのまま出す。優先度の無いものは「未評価」
- const candH = `<div class="card cand"><h3>着手候補 <span class="mute">${cands.length}</span></h3><p class="mute">始められる予定の項目。並び：期限・決まった日が7日以内 → 優先度 → 済むと動く数 → 計画の順</p>
+ const candH = `<div class="card cand"><h3>着手候補 <span class="mute">${cands.length}</span></h3><p class="mute">始められる予定の項目。並び：割り込み（過ぎた期限・3日以内の決まった日）→ 優先度 → 期限の近さ → 済むと動く数 → 計画の順</p>
  ${cands.length ? `<ol class="cand-l">${cands.map((c) => { const x = byId[c.id]; return `<li><button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${c.prio ? "p-" + c.prio : "p-none"}">${c.prio ? { high: "優先 高", mid: "優先 中", low: "優先 低" }[c.prio] : "未評価"}</span></div><small class="mute">${x.proj.name}・${c.why.filter((w) => !w.startsWith("優先度")).join("・") || "根拠：計画の順"}</small></button></li>`; }).join("")}</ol>` : `<p class="mute">いま始められる予定の項目はありません。</p>`}
  ${blocked.length ? `<details class="cand-b"><summary>まだ始められない予定 ${blocked.length}</summary>${blocked.map((x) => `<button class="item" data-id="${x.id}"><b>${x.t}</b><small class="mute">⛔ ${x.blockers.map((b) => b.why).join("、")}</small></button>`).join("")}</details>` : ""}</div>`;
  document.getElementById("v-link").innerHTML = candH + `<div class="card"><p class="mute" style="margin:0">工程どうしのつながり（何を待っているか・何を止めているか）。</p></div>
