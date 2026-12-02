@@ -73,7 +73,9 @@ function detail(v: View, x: VItem) {
   if (x.closes?.length) out.push(`終わらせる PR：#${x.closes.join('・#')}`);
   if (x.pr) out.push(`PR：作った ${md(x.pr[0])}${x.pr[1] ? `・マージ ${md(x.pr[1])}` : ''}`);
   if (x.wait) out.push(`待っている相手：${WAITS[x.wait[0]]}（${x.wait[1]}）`);
+  if (!['done', 'stop'].includes(x.eff)) out.push(`次に動く：${x.actor.label}（${x.actor.how}）`);
   if (x.ball) out.push(`渡辺さんの番：${x.ask ?? ''}`);
+  if (x.blockers.length && !['done', 'stop'].includes(x.eff)) out.push('まだ始められない理由：', ...x.blockers.map(b => `  ⛔ ${b.why}`));
   if (x.fin) out.push(`終わりの目印：${x.fin}`);
   if (x.prem?.length) out.push('前提：', ...x.prem.map(q => `  ${q.moved ? (q.asked ? '↻ ' : '⚠ ') : '・'}${q.t}${q.note ? `（${q.note}）` : ''}`));
   if (deps.length) out.push('待っている工程：', ...deps.map(d => `  ← [${d.id}] ${d.t}（${STATES[d.eff]}）`));
@@ -123,7 +125,8 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       if (!as) return text('args.as にスレッドの名前（「渡辺さん」なら渡辺さんの番）', true);
       const v = await planView(env, repo);
       const live = v.items.filter(x => !['done', 'stop'].includes(x.eff));
-      const xs = as === '渡辺さん' ? live.filter(x => x.ball) : live.filter(x => x.owner === as);
+      // 渡辺さんの番＝次に動くのが渡辺さん（画面の対応一覧と同じ決め方：判断待ち・人の判断・実機・ボール）
+      const xs = as === '渡辺さん' ? live.filter(x => x.actor.who === 'me') : live.filter(x => x.owner === as);
       if (!xs.length) return text(`${as} の担当で、済んでいない項目はありません。`);
       return text(`${as} の担当（${xs.length}）\n` + xs.map(line).join('\n'));
     }

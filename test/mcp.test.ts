@@ -127,3 +127,15 @@ test('MCP：着手条件は read に出て、満たさない着手は理由つ�
     assert.match((await call(env, 'set', { as: 'メイン', id: 'moon-2', s: 'doing', force: '日付が先に来る' })).text, /書きました/);
   } finally { undo(); }
 });
+
+test('MCP：渡辺さんの番は画面と同じ決め方（判断待ちも入る）、read の id に「次に動く」', async () => {
+  const undo = fakeGitHub();
+  try {
+    const env = fakeEnv();
+    await call(env, 'import', { as: 'メイン', ...SEED });
+    await call(env, 'set', { as: 'メイン', id: 'moon-2', s: 'judge' });
+    const mine = (await call(env, 'mine', { as: '渡辺さん' })).text;
+    assert.match(mine, /\[ui-3\]/); assert.match(mine, /\[moon-2\]/);
+    assert.match((await call(env, 'read', { id: 'ui-3' })).text, /次に動く：渡辺さん（実機で確かめる）/);
+  } finally { undo(); }
+});
