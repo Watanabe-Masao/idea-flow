@@ -3,7 +3,7 @@
 import type { Env } from './types.ts';
 import { safeEqual } from './util.ts';
 import { REPO_RE } from './gh.ts';
-import { addComment, addItem, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
+import { addComment, addItem, fit, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
 
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -90,7 +90,7 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
   const repo = String(a.repo ?? DEFAULT_REPO);
   if (!REPO_RE.test(repo)) return text('repo は owner/name', true);
   const as = String(a.as ?? '');
-  const note = a.note ? String(a.note).slice(0, 500) : undefined;
+  const note = a.note ? fit(String(a.note), 'note', 'note') : undefined;
   switch (action) {
     case 'help':
       return text('idea_flow の action（args は JSON のオブジェクト）\n' + Object.entries(ACTIONS).map(([k, v]) => `- ${k}：${v}`).join('\n') + `\nメインの名前：${MAIN_NAMES.join('・')}`);

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeEnv } from './fakeenv.ts';
 import { REPO, SEED, fakeGitHub } from './fixture.ts';
-import { addComment, addItem, answer, ask, Blocked, closeThread, confirmRequest, holdQuestion, listComments, listThreads, reopenThread, requestStates, ciResult, effective, history, importPlan, interrupt, listTalkSeen, markSeen, markTalkSeen, mergedSince, planView, resume, setItem, setProject, tasksOf, type Item } from '../src/plan.ts';
+import { LIMITS, TooLong, addComment, addItem, answer, ask, Blocked, closeThread, confirmRequest, holdQuestion, listComments, listThreads, reopenThread, requestStates, ciResult, effective, history, importPlan, interrupt, listTalkSeen, markSeen, markTalkSeen, mergedSince, planView, resume, setItem, setProject, tasksOf, type Item } from '../src/plan.ts';
 
 const setup = async () => { const env = fakeEnv() as any; await importPlan(env, REPO, 'メイン', SEED as never); return env; };
 
@@ -219,4 +219,32 @@ test('差し込みの長文：題は1行目を60字まで、全文は body に�
   assert.equal(v.items.length + 1, (await planView(env, REPO, { sync: false })).items.length);
   const y = (await planView(env, REPO, { sync: false })).items.find(i => i.id === r2.id)!;
   assert.equal(y.t, '短い話'); assert.equal(y.body, undefined);
+});
+
+test('書く文の上限：上限ちょうどは全文を残し、1字でも超えたら切らずに断る（書き込み・答え・質問・差し込み・終了メモ）', async () => {
+  const env = fakeEnv();
+  await importPlan(env, REPO, 'メイン', SEED as never);
+  const just = (n: number) => 'あ'.repeat(n - 1) + '末';
+  // 書き込み（依頼）
+  await addComment(env, REPO, 'ui-3', '渡辺さん', just(LIMITS.comment));
+  assert.equal((await listComments(env, REPO)).at(-1)!.text, just(LIMITS.comment));
+  await assert.rejects(addComment(env, REPO, 'ui-3', '渡辺さん', just(LIMITS.comment + 1)), (e: unknown) => e instanceof TooLong && /20,001字・上限 20,000字/.test((e as Error).message));
+  assert.equal((await listComments(env, REPO)).length, 1, '超えたものは入っていない');
+  // 絵文字は1字と数える（コードポイント）
+  await addComment(env, REPO, 'ui-3', '渡辺さん', '😀'.repeat(LIMITS.comment));
+  // 質問と答え
+  await assert.rejects(ask(env, REPO, 'メイン', just(LIMITS.question + 1)), TooLong);
+  const q = await ask(env, REPO, 'メイン', just(LIMITS.question));
+  await assert.rejects(answer(env, REPO, q.id, just(LIMITS.answer + 1)), TooLong);
+  await answer(env, REPO, q.id, just(LIMITS.answer));
+  const v = await planView(env, REPO, { sync: false });
+  const qq = v.questions.find(x => x.id === q.id)!;
+  assert.equal(qq.q, just(LIMITS.question)); assert.equal(qq.answer, just(LIMITS.answer));
+  // 差し込み
+  await assert.rejects(interrupt(env, REPO, '渡辺さん', just(LIMITS.inbox + 1)), TooLong);
+  await assert.rejects(interrupt(env, REPO, '渡辺さん', '短い', { note: just(LIMITS.note + 1) }), TooLong);
+  // 終了メモ
+  await assert.rejects(closeThread(env, REPO, 'moon', '渡辺さん', just(LIMITS.memo + 1)), TooLong);
+  assert.equal((await listThreads(env, REPO)).length, 0, '断ったときは閉じていない');
+  assert.deepEqual(v.limits, LIMITS, '画面は同じ表を受け取る');
 });

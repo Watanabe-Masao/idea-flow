@@ -163,6 +163,36 @@ for (const k of kinds) {
     await pg.close();
   });
 
+  test(`${k}：上限を超えた書き込みは送らず、入力欄に残す。上限ちょうどは全文が残る`, async () => {
+    const { pg, errs } = await open(b!, 390);
+    // 閉じる試験（満月）に依頼を残さないよう、閉じない「1日の画面」で試す（ブラウザごとに同じサーバーを使う）
+    await pg.locator('[data-app]').first().click(); await pg.click('[data-room="ui"]');
+    await pg.selectOption('#rmItem', 'ui-2');
+    const over = 'あ'.repeat(20000) + '超';
+    await pg.fill('#rmT', over);
+    assert.ok(await pg.locator('#rmCount.over').isVisible(), '数が赤く出る');
+    const n0 = await pg.locator('#room .m.r').count();
+    await pg.click('#rmGo');
+    await pg.waitForFunction(() => /長すぎます（20,001字・上限 20,000字）/.test(document.querySelector('#room')?.textContent ?? ''));
+    assert.equal(await pg.locator('#rmT').inputValue(), over, '入力欄に原文が残る');
+    assert.equal(await pg.locator('#room .m.r').count(), n0, '送っていない');
+    // 画面の確かめが古くても（すり抜けても）、サーバーが断り、入力欄は残る
+    await pg.evaluate('window.__lim.comment = 99999');
+    await pg.click('#rmGo');
+    await pg.waitForFunction(() => /書き込みが長すぎます/.test(document.querySelector('#room')?.textContent ?? ''));
+    assert.equal(await pg.locator('#rmT').inputValue(), over, 'サーバーが断っても原文が残る');
+    assert.equal(await pg.locator('#room .m.r').count(), n0);
+    await pg.evaluate('window.__lim.comment = 20000');
+    const just = 'い'.repeat(19999) + '末';
+    await pg.fill('#rmT', just); await pg.click('#rmGo');
+    await pg.waitForFunction(() => /に書き込みました/.test(document.querySelector('#msg')?.textContent ?? ''));
+    assert.equal(await pg.locator('#rmT').inputValue(), '', '送れたら空に');
+    const last = await pg.locator('#room .m.r .bb').last().innerText();
+    assert.equal(last.length, 20000); assert.ok(last.endsWith('末'), '末尾まで残る');
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
   for (const width of [390, 1024]) test(`${k}・${width}：時系列 → 行を押すとカード（自動の状態・種類・つながり）→ 止まり・つながり・品質項目`, async () => {
     const { pg, errs } = await open(b!, width);
     await pg.click('#t-time');
@@ -180,7 +210,8 @@ for (const k of kinds) {
     assert.match(await pg.locator('#room .pin').innerText(), /スクリーンショット/);
     await pg.fill('#rmT', `統計値の欄が長い ${width}`); await pg.click('#rmGo');
     await pg.waitForFunction((w) => document.querySelector('#room')?.textContent?.includes(`統計値の欄が長い ${w}`), width);
-    assert.match(await pg.locator('#room .m.r .itag').last().innerText(), /ui-3/);
+    // 項目の札は、前の吹き出しと項目が変わったときだけ付く（同じ ui-3 が続けば付かない）
+    assert.ok(await pg.locator('#room .m.r .itag', { hasText: 'ui-3' }).count() >= 1, '書いた項目の札がある');
     await pg.click('#rmBack');
     await pg.waitForFunction(() => document.querySelector('#room')?.hasAttribute('hidden'));
     await pg.click('#t-talk'); await pg.click('[data-seg="acts"]');
