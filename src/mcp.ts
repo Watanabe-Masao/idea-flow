@@ -14,7 +14,7 @@ idea-flow は工程表です。プロジェクトごとの目標（完了条件�
 - ほかのスレッドが書けるのは、自分の項目の状態・待っている相手・メモ・渡辺さんへのお願い（${THREAD_FIELDS.join('・')}）だけ。工程を足す・日付を変えるのはメインに頼む。
 - 書くと履歴に残る（誰が・いつ・前と後）。action="log" で読める。
 - 渡辺さんが作業の合間に別の話を差し込んだら、action="interrupt"（pause に止めた項目）で残す。差し込みが済んだら action="resume" で戻る。止めたものを忘れないため。
-- 渡辺さんに聞くことは action="ask" で残す（答えは画面かメインから。答えはそのまま決めたことの記録）。質問は「何を決めるか・目的・選択肢と一言・勧めと根拠・影響」の形で書く（足りなければ ask が断る）。返事の最後に毎回聞き直さず、action="questions" で答えを見る。
+- 渡辺さんに聞くことは action="ask" で残す（答えは画面かメインから。答えはそのまま決めたことの記録）。判断は「何を決めるか・目的・選択肢と一言・勧めと根拠・影響」の形で書く（足りなければ ask が断る）。マージなどの承認は kind="approve" で、判断と分ける。返事の最後に毎回聞き直さず、action="questions" で答えを見る。
 - メインは、渡辺さんから一言届いたら最初に action="today" を読む。渡辺さんが画面で項目に書き込んだもの（返事待ちの依頼）があれば、action="reply" で同じ項目に返事をする（どの依頼かは reply_to に番号）。対応済みにするのは渡辺さん。
 - 決めるのは人。状態を「済み」にするのは、終わりの条件を確かめてから。`;
 
@@ -30,7 +30,7 @@ const ACTIONS: Record<string, string> = {
   import: '工程をまとめて入れ直す（メインだけ。最初の取り込み用。前のものは履歴に残る）。args: as, projects, qa?, layers?, repo?',
   interrupt: '差し込み（作業の合間に入った話）を残す（メインだけ）。args: as, t, note?, kind?, pause?（止めた項目の id。中断にして、何のために止めたかを残す）, repo?',
   resume: '中断した項目を前の状態に戻す（メインだけ）。args: as, id, repo?',
-  ask: '渡辺さんへの質問を残す（同じ質問が答え待ちなら増やさない）。形をそろえる決まり：q（何を決めるか、短く）, why（判断の目的・なぜ今か）, impact（判断による影響）は必ず。options（選択肢、4つまで）が 2 つ以上なら notes?（選択肢ごとの一言、同じ数）, rec（勧め：選択肢のどれか、無ければ「なし」）, rec_why（勧めの根拠）も。args: as, q, why, impact, options?, notes?, rec?, rec_why?, item?, repo?',
+  ask: '渡辺さんへの質問を残す（同じ質問が答え待ちなら増やさない）。種類 kind：decide（判断。方針・採否を決める。既定）／approve（承認。マージ・公開など、用意したものを進めてよいかの確認。選択肢は「承認する／待つ」、why に確かめたこと（CI など）。カードの形は要らない）。判断の形をそろえる決まり：q（何を決めるか、短く）, why（判断の目的・なぜ今か）, impact（判断による影響）は必ず。options（選択肢、4つまで）が 2 つ以上なら notes?（選択肢ごとの一言、同じ数）, rec（勧め：選択肢のどれか、無ければ「なし」）, rec_why（勧めの根拠）も。args: as, q, kind?, why, impact, options?, notes?, rec?, rec_why?, item?, repo?',
   questions: '質問：答え待ちと、答え（メインが読むと「読んだ」にする）。args: as?, repo?',
   answer: '渡辺さんの答えを書く（メインが会話で聞いた答えを残すとき）。args: as, id, answer, repo?',
   comments: '項目への書き込み（依頼には番号と状態：返事待ち／返事あり・要確認／対応済み）。args: id?（項目の id。省くと返事待ちだけ）, repo?',
@@ -59,7 +59,7 @@ type VItem = View['items'][number];
 const md = (d?: string) => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
 const when = (x: VItem) => x.mile ? md(x.mile) : x.from ? (x.to && x.to !== x.from ? `${md(x.from)}〜${md(x.to)}` : md(x.from)) : x.later ? '来年・未定' : '時期なし';
 const st = (x: VItem) => `${STATES[x.eff] ?? x.eff}${x.eff !== x.s ? `（自動：${x.why}。手の状態は ${STATES[x.s]}）` : ''}`;
-const qline = (q: View['questions'][number]) => `- Q${q.id}${q.item ? ` [${q.item}]` : ''} ${q.q}${q.options.length ? `（${q.options.join('／')}${q.rec ? `・勧め ${q.rec}` : ''}）` : ''}${q.hold_until && !q.answer ? `［保留・再確認 ${q.hold_until}］` : ''}　聞いた ${q.asked_by}・${q.asked_at.slice(5, 16).replace('T', ' ')} UTC${q.answer ? `\n    答え：${q.answer}（${q.answered_at!.slice(5, 16).replace('T', ' ')} UTC）` : ''}`;
+const qline = (q: View['questions'][number]) => `- ${q.kind === 'approve' ? '承認 ' : ''}Q${q.id}${q.item ? ` [${q.item}]` : ''} ${q.q}${q.options.length ? `（${q.options.join('／')}${q.rec ? `・勧め ${q.rec}` : ''}）` : ''}${q.hold_until && !q.answer ? `［保留・再確認 ${q.hold_until}］` : ''}　聞いた ${q.asked_by}・${q.asked_at.slice(5, 16).replace('T', ' ')} UTC${q.answer ? `\n    答え：${q.answer}（${q.answered_at!.slice(5, 16).replace('T', ' ')} UTC）` : ''}`;
 const line = (x: VItem) => `- [${x.id}] ${x.t}　${st(x)}・${when(x)}${x.kind ? `・${KINDS[x.kind]}` : ''}${x.owner ? `・担当 ${x.owner}` : ''}${x.ref ? `・${x.ref}` : ''}${x.wait && x.eff !== 'done' ? `\n    待っている：${WAITS[x.wait[0]]}（${x.wait[1]}）` : ''}${x.ask && x.eff !== 'done' ? `\n    お願い：${x.ask}` : ''}${x.merged?.length ? `\n    PR #${x.merged.join('・#')} がマージされた（項目を書いたあと）` : ''}${x.paused ? `\n    中断：${x.paused.why ?? ''}${x.paused.for ? `（[${x.paused.for}]）` : ''}` : ''}`;
 
 function detail(v: View, x: VItem) {
@@ -189,7 +189,7 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
     }
     case 'ask': {
       const options = Array.isArray(a.options) ? (a.options as unknown[]).map(String) : [];
-      const card = { why: a.why != null ? String(a.why) : undefined, notes: Array.isArray(a.notes) ? (a.notes as unknown[]).map(String) : undefined, rec: a.rec != null ? String(a.rec) : undefined, rec_why: a.rec_why != null ? String(a.rec_why) : undefined, impact: a.impact != null ? String(a.impact) : undefined };
+      const card = { why: a.why != null ? String(a.why) : undefined, notes: Array.isArray(a.notes) ? (a.notes as unknown[]).map(String) : undefined, rec: a.rec != null ? String(a.rec) : undefined, rec_why: a.rec_why != null ? String(a.rec_why) : undefined, impact: a.impact != null ? String(a.impact) : undefined, kind: a.kind === 'approve' ? 'approve' as const : 'decide' as const };
       // AI が質問を書くときの決まり：目的・選択肢・勧めと根拠・影響をそろえる（足りなければ足りない欄を返す）
       checkCard(options, card);
       const r = await ask(env, repo, as, String(a.q ?? ''), { item: a.item ? String(a.item) : undefined, options, ...card });

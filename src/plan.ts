@@ -313,11 +313,16 @@ export async function resume(env: Env, repo: string, by: string, id: string) {
 
 export type Question = { id: number; item: string | null; q: string; options: string[]; asked_by: string; asked_at: string; answer: string | null; answered_at: string | null; answered_by: string | null; seen_at: string | null; hold_until?: string | null;
   /** 質問の形（ux-2）：判断の目的・選択肢ごとの一言（options と同じ順）・勧め（options のどれか、または「なし」）と根拠・判断による影響 */
-  why?: string | null; opt_notes?: string[]; rec?: string | null; rec_why?: string | null; impact?: string | null };
+  why?: string | null; opt_notes?: string[]; rec?: string | null; rec_why?: string | null; impact?: string | null;
+  /** decide＝判断（決める）／approve＝承認（マージなど、進めてよいかの確認）。null は判断 */
+  kind?: 'decide' | 'approve' | null };
 
-export type AskCard = { why?: string; notes?: string[]; rec?: string; rec_why?: string; impact?: string };
+export type AskCard = { why?: string; notes?: string[]; rec?: string; rec_why?: string; impact?: string; kind?: 'decide' | 'approve' };
+export const APPROVE_OPTIONS = ['承認する', '待つ'];
 /** 質問の形の決まり：判断の目的と、判断による影響は必ず。選択肢が 2 つ以上なら勧め（選択肢のどれか、または「なし」）と根拠も */
 export function checkCard(options: string[], c: AskCard) {
+  // 承認（マージなど）は判断ではないので、カードの形は求めない（何を承認するかの q だけ）
+  if (c.kind === 'approve') return;
   const miss: string[] = [];
   if (!c.why?.trim()) miss.push('why（判断の目的・なぜ今決めるのか）');
   if (!c.impact?.trim()) miss.push('impact（判断による影響）');
@@ -333,14 +338,15 @@ export async function ask(env: Env, repo: string, by: string, q: string, opts: {
   if (!by.trim()) throw new Error('as（聞くスレッドの名前）が要ります');
   if (!q.trim()) throw new Error('q（質問）が要ります');
   if (opts.item && !(await getItem(env, repo, opts.item))) throw new Error(`項目 ${opts.item} はありません`);
-  const options = (opts.options ?? []).slice(0, 4).map(String);
+  const kind = opts.kind === 'approve' ? 'approve' : 'decide';
+  const options = (opts.options?.length ? opts.options : kind === 'approve' ? APPROVE_OPTIONS : []).slice(0, 4).map(String);
   if (opts.rec && opts.rec !== 'なし' && !options.includes(opts.rec)) throw new Error(`rec は ${options.join('／')} のどれか（または「なし」）`);
   if (opts.notes?.length && opts.notes.length !== options.length) throw new Error('notes は options と同じ数（選択肢ごとの一言）');
   const same = await env.DB.prepare('SELECT id FROM plan_questions WHERE repo = ? AND q = ? AND answered_at IS NULL').bind(repo, q.trim()).first<{ id: number }>();
   if (same) return { id: same.id, dup: true };
   const f = (t: string | undefined, label: string) => t?.trim() ? fit(t.trim(), 'note', label) : null;
-  await env.DB.prepare('INSERT INTO plan_questions (repo, item, q, options, asked_by, asked_at, why, opt_notes, rec, rec_why, impact) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(repo, opts.item ?? null, fit(q.trim(), 'question', '質問'), JSON.stringify(options), by, nowIso(),
-    f(opts.why, '判断の目的'), opts.notes?.length ? JSON.stringify(opts.notes.slice(0, 4).map(n => fit(String(n), 'note', '選択肢の一言'))) : null, opts.rec?.trim() || null, f(opts.rec_why, '勧めの根拠'), f(opts.impact, '判断による影響')).run();
+  await env.DB.prepare('INSERT INTO plan_questions (repo, item, q, options, asked_by, asked_at, why, opt_notes, rec, rec_why, impact, kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(repo, opts.item ?? null, fit(q.trim(), 'question', '質問'), JSON.stringify(options), by, nowIso(),
+    f(opts.why, '判断の目的'), opts.notes?.length ? JSON.stringify(opts.notes.slice(0, 4).map(n => fit(String(n), 'note', '選択肢の一言'))) : null, opts.rec?.trim() || null, f(opts.rec_why, '勧めの根拠'), f(opts.impact, '判断による影響'), kind).run();
   { const id = opts.item ?? (q.trim().match(/^\[([\w-]+)\]/) ?? [])[1]; const it = id ? await getItem(env, repo, id) : null; if (it) await reopenIfClosed(env, repo, it.project, by, `新しい質問（[${id}]）`); }
   const r = await env.DB.prepare('SELECT MAX(id) AS id FROM plan_questions WHERE repo = ?').bind(repo).first<{ id: number }>();
   return { id: r!.id, dup: false };
