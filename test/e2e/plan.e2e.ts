@@ -172,6 +172,21 @@ for (const k of kinds) {
     assert.ok(await pg.locator('#tToday').isVisible(), '動かすと「今日へ」が出る');
     await pg.click('#tToday');
     // カード：下へ払うと閉じる
+    // 工程の流れ（縦のタイムライン）：undefined が出ない・条件 0 件は条件未設定で済みにしない・進行中の条件だけを示す・差し込みは別
+    const steps = await pg.locator('#steps').innerText();
+    assert.ok(!/undefined/.test(steps), 'undefined が出ない');
+    assert.match(await pg.locator('.rm-i', { hasText: '条件の無い工程' }).innerText(), /条件未設定/);
+    assert.match(await pg.locator('.rm-head').innerText(), /0\s*\/\s*3/);
+    const ui = await pg.locator('.rm-i', { hasText: '1日の画面' }).innerText();
+    assert.match(ui, /進行中[\s\S]*1\/2[\s\S]*◉ 実機の手直し[\s\S]*いま取り組んでいる完了条件/);
+    // 押すとたたむ・ひらく（業務の状態とは別に、この端末に残す）
+    const moonBody = () => pg.locator('.rm-i', { hasText: '満月の物語' }).locator('.rm-body').count();
+    const b0 = await moonBody();
+    await pg.locator('[data-rmp="moon"]').click();
+    assert.equal(await moonBody(), b0 ? 0 : 1, '押すと切り替わる');
+    await pg.locator('[data-rmp="moon"]').click();
+    assert.equal(await moonBody(), b0, 'もう一度押すと戻る');
+    assert.equal(await pg.locator('.rm .rm-name', { hasText: '差し込み' }).count(), 0, '差し込みは流れに混ぜない');
     await pg.click('.gr[data-id="moon-1"]');
     assert.ok(await pg.locator('#sheet').isVisible());
     await drag('#sheet-in', 200, 600, 2, 180);
