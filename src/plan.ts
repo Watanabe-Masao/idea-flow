@@ -25,7 +25,8 @@ export const KINDS: Record<string, string> = { feat: '機能', fix: '不具合',
 /** 待っている相手の種類 */
 export const WAITS: Record<string, string> = { human: '人の判断', device: '実機での確認', data: 'データ（貼り付け・たまるのを待つ）', date: '決まった日', work: 'ほかの作業' };
 
-export type Goal = [string, 'done' | 'doing' | 'todo'];
+/** 条件：[文, 状態, 済ませた PR など（任意。"#103・#107" の形。何で済んだかをたどるため）] */
+export type Goal = [string, 'done' | 'doing' | 'todo', string?];
 export type Project = { id: string; ord: number; name: string; issue?: string; goals: Goal[];
   /** このプロジェクトの前に済ませるプロジェクト（工程の流れで同じ系統にまとめる）。項目どうしのつながり（deps）がプロジェクトをまたぐときも同じ系統になる */
   after?: string[];
@@ -408,9 +409,10 @@ export async function setProject(env: Env, repo: string, as: string, id: string,
   const cur = r ? { ...JSON.parse(r.data), ord: r.ord } : null;
   const next = { ...(cur ?? { name: '', goals: [] }), ...patch } as Record<string, unknown>;
   if (!next.name) throw new Error('name（プロジェクトの名前）が要ります');
-  if (!Array.isArray(next.goals) || !(next.goals as unknown[]).every(g => Array.isArray(g) && ['done', 'doing', 'todo'].includes(String((g as unknown[])[1])))) throw new Error('goals は [[文, done|doing|todo], …]');
+  const goalOk = (g: unknown) => Array.isArray(g) && typeof g[0] === 'string' && ['done', 'doing', 'todo'].includes(String(g[1])) && (g[2] == null || typeof g[2] === 'string') && g.length <= 3;
+  if (!Array.isArray(next.goals) || !(next.goals as unknown[]).every(goalOk)) throw new Error('goals は [[文, done|doing|todo, 済ませた PR?（"#103・#107"）], …]');
   if (next.entry != null) {
-    if (!Array.isArray(next.entry) || !(next.entry as unknown[]).every(g => Array.isArray(g) && typeof g[0] === 'string' && ['done', 'doing', 'todo'].includes(String((g as unknown[])[1])))) throw new Error('entry（着手条件）は goals と同じ形 [[文, done|doing|todo], …]');
+    if (!Array.isArray(next.entry) || !(next.entry as unknown[]).every(goalOk)) throw new Error('entry（着手条件）は goals と同じ形 [[文, done|doing|todo, 済ませた PR?], …]');
     if (!(next.entry as unknown[]).length) next.entry = undefined;
   }
   if (next.after != null) {

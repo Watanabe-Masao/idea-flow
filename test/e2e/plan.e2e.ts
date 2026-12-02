@@ -71,6 +71,9 @@ for (const k of kinds) {
     await pg.click('#rmBack');
     await pg.waitForFunction(() => document.querySelector('#room')?.hasAttribute('hidden'));
     assert.equal(await main.locator('.badge').count(), 0, '開いたので未読は 0');
+    // 答えたあとの読み直しが CI で遅れることがある（12/3 に一度落ちた）。数が落ち着くまで 3 秒まで待つ
+    const want = open0 - 2 - apDone;
+    await pg.waitForFunction((w) => { const e = document.querySelector('[data-room="@main"] .t-q'); return (e ? Number(e.textContent!.replace(/\D/g, '')) : 0) === w; }, want, { timeout: 3000 }).catch(() => {});
     const left = await main.locator('.t-q').count() ? Number((await main.locator('.t-q').innerText()).replace(/\D/g, '')) : 0;
     assert.equal(left, open0 - 2 - apDone, '未回答は答えた分だけ減り、読んだだけでは減らない');
     // 探す：スレッド名・項目・#番号
@@ -196,6 +199,7 @@ for (const k of kinds) {
     await pg.click('#t-time');
     const ui = await pg.locator('.rm-i', { hasText: '1日の画面' }).innerText();
     assert.match(ui, /進行中[\s\S]*1\/2[\s\S]*◉ 実機の手直し[\s\S]*いま取り組んでいる完了条件/);
+    assert.equal(await pg.locator('.rm-i', { hasText: '1日の画面' }).locator('.rm-goals .g-ref a.gl', { hasText: '#645' }).count(), 1, '済ませた PR が完了条件の横にリンクで出る');
     // ピン：主要にする → 今は止める（理由）→ 再開 → 主要を外す（ブラウザの2周目のため元に戻す）
     const uiCard = () => pg.locator('.rm-i', { hasText: '1日の画面' });
     await uiCard().locator('[data-pin="main"]').click();

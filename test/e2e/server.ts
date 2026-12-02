@@ -19,6 +19,7 @@ export async function start(port = 8788): Promise<Server> {
   // ほかの作業を待っている工程（止まりで「待っていれば進む」に出る）
   await setItem(env, REPO, 'メイン', 'ui-1', { s: 'wait', wait: ['work', 'CI の見直し'] });
   // 前後のつながりがあるプロジェクト（Phase 0 → Phase 1）。ほかのプロジェクトとは切り離して一本の線になること
+  await setProject(env, REPO, 'メイン', 'ui', { goals: [['ひと目が入る', 'done', '#645'], ['実機の手直し', 'doing']] });
   await setProject(env, REPO, 'メイン', 'wpe0', { name: 'WPE Phase 0', goals: [['調べる', 'done']] });
   await setProject(env, REPO, 'メイン', 'wpe1', { name: 'WPE Phase 1', goals: [['土台', 'doing']], after: ['wpe0'], entry: [['素材がそろう', 'todo']] });
   // 着手候補（v3-c）：始められる予定（優先度あり）と、着手条件で止まっている予定
