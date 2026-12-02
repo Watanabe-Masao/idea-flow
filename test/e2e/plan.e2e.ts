@@ -28,7 +28,7 @@ for (const k of kinds) {
   after(() => b!.close());
 
   test(`${k}：トーク：アプリ → スレッド → メインで答える。未読と未回答は別、探す・済み・対応一覧`, async () => {
-    await fetch(`${URL0}__test/ask`); await fetch(`${URL0}__test/ask?card=1`); await fetch(`${URL0}__test/ask?appr=1`);
+    await fetch(`${URL0}__test/ask`); await fetch(`${URL0}__test/ask?card=1`); await fetch(`${URL0}__test/ask?appr=1`); await fetch(`${URL0}__test/ask?prop=1`);
     const { pg, errs } = await open(b!, 390);
     assert.match(await pg.locator('#nb-talk').innerText(), /^\d+$/, '下のタブに未読の数');
     assert.match(await pg.locator('#talk').innerText(), /あなたの番[\s\S]*承認[\s\S]*承認待ち[\s\S]*PR #104 をマージしてよいか[\s\S]*判断・確認/, 'ホームで承認は判断と分ける');
@@ -48,6 +48,9 @@ for (const k of kinds) {
       await ap.locator('[data-appr][data-v="承認する"]').click();
       await pg.waitForFunction(() => /に答えました/.test(document.querySelector('#msg')?.textContent ?? ''));
     }
+    // 工程の変更の提案：なぜ変えるか・変える前 → 後（影響評価）を見て承認する
+    const pr = pg.locator('#room .bb:has([data-appr])', { hasText: '条件の無い工程に完了条件' }).last();
+    assert.match(await pr.innerText(), /工程の変更の承認 Q\d+[\s\S]*なぜ変えるか[\s\S]*条件が無いと済みにできない[\s\S]*変える前 → 後（影響）[\s\S]*条件の無い工程：条件未設定 → 未着手/);
     // 質問のカード：目的・選択肢と一言・勧め・根拠・影響。選んだだけでは送らず、確定で送る
     const card = pg.locator('#room .bb:has([data-ans-go])', { hasText: '複雑さの測り方を決める' }).last();
     const ct = await card.innerText();

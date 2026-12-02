@@ -50,7 +50,7 @@ export type Item = {
 export type GhItem = { n: number; pr: boolean; state: string; draft: boolean; merged_at: string | null; created_at: string | null; closed_at: string | null; title: string; tasks: [boolean, string][] };
 export type Eff = { s: string; why?: string; pr?: string[] };
 
-const ITEM_FIELDS = ['t', 's', 'kind', 'owner', 'from', 'to', 'mile', 'pr', 'ref', 'wait', 'deps', 'prem', 'fin', 'qa', 'ball', 'ask', 'due', 'later', 'note', 'body', 'closes', 'paused', 'project', 'ord', 'prio'] as const;
+export const ITEM_FIELDS = ['t', 's', 'kind', 'owner', 'from', 'to', 'mile', 'pr', 'ref', 'wait', 'deps', 'prem', 'fin', 'qa', 'ball', 'ask', 'due', 'later', 'note', 'body', 'closes', 'paused', 'project', 'ord', 'prio'] as const;
 /** ほかのスレッドが書いてよい欄（自分の状態・待っている相手・メモ・渡辺さんへのお願い） */
 export const THREAD_FIELDS = ['s', 'note', 'wait', 'ask'];
 
@@ -168,6 +168,17 @@ export function projectState(p: Project, items: { project: string; eff: string }
   return 'todo';
 }
 
+export const jstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+
+/** 工程（プロジェクトと、GitHub を重ねた状態 eff つきの項目）から、決め方で出すもの（止めているもの・次に動く人・プロジェクトの状態・着手候補）をまとめて出す。
+ *  画面・コネクタ・影響評価（変える前と後）が同じものを使う */
+export function derive<T extends Item & { eff: string }>(ps: Project[], its: T[], today: string) {
+  const withWhy = (bs: Blocker[]) => bs.map(b => ({ ...b, why: blockerText(b) }));
+  const projects = ps.map(x => ({ ...x, blockers: withWhy(projectBlockers(x, ps, its)), done: projectDone(x, its), state: projectState(x, its) }));
+  const items = its.map(x => ({ ...x, blockers: withWhy(itemBlockers(x, ps, its)), actor: actorOf({ ...x, s: x.eff }) }));
+  return { projects, items, candidates: candidates(ps, items, today) };
+}
+
 export async function planView(env: Env, repo: string, opts: { sync?: boolean } = {}) {
   if (opts.sync !== false) await syncGh(env, repo).catch(e => console.error(e));
   const p = await loadPlan(env, repo);
@@ -177,19 +188,16 @@ export async function planView(env: Env, repo: string, opts: { sync?: boolean } 
   const G = await ghMap(env, repo, [...nums]);
   const qaAuto = await Promise.all(p.items.map(x => autoQa(env, repo, x, p.qa, G)));
   const items = p.items.map((x, i) => { const e = effective(x, G); const qa = (x.qa ?? []).map(([id, r]) => [id, qaAuto[i][id]?.r ?? r] as [string, string]); return { ...x, qa: x.qa ? qa : undefined, qaWhy: qaAuto[i], eff: e.s, why: e.why, pr: prDates(x, G), merged: ['done', 'stop'].includes(e.s) ? [] : mergedSince(x, G) }; });
-  const withWhy = (bs: Blocker[]) => bs.map(b => ({ ...b, why: blockerText(b) }));
-  const pblock = Object.fromEntries(p.projects.map(x => [x.id, withWhy(projectBlockers(x, p.projects, items))]));
-  const projects = p.projects.map(x => ({ ...x, blockers: pblock[x.id], done: projectDone(x, items), state: projectState(x, items) }));
-  for (const x of items as (typeof items[number] & { blockers?: Blocker[]; actor?: Actor })[]) { x.blockers = withWhy(itemBlockers(x, p.projects, items)); x.actor = actorOf({ ...x, s: x.eff }); }
+  const today = jstToday();
+  const d = derive(p.projects, items, today);
+  const projects = d.projects;
   const questions = await listQuestions(env, repo);
   const comments = await listComments(env, repo);
   // 依頼の状態（wait／check／done と、どの返事がどの依頼へか）。画面はこれをそのまま使う
-  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-  const cands = candidates(p.projects, items as never, today);
   const requests = requestStates(comments).map(r => ({ id: r.c.id, st: r.st, replies: r.replies }));
   const threads = await listThreads(env, repo);
   const sync = await env.DB.prepare('SELECT synced_at FROM gh_sync WHERE repo = ?').bind(repo).first<{ synced_at: string }>();
-  return { repo, today, projects, candidates: cands, items: items as (typeof items[number] & { blockers: (Blocker & { why: string })[]; actor: Actor })[], questions, comments, requests, threads, limits: LIMITS, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
+  return { repo, today, projects, candidates: d.candidates, items: d.items, questions, comments, requests, threads, limits: LIMITS, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
 }
 
 // ---- GitHub の写し ----
@@ -227,13 +235,13 @@ export async function syncGh(env: Env, repo: string, force = false) {
 
 // ---- 書く（すべて履歴に残す） ----
 
-async function log(env: Env, repo: string, by: string, target: string, before: unknown, after: unknown, note?: string) {
+export async function log(env: Env, repo: string, by: string, target: string, before: unknown, after: unknown, note?: string) {
   await env.DB.prepare('INSERT INTO plan_log (repo, at, by, target, before, after, note) VALUES (?,?,?,?,?,?,?)').bind(repo, nowIso(), by, target, before == null ? null : JSON.stringify(before), after == null ? null : JSON.stringify(after), note ?? null).run();
 }
 
 const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ''));
 
-function checkItem(it: Partial<Item>) {
+export function checkItem(it: Partial<Item>) {
   if (it.s && !STATES[it.s]) throw new Error(`状態「${it.s}」はありません（${Object.keys(STATES).join('・')}）`);
   if (it.kind && !KINDS[it.kind]) throw new Error(`種類「${it.kind}」はありません（${Object.keys(KINDS).join('・')}）`);
   if (it.wait && (!Array.isArray(it.wait) || !WAITS[it.wait[0]])) throw new Error(`wait は [種類, 相手]。種類は ${Object.keys(WAITS).join('・')}`);
@@ -486,7 +494,9 @@ export type Question = { id: number; item: string | null; q: string; options: st
   /** 質問の形（ux-2）：判断の目的・選択肢ごとの一言（options と同じ順）・勧め（options のどれか、または「なし」）と根拠・判断による影響 */
   why?: string | null; opt_notes?: string[]; rec?: string | null; rec_why?: string | null; impact?: string | null;
   /** decide＝判断（決める）／approve＝承認（マージなど、進めてよいかの確認）。null は判断 */
-  kind?: 'decide' | 'approve' | null };
+  kind?: 'decide' | 'approve' | null;
+  /** 工程を変える提案（v3-d）か。applied_at はメインが反映した時刻 */
+  proposal?: boolean; applied_at?: string | null };
 
 export type AskCard = { why?: string; notes?: string[]; rec?: string; rec_why?: string; impact?: string; kind?: 'decide' | 'approve' };
 export const APPROVE_OPTIONS = ['承認する', '待つ'];
@@ -534,7 +544,8 @@ export async function answer(env: Env, repo: string, id: number, text: string, b
 /** 答え待ちと、答えたもの（新しい順に30） */
 export async function listQuestions(env: Env, repo: string): Promise<Question[]> {
   const rows = (await env.DB.prepare('SELECT * FROM plan_questions WHERE repo = ? AND (answered_at IS NULL OR id IN (SELECT id FROM plan_questions WHERE repo = ? AND answered_at IS NOT NULL ORDER BY answered_at DESC LIMIT 30)) ORDER BY id DESC').bind(repo, repo).all<Record<string, unknown>>()).results;
-  return rows.map(r => ({ ...r, options: JSON.parse(String(r.options ?? '[]')), opt_notes: r.opt_notes ? JSON.parse(String(r.opt_notes)) : [] })) as Question[];
+  // 提案（change）の中身は返さない（反映はメインが apply で読む）。提案かどうかと反映した時刻だけ
+  return rows.map(r => { const { change, ...q } = r; return { ...q, proposal: !!change, options: JSON.parse(String(r.options ?? '[]')), opt_notes: r.opt_notes ? JSON.parse(String(r.opt_notes)) : [] }; }) as Question[];
 }
 
 /** 答えを読んだ（メインが questions を読んだとき） */

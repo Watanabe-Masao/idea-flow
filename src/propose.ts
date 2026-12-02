@@ -1,0 +1,149 @@
+// 起案 → 影響評価 → ロードマップ（v3-d、2026-12-03）
+// 工程を変える前に、変える中身（changes）を手元で重ねて「変える前と後」を同じ決め方（derive）で比べ、差を出す。
+// 渡辺さんは差を見て承認する（承認依頼の質問に change として持つ。新しい表は作らない）。反映はメインが承認のあとで。
+import type { Env } from './types.ts';
+import { addItem, ask, checkItem, derive, effective, ghMap, INBOX, isMain, ITEM_FIELDS, jstToday, loadPlan, log, numsOf, setItem, setProject, PROJECT_STATES, type Item, type Project } from './plan.ts';
+import { nowIso } from './util.ts';
+
+export type Change =
+  | { op: 'set'; id: string; patch: Record<string, unknown> }
+  | { op: 'add'; project: string; item: Record<string, unknown> }
+  | { op: 'project'; id: string; patch: Record<string, unknown> };
+
+const md = (d?: string) => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
+const show = (v: unknown) => v == null ? '（無し）' : typeof v === 'string' ? v : JSON.stringify(v);
+
+/** 変える中身を確かめて、手元の工程に重ねる（書かない） */
+function overlay(projects: Project[], items: Item[], changes: Change[]) {
+  const ps = projects.map(p => ({ ...p })), its = items.map(x => ({ ...x }));
+  const said: string[] = [];
+  for (const c of changes) {
+    if (c.op === 'set') {
+      const x = its.find(y => y.id === c.id); if (!x) throw new Error(`項目 ${c.id} はありません`);
+      const bad = Object.keys(c.patch ?? {}).filter(k => !(ITEM_FIELDS as readonly string[]).includes(k)); if (bad.length) throw new Error(`書けない欄です：${bad.join('・')}`);
+      for (const [k, v] of Object.entries(c.patch)) { said.push(`[${x.id}] ${x.t}：${k} ${show((x as Record<string, unknown>)[k])} → ${show(v)}`); if (v === null) delete (x as Record<string, unknown>)[k]; else (x as Record<string, unknown>)[k] = v; }
+      checkItem(x);
+      if (!ps.some(p => p.id === x.project)) throw new Error(`プロジェクト ${x.project} はありません`);
+    } else if (c.op === 'add') {
+      if (!ps.some(p => p.id === c.project)) throw new Error(`プロジェクト ${c.project} はありません`);
+      if (!c.item?.t) throw new Error('add の item に t（題）が要ります');
+      const n = its.filter(y => y.project === c.project).length + 1;
+      const id = String(c.item.id ?? `${c.project}-${n}`);
+      if (its.some(y => y.id === id)) throw new Error(`項目 ${id} はもうあります`);
+      const x = { ...c.item, id, project: c.project, ord: Number(c.item.ord ?? 9999), s: String(c.item.s ?? 'plan') } as Item;
+      checkItem(x); its.push(x); said.push(`足す：[${id}] ${x.t}（${ps.find(p => p.id === c.project)!.name}）`);
+    } else if (c.op === 'project') {
+      if ('pin' in (c.patch ?? {}) || 'pin_why' in (c.patch ?? {})) throw new Error('ピンは渡辺さんが決める（提案に入れない）');
+      let p = ps.find(q => q.id === c.id);
+      if (!p) { p = { id: c.id, ord: ps.length, name: '', goals: [] }; ps.push(p); said.push(`プロジェクトを足す：${c.id}`); }
+      for (const [k, v] of Object.entries(c.patch)) { said.push(`プロジェクト ${p.name || c.id}：${k} ${show((p as Record<string, unknown>)[k])} → ${show(v)}`); if (v === null) delete (p as Record<string, unknown>)[k]; else (p as Record<string, unknown>)[k] = v; }
+      if (!p.name) throw new Error('name（プロジェクトの名前）が要ります');
+    } else throw new Error('op は set・add・project');
+  }
+  for (const x of its) for (const d of x.deps ?? []) if (!its.some(y => y.id === d)) throw new Error(`[${x.id}] の deps に無い項目 ${d}`);
+  // after の輪
+  const g = new Map(ps.map(p => [p.id, p.after ?? []]));
+  const loop = (id: string, path: Set<string>): boolean => { if (path.has(id)) return true; path.add(id); const r = (g.get(id) ?? []).some(a => loop(a, path)); path.delete(id); return r; };
+  for (const p of ps) { for (const a of p.after ?? []) if (!g.has(a)) throw new Error(`プロジェクト ${a} はありません`); if (loop(p.id, new Set())) throw new Error(`after が輪になります（${p.id}）`); }
+  return { ps, its, said };
+}
+
+/** 日付のぶつかり：つながりで待っている項目が、待つ相手の終わる日より前に始まる */
+function clashes(items: (Item & { eff: string })[]) {
+  const open = (x: { eff: string }) => !['done', 'stop'].includes(x.eff);
+  const out = new Map<string, string>();
+  for (const x of items.filter(open)) for (const d of x.deps ?? []) {
+    const y = items.find(z => z.id === d); if (!y || !open(y)) continue;
+    const end = y.mile ?? y.to ?? y.due, start = x.from ?? x.mile;
+    if (end && start && start < end) out.set(`${x.id}<${y.id}`, `[${x.id}] ${x.t} は ${md(start)} に始める予定。待っている [${y.id}] ${y.t} は ${md(end)} に終わる`);
+  }
+  return out;
+}
+
+export type Impact = { said: string[]; sections: [string, string[]][]; text: string };
+
+/** 影響評価：変える前と後を同じ決め方で出して比べる */
+export async function impact(env: Env, repo: string, changes: Change[]): Promise<Impact> {
+  if (!Array.isArray(changes) || !changes.length) throw new Error('changes（変える中身の並び）が要ります');
+  const p = await loadPlan(env, repo);
+  const { ps, its, said } = overlay(p.projects, p.items, changes);
+  const nums = new Set<number>();
+  for (const x of its) { numsOf(x.ref).forEach(n => nums.add(n)); (x.closes ?? []).forEach(n => nums.add(n)); }
+  const G = await ghMap(env, repo, [...nums]);
+  const today = jstToday();
+  const eff = (xs: Item[]) => xs.map(x => ({ ...x, eff: effective(x, G).s }));
+  const A = derive(p.projects, eff(p.items), today), B = derive(ps, eff(its), today);
+  const name = (id: string) => { const x = B.items.find(y => y.id === id) ?? A.items.find(y => y.id === id); return `[${id}] ${x?.t ?? ''}`; };
+  const sections: [string, string[]][] = [];
+  // 着手候補
+  const ca = A.candidates.map(c => c.id), cb = B.candidates.map(c => c.id);
+  const cand: string[] = [];
+  for (const id of cb.filter(i => !ca.includes(i))) cand.push(`＋ 候補に入る：${name(id)}（${B.candidates.find(c => c.id === id)!.why.join('・')}）`);
+  for (const id of ca.filter(i => !cb.includes(i))) cand.push(`− 候補から外れる：${name(id)}`);
+  const top = (xs: string[]) => xs.slice(0, 5).join(' → ');
+  if (top(ca) !== top(cb) && cb.length) cand.push(`先頭の並び：${top(ca) || '（無し）'}　⇒　${top(cb)}`);
+  sections.push(['着手候補', cand]);
+  // 始められなくなる・始められるようになる（進行中のものは「進行中に影響」）
+  const bl: string[] = [];
+  for (const y of B.items) {
+    if (['done', 'stop'].includes(y.eff) || y.project === INBOX) continue;
+    const x = A.items.find(z => z.id === y.id);
+    const was = x?.blockers.map(b => b.why) ?? [], now = y.blockers.map(b => b.why);
+    const added = now.filter(w => !was.includes(w));
+    if (added.length) bl.push(`${y.eff === 'doing' || y.eff === 'review' ? '⚠ 進行中に影響' : '⛔ 始められなくなる'}：${name(y.id)}（${added.join('、')}）`);
+    else if (x && was.length && !now.length) bl.push(`✓ 始められるようになる：${name(y.id)}`);
+  }
+  sections.push(['止まり', bl]);
+  // プロジェクトの状態（ロードマップ）
+  const st: string[] = [];
+  for (const q of B.projects) {
+    const o = A.projects.find(z => z.id === q.id);
+    if (!o) st.push(`＋ プロジェクト ${q.name}（${PROJECT_STATES[q.state]}）`);
+    else if (o.state !== q.state) st.push(`${q.name}：${PROJECT_STATES[o.state]} → ${PROJECT_STATES[q.state]}`);
+    const ob = (o?.blockers ?? []).map(b => b.why), nb = q.blockers.map(b => b.why);
+    if (!q.done && nb.some(w => !ob.includes(w))) st.push(`${q.name}：⛔ ${nb.filter(w => !ob.includes(w)).join('、')}`);
+    const oa = (o?.after ?? []).join('・'), na = (q.after ?? []).join('・');
+    if (oa !== na) st.push(`${q.name}：前に済ませるもの ${oa || '（無し）'} → ${na || '（無し）'}（工程の流れの系統が変わる）`);
+  }
+  sections.push(['ロードマップ（プロジェクト）', st]);
+  // 日付のぶつかり
+  const ka = clashes(A.items), kb = clashes(B.items);
+  sections.push(['日付', [...[...kb].filter(([k]) => !ka.has(k)).map(([, v]) => `⚠ ぶつかる：${v}`), ...[...ka].filter(([k]) => !kb.has(k)).map(([, v]) => `✓ ぶつからなくなる：${v.split(' は ')[0]}`)]]);
+  const text = [`変えること：`, ...said.map(l => `・${l}`), '', '影響（変える前 → 後）：', ...sections.map(([h, ls]) => `■ ${h}\n${ls.length ? ls.map(l => `  ${l}`).join('\n') : '  変わらない'}`)].join('\n');
+  return { said, sections, text };
+}
+
+/** 起案：影響評価をつけて、承認依頼（kind=approve）として渡辺さんに出す。メインだけ */
+export async function propose(env: Env, repo: string, as: string, t: string, changes: Change[], opts: { why?: string; item?: string } = {}) {
+  if (!isMain(as)) throw new Error('工程を変える提案はメインが出す（ほかのスレッドはメインに頼む）');
+  if (!t?.trim()) throw new Error('t（何を変えるかの一言）が要ります');
+  const im = await impact(env, repo, changes);
+  const r = await ask(env, repo, as, `[提案] ${t.trim()}`, { kind: 'approve', why: opts.why, impact: clip(im.text), item: opts.item });
+  await env.DB.prepare('UPDATE plan_questions SET change = ? WHERE repo = ? AND id = ?').bind(JSON.stringify({ changes, diff: im.sections }), repo, r.id).run();
+  return { id: r.id, impact: im };
+}
+const clip = (t: string) => { const a = Array.from(t); return a.length > 4000 ? a.slice(0, 3990).join('') + '\n…（続きは action="impact"）' : t; };
+
+/** 反映：承認された提案だけ。承認のあとに工程が動いて影響が変わっていたら、反映せずに出し直しを求める */
+export async function applyProposal(env: Env, repo: string, as: string, id: number) {
+  if (!isMain(as)) throw new Error('反映はメインだけです');
+  const q = await env.DB.prepare('SELECT * FROM plan_questions WHERE repo = ? AND id = ?').bind(repo, id).first<Record<string, string | null>>();
+  if (!q || !q.change) throw new Error(`提案 Q${id} はありません`);
+  if (q.applied_at) throw new Error(`Q${id} はもう反映しています（${q.applied_at.slice(0, 16)}）`);
+  if (!q.answered_at) throw new Error(`Q${id} はまだ承認されていません`);
+  if (!/^承認/.test(String(q.answer))) throw new Error(`Q${id} の答えは「${q.answer}」。承認ではないので反映しません`);
+  const { changes, diff } = JSON.parse(q.change) as { changes: Change[]; diff: [string, string[]][] };
+  const now = await impact(env, repo, changes);
+  // 日が変わって「あと N 日」が動いただけなら同じとみる
+  const norm = (x: unknown) => JSON.stringify(x).replace(/（(あと \d+ 日|今日|過ぎている)）/g, '');
+  if (norm(now.sections) !== norm(diff)) throw new Error(`承認のあとに工程が動いて、影響が変わりました。反映していません。今の影響で出し直してください（action="propose"）\n${now.text}`);
+  const note = `提案 Q${id} を反映（承認：${q.answered_by ?? '渡辺さん'}）`;
+  for (const c of changes) {
+    if (c.op === 'set') await setItem(env, repo, as, c.id, c.patch, note);
+    else if (c.op === 'add') await addItem(env, repo, as, c.project, c.item, note);
+    else await setProject(env, repo, as, c.id, c.patch, note);
+  }
+  await env.DB.prepare('UPDATE plan_questions SET applied_at = ? WHERE repo = ? AND id = ?').bind(nowIso(), repo, id).run();
+  await log(env, repo, as, 'question:' + id, null, { applied: true }, note);
+  return { changes: changes.length };
+}
