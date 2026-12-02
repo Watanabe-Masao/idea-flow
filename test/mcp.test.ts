@@ -112,3 +112,18 @@ test('MCP：メインが today・comments で依頼を読むと「メインが�
     assert.ok((await listComments(env, REPO)).find(c => c.item === 'ui-2')!.picked_at);
   } finally { undo(); }
 });
+
+test('MCP：着手条件は read に出て、満たさない着手は理由つきで断る。force で押し切れる', async () => {
+  const undo = fakeGitHub();
+  try {
+    const env = fakeEnv();
+    await call(env, 'import', { as: 'メイン', ...SEED });
+    assert.match((await call(env, 'project', { as: 'メイン', id: 'moon', entry: [['素材がそろう', 'todo']] })).text, /書きました/);
+    const r = (await call(env, 'read')).text;
+    assert.match(r, /着手条件 ○ 素材がそろう/); assert.match(r, /⛔ まだ始められない：着手条件「素材がそろう」/);
+    assert.doesNotMatch(r, /始められない：つながりの項目 \[ui-2\]/, 'ui-2 は closes のマージで済み（GitHub の写しで決まる）');
+    const no = await call(env, 'set', { as: 'メイン', id: 'moon-2', s: 'doing' });
+    assert.ok(no.error); assert.match(no.text, /まだ始められません/);
+    assert.match((await call(env, 'set', { as: 'メイン', id: 'moon-2', s: 'doing', force: '日付が先に来る' })).text, /書きました/);
+  } finally { undo(); }
+});

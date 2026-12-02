@@ -28,7 +28,9 @@ export const WAITS: Record<string, string> = { human: '人の判断', device: '�
 export type Goal = [string, 'done' | 'doing' | 'todo'];
 export type Project = { id: string; ord: number; name: string; issue?: string; goals: Goal[];
   /** このプロジェクトの前に済ませるプロジェクト（工程の流れで同じ系統にまとめる）。項目どうしのつながり（deps）がプロジェクトをまたぐときも同じ系統になる */
-  after?: string[] };
+  after?: string[];
+  /** 着手条件（完了条件 goals と同じ形。done＝満たした）。満たすまで、このプロジェクトの項目は「進行中」にできない */
+  entry?: Goal[] };
 export type Prem = { t: string; moved?: boolean; asked?: boolean; note?: string };
 export type Item = {
   id: string; project: string; ord: number; t: string; s: string;
@@ -109,6 +111,28 @@ export function prDates(it: Item, G: Map<number, GhItem>): string[] | undefined 
   return merged ? [made, merged] : [made];
 }
 
+/** プロジェクトが済んだか：完了条件がすべて done。完了条件が無ければ、項目がすべて済み・中止（1件以上） */
+export function projectDone(p: Project, items: { project: string; eff: string }[]): boolean {
+  if (p.goals?.length) return p.goals.every(g => g[1] === 'done');
+  const its = items.filter(x => x.project === p.id);
+  return its.length > 0 && its.every(x => ['done', 'stop'].includes(x.eff));
+}
+
+/** 着手を止めているもの（なぜ始められないか）。画面も AI も同じ結果を使う。空なら着手できる */
+export type Blocker = { kind: 'entry' | 'after' | 'dep'; ref: string; t: string };
+export function projectBlockers(p: Project, projects: Project[], items: { id: string; project: string; t: string; eff: string }[]): Blocker[] {
+  const out: Blocker[] = (p.entry ?? []).filter(g => g[1] !== 'done').map(g => ({ kind: 'entry' as const, ref: p.id, t: g[0] }));
+  for (const a of p.after ?? []) { const q = projects.find(x => x.id === a); if (q && !projectDone(q, items)) out.push({ kind: 'after', ref: q.id, t: q.name }); }
+  return out;
+}
+export function itemBlockers(it: { project: string; deps?: string[] }, projects: Project[], items: { id: string; project: string; t: string; eff: string }[]): Blocker[] {
+  const p = projects.find(x => x.id === it.project);
+  const out = p ? projectBlockers(p, projects, items) : [];
+  for (const d of it.deps ?? []) { const y = items.find(x => x.id === d); if (y && y.eff !== 'done') out.push({ kind: 'dep', ref: y.id, t: y.t }); }
+  return out;
+}
+export const blockerText = (b: Blocker) => b.kind === 'entry' ? `着手条件「${b.t}」` : b.kind === 'after' ? `先のプロジェクト ${b.ref}「${b.t}」が済んでいない` : `つながりの項目 [${b.ref}]「${b.t}」が済んでいない`;
+
 export async function planView(env: Env, repo: string, opts: { sync?: boolean } = {}) {
   if (opts.sync !== false) await syncGh(env, repo).catch(e => console.error(e));
   const p = await loadPlan(env, repo);
@@ -118,11 +142,15 @@ export async function planView(env: Env, repo: string, opts: { sync?: boolean } 
   const G = await ghMap(env, repo, [...nums]);
   const qaAuto = await Promise.all(p.items.map(x => autoQa(env, repo, x, p.qa, G)));
   const items = p.items.map((x, i) => { const e = effective(x, G); const qa = (x.qa ?? []).map(([id, r]) => [id, qaAuto[i][id]?.r ?? r] as [string, string]); return { ...x, qa: x.qa ? qa : undefined, qaWhy: qaAuto[i], eff: e.s, why: e.why, pr: prDates(x, G), merged: ['done', 'stop'].includes(e.s) ? [] : mergedSince(x, G) }; });
+  const withWhy = (bs: Blocker[]) => bs.map(b => ({ ...b, why: blockerText(b) }));
+  const pblock = Object.fromEntries(p.projects.map(x => [x.id, withWhy(projectBlockers(x, p.projects, items))]));
+  const projects = p.projects.map(x => ({ ...x, blockers: pblock[x.id], done: projectDone(x, items) }));
+  for (const x of items as (typeof items[number] & { blockers?: Blocker[] })[]) x.blockers = withWhy(itemBlockers(x, p.projects, items));
   const questions = await listQuestions(env, repo);
   const comments = await listComments(env, repo);
   const threads = await listThreads(env, repo);
   const sync = await env.DB.prepare('SELECT synced_at FROM gh_sync WHERE repo = ?').bind(repo).first<{ synced_at: string }>();
-  return { repo, today: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), projects: p.projects, items, questions, comments, threads, limits: LIMITS, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
+  return { repo, today: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), projects, items: items as (typeof items[number] & { blockers: Blocker[] })[], questions, comments, threads, limits: LIMITS, qa: p.qa, layers: p.layers, gh: Object.fromEntries([...G].map(([n, g]) => [n, g])), synced_at: sync?.synced_at ?? null, states: STATES, kinds: KINDS, waits: WAITS };
 }
 
 // ---- GitHub の写し ----
@@ -187,7 +215,7 @@ export async function getItem(env: Env, repo: string, id: string): Promise<Item 
 }
 
 /** 項目を書き換える。メイン以外は THREAD_FIELDS だけ。null を渡した欄は消す */
-export async function setItem(env: Env, repo: string, as: string, id: string, patch: Record<string, unknown>, note?: string) {
+export async function setItem(env: Env, repo: string, as: string, id: string, patch: Record<string, unknown>, note?: string, opts: { force?: string } = {}) {
   if (!as.trim()) throw new Error('as（書くスレッドの名前）が要ります');
   const cur = await getItem(env, repo, id);
   if (!cur) throw new Error(`項目 ${id} はありません`);
@@ -201,10 +229,30 @@ export async function setItem(env: Env, repo: string, as: string, id: string, pa
   const next = { ...cur } as Record<string, unknown>;
   for (const [k, v] of Object.entries(patch)) { if (v === null) delete next[k]; else next[k] = v; }
   checkItem(next as Partial<Item>);
+  // 着手条件：「進行中」にするとき、満たしていなければ断る（メインだけ、理由つきで押し切れる）
+  if (next.s === 'doing' && cur.s !== 'doing') {
+    const bs = await blockersFor(env, repo, next as Item);
+    if (bs.length) {
+      if (!opts.force?.trim()) throw new Blocked(bs, `[${id}] はまだ始められません：${bs.map(blockerText).join('、')}。条件を満たしてから進行中にする（メインは force に理由を入れると押し切れる）`);
+      if (!isMain(as)) throw new Error('条件を満たしていない着手を押し切れるのはメインだけです');
+      note = `着手条件を押し切った：${opts.force}（${bs.map(blockerText).join('、')}）${note ? '。' + note : ''}`;
+    }
+  }
   if (next.project !== cur.project && !(await env.DB.prepare('SELECT 1 FROM plan_projects WHERE repo = ? AND id = ?').bind(repo, next.project).first())) throw new Error(`プロジェクト ${next.project} はありません`);
   await writeItem(env, repo, next as Item, as);
   await log(env, repo, as, 'item:' + id, cur, next, note);
   return next as Item;
+}
+
+/** ひとつの項目の着手を止めているもの（GitHub の写しも見て、つながりの項目が済んだかを決める） */
+async function blockersFor(env: Env, repo: string, it: Item): Promise<Blocker[]> {
+  const p = await loadPlan(env, repo);
+  const rel = p.items.filter(x => (it.deps ?? []).includes(x.id) || p.projects.some(q => (p.projects.find(z => z.id === it.project)?.after ?? []).includes(q.id) && x.project === q.id));
+  const nums = new Set<number>();
+  for (const x of rel) { numsOf(x.ref).forEach(n => nums.add(n)); (x.closes ?? []).forEach(n => nums.add(n)); }
+  const G = await ghMap(env, repo, [...nums]);
+  const items = p.items.map(x => ({ ...x, eff: rel.includes(x) ? effective(x, G).s : x.s }));
+  return itemBlockers(it, p.projects, items);
 }
 
 export async function addItem(env: Env, repo: string, as: string, project: string, item: Record<string, unknown>, note?: string) {
@@ -229,6 +277,10 @@ export async function setProject(env: Env, repo: string, as: string, id: string,
   const next = { ...(cur ?? { name: '', goals: [] }), ...patch } as Record<string, unknown>;
   if (!next.name) throw new Error('name（プロジェクトの名前）が要ります');
   if (!Array.isArray(next.goals) || !(next.goals as unknown[]).every(g => Array.isArray(g) && ['done', 'doing', 'todo'].includes(String((g as unknown[])[1])))) throw new Error('goals は [[文, done|doing|todo], …]');
+  if (next.entry != null) {
+    if (!Array.isArray(next.entry) || !(next.entry as unknown[]).every(g => Array.isArray(g) && typeof g[0] === 'string' && ['done', 'doing', 'todo'].includes(String((g as unknown[])[1])))) throw new Error('entry（着手条件）は goals と同じ形 [[文, done|doing|todo], …]');
+    if (!(next.entry as unknown[]).length) next.entry = undefined;
+  }
   if (next.after != null) {
     if (!Array.isArray(next.after) || !(next.after as unknown[]).every(x => typeof x === 'string')) throw new Error('after はプロジェクトの id の並び（["wpe0"] など）');
     const after = [...new Set(next.after as string[])];

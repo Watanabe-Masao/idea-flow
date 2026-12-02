@@ -3,7 +3,7 @@
 import type { Env } from './types.ts';
 import { safeEqual } from './util.ts';
 import { REPO_RE } from './gh.ts';
-import { addComment, addItem, checkCard, fit, markPicked, replyIds, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
+import { addComment, addItem, blockerText, checkCard, fit, markPicked, replyIds, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
 
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -23,9 +23,9 @@ const ACTIONS: Record<string, string> = {
   read: '工程を読む。args: repo?, project?（プロジェクトの id）, id?（項目の id で中身を全部）',
   mine: '担当の項目（済み・中止を除く）。args: as（スレッドの名前。「渡辺さん」なら渡辺さんの番）, repo?',
   today: '今日見るもの：判断待ち・レビュー待ち・期限が近い・前提が動いた。args: repo?',
-  set: `項目を書き換える。args: as, id, 書く欄（null で消す）, memo?（メモ欄に書く。ほかの欄と一緒でもよい）, note?（履歴に残す理由。ほかの欄が無いときはメモ欄に書く）, repo?。メイン以外は ${THREAD_FIELDS.join('・')} だけ`,
+  set: `項目を書き換える。args: as, id, 書く欄（null で消す）, force?（着手条件を満たしていないのに進行中にするときの理由。メインだけ。履歴に残る）, memo?（メモ欄に書く。ほかの欄と一緒でもよい）, note?（履歴に残す理由。ほかの欄が無いときはメモ欄に書く）, repo?。メイン以外は ${THREAD_FIELDS.join('・')} だけ`,
   add: '項目を足す（メインだけ）。args: as, project, item（t は必須。id を省くと「プロジェクト-番号」）, note?, repo?',
-  project: 'プロジェクトを足す・書き換える（メインだけ）。args: as, id, name?, issue?, goals?（[[文, done|doing|todo]]）, ord?, after?（このプロジェクトの前に済ませるプロジェクトの id の並び。工程の流れで同じ系統につながる。輪になると断る。[] で外す）, note?, repo?',
+  project: 'プロジェクトを足す・書き換える（メインだけ）。args: as, id, name?, issue?, goals?（[[文, done|doing|todo]]）, ord?, after?（このプロジェクトの前に済ませるプロジェクトの id の並び。工程の流れで同じ系統につながる。輪になると断る。[] で外す）, entry?（着手条件。goals と同じ形 [[文, done|todo]]。満たすまで項目を進行中にできない。[] で外す）, note?, repo?',
   meta: '品質項目（qa）・層（layers）を書き換える（メインだけ）。args: as, key, data, note?, repo?',
   import: '工程をまとめて入れ直す（メインだけ。最初の取り込み用。前のものは履歴に残る）。args: as, projects, qa?, layers?, repo?',
   interrupt: '差し込み（作業の合間に入った話）を残す（メインだけ）。args: as, t, note?, kind?, pause?（止めた項目の id。中断にして、何のために止めたかを残す）, repo?',
@@ -60,7 +60,7 @@ const md = (d?: string) => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
 const when = (x: VItem) => x.mile ? md(x.mile) : x.from ? (x.to && x.to !== x.from ? `${md(x.from)}〜${md(x.to)}` : md(x.from)) : x.later ? '来年・未定' : '時期なし';
 const st = (x: VItem) => `${STATES[x.eff] ?? x.eff}${x.eff !== x.s ? `（自動：${x.why}。手の状態は ${STATES[x.s]}）` : ''}`;
 const qline = (q: View['questions'][number]) => `- ${q.kind === 'approve' ? '承認 ' : ''}Q${q.id}${q.item ? ` [${q.item}]` : ''} ${q.q}${q.options.length ? `（${q.options.join('／')}${q.rec ? `・勧め ${q.rec}` : ''}）` : ''}${q.hold_until && !q.answer ? `［保留・再確認 ${q.hold_until}］` : ''}　聞いた ${q.asked_by}・${q.asked_at.slice(5, 16).replace('T', ' ')} UTC${q.answer ? `\n    答え：${q.answer}（${q.answered_at!.slice(5, 16).replace('T', ' ')} UTC）` : ''}`;
-const line = (x: VItem) => `- [${x.id}] ${x.t}　${st(x)}・${when(x)}${x.kind ? `・${KINDS[x.kind]}` : ''}${x.owner ? `・担当 ${x.owner}` : ''}${x.ref ? `・${x.ref}` : ''}${x.wait && x.eff !== 'done' ? `\n    待っている：${WAITS[x.wait[0]]}（${x.wait[1]}）` : ''}${x.ask && x.eff !== 'done' ? `\n    お願い：${x.ask}` : ''}${x.merged?.length ? `\n    PR #${x.merged.join('・#')} がマージされた（項目を書いたあと）` : ''}${x.paused ? `\n    中断：${x.paused.why ?? ''}${x.paused.for ? `（[${x.paused.for}]）` : ''}` : ''}`;
+const line = (x: VItem) => `- [${x.id}] ${x.t}　${st(x)}・${when(x)}${x.kind ? `・${KINDS[x.kind]}` : ''}${x.owner ? `・担当 ${x.owner}` : ''}${x.ref ? `・${x.ref}` : ''}${x.wait && x.eff !== 'done' ? `\n    待っている：${WAITS[x.wait[0]]}（${x.wait[1]}）` : ''}${x.ask && x.eff !== 'done' ? `\n    お願い：${x.ask}` : ''}${x.merged?.length ? `\n    PR #${x.merged.join('・#')} がマージされた（項目を書いたあと）` : ''}${['plan', 'wait', 'judge'].includes(x.eff) && x.blockers?.some(b => b.kind === 'dep') ? `\n    始められない：${x.blockers.filter(b => b.kind === 'dep').map(blockerText).join('、')}` : ''}${x.paused ? `\n    中断：${x.paused.why ?? ''}${x.paused.for ? `（[${x.paused.for}]）` : ''}` : ''}`;
 
 function detail(v: View, x: VItem) {
   const p = v.projects.find(q => q.id === x.project);
@@ -111,7 +111,9 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       for (const p of ps) {
         const its = v.items.filter(x => x.project === p.id);
         const open = its.filter(x => !['done', 'stop'].includes(x.eff));
-        out.push('', `■ ${p.name}（${p.id}）${p.issue ? `　${p.issue}` : ''}`, ...p.goals.map(g => `  ${g[1] === 'done' ? '✓' : g[1] === 'doing' ? '◐' : '○'} ${g[0]}`));
+        const mark = (g: [string, string]) => g[1] === 'done' ? '✓' : g[1] === 'doing' ? '◐' : '○';
+        out.push('', `■ ${p.name}（${p.id}）${p.issue ? `　${p.issue}` : ''}`, ...(p.entry ?? []).map(g => `  着手条件 ${mark(g)} ${g[0]}`), ...p.goals.map(g => `  ${mark(g)} ${g[0]}`));
+        if (p.blockers.length && !p.done) out.push(`  ⛔ まだ始められない：${p.blockers.map(blockerText).join('、')}`);
         out.push(...(a.project ? its : open).map(line));
         if (!a.project && its.length > open.length) out.push(`  （済み・中止 ${its.length - open.length} 件は project を指定すると出る）`);
       }
@@ -152,12 +154,12 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
     case 'set': {
       const id = String(a.id ?? '');
       const patch = { ...a } as Record<string, unknown>;
-      for (const k of ['as', 'id', 'note', 'memo', 'repo']) delete patch[k];
+      for (const k of ['as', 'id', 'note', 'memo', 'repo', 'force']) delete patch[k];
       // メモ欄は memo で書く（12/1：note は「履歴に残す理由」なので、ほかの欄と一緒だとメモ欄を直せなかった）
       if (a.memo !== undefined) patch.note = a.memo;
       else if (a.note !== undefined && Object.keys(patch).length === 0) patch.note = a.note; // メモだけを書くとき（前からの書き方）
       if (!Object.keys(patch).length) return text('書く欄がありません', true);
-      const it = await setItem(env, repo, as, id, patch, note);
+      const it = await setItem(env, repo, as, id, patch, note, { force: a.force ? String(a.force) : undefined });
       return text(`書きました：[${it.id}] ${it.t}（${Object.keys(patch).join('・')}）`);
     }
     case 'add': {
