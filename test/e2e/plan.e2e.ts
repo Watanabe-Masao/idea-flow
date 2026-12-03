@@ -11,8 +11,9 @@ let srv: Awaited<ReturnType<typeof start>>;
 before(async () => { srv = await start(PORT); });
 after(() => srv.close());
 
-async function open(b: Browser, width: number) {
-  const pg = await b.newPage({ viewport: { width, height: 844 } }), errs: string[] = [];
+// noSW：送信を止めて確かめるテスト用。WebKit では、サービスワーカーのついたページの送信を page.route で止められない
+async function open(b: Browser, width: number, noSW = false) {
+  const pg = await b.newPage({ viewport: { width, height: 844 }, ...(noSW ? { serviceWorkers: 'block' as const } : {}) }), errs: string[] = [];
   pg.on('pageerror', e => errs.push(String(e)));
   await pg.goto(URL0);
   await pg.waitForSelector('#gate:not([hidden])');
@@ -497,7 +498,7 @@ for (const k of kinds) {
     await pg.close();
   });
   test(`${k}：研究マップ（起点 → 3 つの枝 → 道筋・根拠・工程、戻ると元の位置、保存中に別のカードの下書きが残る）`, async () => {
-    const { pg, errs } = await open(b!, 390);
+    const { pg, errs } = await open(b!, 390, true);
     await pg.click('#t-link');
     await pg.locator('.rs-entry [data-rs-open="bg"]').click();
     await pg.waitForSelector('#rsv:not([hidden])');
