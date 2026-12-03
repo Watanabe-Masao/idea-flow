@@ -502,18 +502,19 @@ for (const k of kinds) {
     await pg.click('#t-link');
     await pg.locator('.rs-entry [data-rs-open="bg"]').click();
     await pg.waitForSelector('#rsv:not([hidden])');
-    // 開くとまず全体図：起点から3本の枝が線でつながる。箱を押すとカード
-    assert.match(await pg.locator('#rsv .rs-map').innerText(), /起点の問い[\s\S]*なぜ高めに推定する？[\s\S]*仮説\s*照り返し[\s\S]*仮説\s*風[\s\S]*調査\s*観測条件/);
-    assert.equal(await pg.locator('#rsv .rs-map > ul > li').count(), 3, '起点の下に3本');
+    // 開くとまず全体図：起点から3本の枝と、起点に直接つながる事実のまとまり。選んで「カードを開く」
+    assert.match(await pg.locator('#rsv .rs-map').innerText(), /起点の問い[\s\S]*なぜ高めに推定する？[\s\S]*仮説\s*照り返し[\s\S]*仮説\s*風[\s\S]*調査\s*観測条件[\s\S]*観測・事実 1件/);
+    assert.equal(await pg.locator('#rsv .rs-map > ul > li').count(), 4, '起点の下に3本と事実のまとまり');
     assert.equal(await pg.evaluate(() => location.hash), '#research/bg');
     await pg.locator('#rsv .rs-map .rs-root').click();
+    await pg.locator('#rsv .rs-selp [data-rc="bg-1"]').click();
     let t = await pg.locator('#rsv').innerText();
-    assert.match(t, /研究：黒球温度[\s\S]*高い太陽の下で、なぜ高めに推定する？[\s\S]*この先の枝\s*3[\s\S]*照り返し[\s\S]*風[\s\S]*観測条件/);
+    assert.match(t, /研究：黒球温度[\s\S]*高い太陽の下で、なぜ高めに推定する？[\s\S]*この先の枝\s*4[\s\S]*照り返し[\s\S]*風[\s\S]*観測条件/);
     assert.match(t, /工程[\s\S]*moon-2/);
     await pg.locator('#rsv .rs-list [data-rc="bg-2"]').click();
     t = await pg.locator('#rsv').innerText();
     assert.match(t, /高い太陽の下で、なぜ高めに推定する？\s*›\s*照り返し/, '道筋');
-    assert.match(t, /仮説・[\s\S]*説明\s*地面の照り返し/); assert.match(t, /どうなれば反証\s*書いていない/); assert.match(t, /並んでいる枝\s*2/); assert.match(t, /出典[\s\S]*#645/);
+    assert.match(t, /仮説・[\s\S]*説明\s*地面の照り返し/); assert.match(t, /どうなれば反証\s*書いていない/); assert.match(t, /並んでいる枝\s*3/); assert.match(t, /出典[\s\S]*#645/);
     assert.match(await pg.evaluate(() => location.hash), /^#research\/bg\/bg-2$/);
     // 保存中に別のカードへ移っても、そちらの下書きが残る。戻ると A の結果（新しい枝）がある
     await pg.locator('#rsv [data-rform="branch"]').click();
@@ -556,12 +557,51 @@ for (const k of kinds) {
     await pg.close();
   });
 
+  test(`${k}：研究マップの全体図：枝は押すとそれだけ開く。R3 の先の仮説までたどり、選ぶと関係が点線で出て、カードから戻ると同じ枝と位置`, async () => {
+    const { pg, errs } = await open(b!, 390);
+    await pg.click('#t-link');
+    await pg.locator('.rs-entry [data-rs-open="bg"]').click();
+    await pg.waitForSelector('#rsv .rs-map');
+    // はじめは最初の枝の名前だけ（中は閉じている）。関係の点線も出ない
+    assert.equal(await pg.locator('#rsv .rs-map .rs-br.open').count(), 0);
+    assert.equal(await pg.locator('#rsv .rs-map .rel').count(), 0);
+    assert.equal(await pg.locator('#rsv .rs-map [data-rsel="bg-6"]').count(), 0);
+    // 照り返しを押すと、その枝だけ開く
+    await pg.locator('#rsv [data-rbr="bg-2"]').click();
+    assert.equal(await pg.locator('#rsv .rs-map .rs-br.open').count(), 1);
+    assert.match(await pg.locator('#rsv .rs-br.open').innerText(), /照り返し[\s\S]*2026年で C0 と R3 を比べた[\s\S]*R3 の改善は肩代わり/);
+    // ほかの枝は名前だけ残る
+    assert.match(await pg.locator('#rsv .rs-map').innerText(), /風[\s\S]*観測条件/);
+    // R3 の検証を選ぶと、関係（照り返しの支持、肩代わりの留保）が点線で出る
+    await pg.locator('#rsv .rs-map button.rs-node[data-rsel="bg-6"]').click();
+    assert.equal(await pg.locator('#rsv .rs-map button.rs-node.rel').count(), 2);
+    assert.match(await pg.locator('#rsv .rs-selp').innerText(), /これを支持の根拠に：照り返し[\s\S]*これを留保に：R3 の改善は肩代わり/);
+    // 先の仮説を選んで開く。道筋は 起点 › 照り返し › 検証 › 仮説
+    await pg.locator('#rsv .rs-map button.rs-node[data-rsel="bg-7"]').click();
+    const y = await pg.evaluate(() => document.getElementById('rsBody')!.scrollTop);
+    await pg.locator('#rsv .rs-selp [data-rc="bg-7"]').click();
+    assert.match(await pg.locator('#rsv .rs-path').innerText(), /全体図\s*›\s*高い太陽[^›]*›\s*照り返し\s*›\s*2026年で C0 と R3 を比べた\s*›\s*R3 の改善は肩代わり/);
+    // 戻ると、同じ枝が開いたまま、同じカードを選び、同じ位置
+    await pg.click('#rsBack');
+    await pg.waitForSelector('#rsv .rs-map');
+    assert.equal(await pg.locator('#rsv .rs-br.open [data-rbr]').getAttribute('data-rbr'), 'bg-2');
+    assert.equal(await pg.locator('#rsv .rs-node.sel b').textContent(), 'R3 の改善は肩代わり');
+    assert.equal(await pg.evaluate(() => document.getElementById('rsBody')!.scrollTop), y);
+    // 事実のまとまりを押すと、事実が出る（ほかの枝は閉じる）
+    await pg.locator('#rsv [data-rbr="facts"]').click();
+    assert.equal(await pg.locator('#rsv .rs-map .rs-br.open').count(), 1);
+    assert.match(await pg.locator('#rsv .rs-facts').innerText(), /2026年も高い太陽で高め/);
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
   test(`${k}：研究マップ：全体図から開く。枝を足した直後は新しいカードへ（アドレス・再読み込み・戻る）。カードからは必ず全体図へ戻れる`, async () => {
     const { pg, errs } = await open(b!, 390);
     await pg.click('#t-link');
     await pg.locator('.rs-entry [data-rs-open="bg"]').click();
     await pg.waitForSelector('#rsv:not([hidden])');
-    await pg.locator('#rsv .rs-map [data-rc="bg-3"]').click();
+    await pg.locator('#rsv .rs-map [data-rbr="bg-3"]').click();
+    await pg.locator('#rsv .rs-selp [data-rc="bg-3"]').click();
     await pg.locator('#rsv [data-rform="branch"]').click();
     await pg.selectOption('#rsKind', 'verify');
     const tN = `対流の式を比べる ${Date.now()}`;
@@ -583,9 +623,10 @@ for (const k of kinds) {
     await pg.waitForSelector('#rsv .rs-map');
     assert.ok(await pg.locator('#rsv').isVisible());
     assert.equal(await pg.evaluate(() => location.hash), '#research/bg');
-    assert.equal(await pg.locator('#rsv .rs-node.last b').textContent(), tN);
+    assert.equal(await pg.locator('#rsv .rs-node.sel b').textContent(), tN, '戻ると、さっきのカードを選んだまま枝が開いている');
     // 道筋の「全体図」からも戻れる。全体図の「‹」で閉じる
-    await pg.locator('#rsv .rs-map [data-rc="bg-2"]').click();
+    await pg.locator('#rsv .rs-map [data-rbr="bg-2"]').click();
+    await pg.locator('#rsv .rs-selp [data-rc="bg-2"]').click();
     await pg.locator('#rsv [data-rmap]').click();
     await pg.waitForSelector('#rsv .rs-map');
     await pg.click('#rsBack');

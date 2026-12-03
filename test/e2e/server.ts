@@ -37,6 +37,12 @@ export async function start(port = 8788): Promise<Server> {
   await branch(env, REPO, 'メイン', { parent: 'bg-1', kind: 'survey', title: '観測条件', sources: '黒球の高さ・地面・移設', unknown: '高知の黒球の設置面', request_id: 'seed-3' });
   await addRef(env, REPO, 'メイン', { card: 'bg-2', role: 'source', target: '#645', note: '比較の記録', request_id: 'seed-f1' });
   await addRef(env, REPO, 'メイン', { card: 'bg-1', role: 'plan', target: 'moon-2', request_id: 'seed-f2' });
+  // 実例の形：起点の直下の事実、照り返し → 2026年の検証 → そこから生まれた仮説、関係（支持・留保）
+  await branch(env, REPO, 'メイン', { parent: 'bg-1', kind: 'fact', title: '2026年も高い太陽で高め', value: '+0.97 K', cond: '太陽の高さ 55° 以上', request_id: 'seed-4' });
+  await branch(env, REPO, 'メイン', { parent: 'bg-2', kind: 'verify', title: '2026年で C0 と R3 を比べた', target: 'R3', request_id: 'seed-5' });
+  await branch(env, REPO, 'メイン', { parent: 'bg-6', kind: 'hypothesis', title: 'R3 の改善は肩代わり', claim: '別のずれを照り返しの項が肩代わりした', request_id: 'seed-6' });
+  await addRef(env, REPO, 'メイン', { card: 'bg-2', role: 'support', target: 'bg-6', note: '55° 以上で縮んだ', request_id: 'seed-f3' });
+  await addRef(env, REPO, 'メイン', { card: 'bg-7', role: 'reserve', target: 'bg-6', request_id: 'seed-f4' });
   await addItem(env, REPO, 'メイン', 'wpe1', { id: 'cand-2', t: '条件待ちの項目', from: '2026-01-05' });
   // 完了条件が 0 件の工程（時系列で「条件未設定」になり、済みにならないこと）
   await setProject(env, REPO, 'メイン', 'empty', { name: '条件の無い工程', goals: [] });
