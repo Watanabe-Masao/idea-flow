@@ -402,4 +402,37 @@ for (const k of kinds) {
     assert.deepEqual(errs, []);
     await pg.close();
   });
+  test(`${k}：保存できたのに表示の更新に失敗したら「保存しました」のまま、送り直しを促さない。結果不明は入力欄を残す（U07）`, async () => {
+    const ctx = await b!.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const pg = await ctx.newPage(), errs: string[] = [];
+    pg.on('pageerror', (e) => errs.push(String(e)));
+    await pg.goto(URL0); await pg.waitForSelector('#gate:not([hidden])');
+    await pg.fill('#tok', 'adm'); await pg.click('#saveTok'); await pg.waitForSelector('.room');
+    await pg.locator('[data-app]').first().click(); await pg.click('[data-room="ui"]');
+    await pg.selectOption('#rmItem', 'ui-2');
+    // 保存結果が分からない（通信が途切れた）：入力欄は残す
+    const t1 = `途切れる書き込み ${Date.now()}`;
+    await pg.fill('#rmT', t1);
+    await pg.route('**/api/comment*', (r) => r.abort());
+    await pg.click('#rmGo');
+    await pg.waitForFunction(() => /保存結果を確認できません/.test(document.querySelector('#msg')?.textContent ?? ''));
+    assert.equal(await pg.locator('#rmT').inputValue(), t1, '結果が分からないときは入力欄を残す');
+    await pg.unroute('**/api/comment*');
+    // 保存できたが、読み直しに失敗
+    const t2 = `保存はできる書き込み ${Date.now()}`;
+    await pg.fill('#rmT', t2);
+    await pg.route('**/api/plan*', (r) => r.abort());
+    await pg.click('#rmGo');
+    await pg.waitForFunction(() => /表示を更新できませんでした/.test(document.querySelector('#msg')?.textContent ?? ''));
+    const m = await pg.locator('#msg').innerText();
+    assert.match(m, /ui-2 に書き込みました（保存済み[\s\S]*送り直す必要はありません/);
+    assert.equal(await pg.locator('#rmT').inputValue(), '', '保存できたので入力欄は空');
+    await pg.unroute('**/api/plan*');
+    // 読み直すと出ている
+    await pg.click('#rmBack'); await pg.click('#sync');
+    await pg.click('[data-room="ui"]');
+    await pg.waitForFunction((t) => document.querySelector('#room')?.textContent?.includes(t), t2);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  });
 }
