@@ -12,6 +12,16 @@ before(async () => { srv = await start(PORT); });
 after(() => srv.close());
 
 // noSW：送信を止めて確かめるテスト用。WebKit では、サービスワーカーのついたページの送信を page.route で止められない
+/** 共有 URL（#research/…）から開く：履歴も保存状態もない新しいページ */
+async function openAt(b: Browser, hash: string) {
+  const pg = await b.newPage({ viewport: { width: 390, height: 844 } }), errs: string[] = [];
+  pg.on('pageerror', e => errs.push(String(e)));
+  await pg.goto(URL0 + hash);
+  await pg.waitForSelector('#gate:not([hidden])');
+  await pg.fill('#tok', 'adm'); await pg.click('#saveTok');
+  await pg.waitForSelector('#rsv .rs-path');
+  return { pg, errs };
+}
 async function open(b: Browser, width: number, noSW = false) {
   const pg = await b.newPage({ viewport: { width, height: 844 }, ...(noSW ? { serviceWorkers: 'block' as const } : {}) }), errs: string[] = [];
   pg.on('pageerror', e => errs.push(String(e)));
@@ -558,9 +568,8 @@ for (const k of kinds) {
   });
 
   test(`${k}：比較と判断：3案を同じ基準で比べ、採用・保留・見送りを理由つきで残す。見送りは畳む。直すと版が増え、判断は当時の版を開ける。版のずれは上書きしない`, async () => {
-    const { pg, errs } = await open(b!, 390);
+    const { pg, errs } = await openAt(b!, '#research/hz/hz-1');
     const run = Date.now();
-    await pg.goto(URL0 + '#research/hz/hz-1'); await pg.waitForSelector('#rsv .rs-path');
     const h2 = () => pg.locator('#rsv .rs-card h2').textContent();
     // 2 回目の実行（同じサーバー）でも同じ流れになるよう、判断の数は差で見る
     const decs0 = await pg.locator('#rsv .rs-decs > ul > li').count();
@@ -605,7 +614,10 @@ for (const k of kinds) {
     await pg.locator('#rsv [data-rform="edit"]').click();
     await pg.fill('#rsF_desc', `古い版からの書き換え ${run}`); await pg.fill('#rsReason', '古い版から');
     // ほかの端末で先に直された（画面の post で、今の版を期待して書く）
-    await pg.evaluate(async (rev) => { await (window as any).post('/api/research/update', { card: 'hz-2', expected_rev: rev, desc: 'ほかで直した', reason: '同時の書き換え' }); }, rev0 + 1);
+    await pg.evaluate(async (rev) => {
+      const res = await fetch('/api/research/update?repo=' + encodeURIComponent(localStorage.getItem('idea-flow-repo') || ''), { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + localStorage.getItem('idea-flow-token') }, body: JSON.stringify({ card: 'hz-2', expected_rev: rev, desc: 'ほかで直した', reason: '同時の書き換え' }) });
+      if (!res.ok) throw new Error(await res.text());
+    }, rev0 + 1);
     await pg.click('#rsSend');
     await pg.waitForFunction(() => /上書きしていません/.test(document.querySelector('#msg')?.textContent ?? ''));
     assert.match(await pg.locator('#rsv .rs-warn').innerText(), /この下書きは版 \d+ を元にしています/);
@@ -622,8 +634,7 @@ for (const k of kinds) {
   });
 
   test(`${k}：関係：人が確かめた出典（誰が・いつ・何を）と、留保の効く部分・検証の続き。作業の状態は版を増やさない`, async () => {
-    const { pg, errs } = await open(b!, 390);
-    await pg.goto(URL0 + '#research/bk/bk-17'); await pg.waitForSelector('#rsv .rs-path');
+    const { pg, errs } = await openAt(b!, '#research/bk/bk-17');
     await pg.locator('#rsv [data-rform="ref"]').click();
     await pg.selectOption('#rsRole', 'source_human');
     await pg.fill('#rsSeenWho', '渡辺さん'); await pg.fill('#rsSeenDate', '2026-12-03'); await pg.fill('#rsSeenWhat', 'Google アースの航空写真で露場'); await pg.fill('#rsSeenLimits', '黒球の正確な位置は見えない');
@@ -637,15 +648,16 @@ for (const k of kinds) {
     await pg.waitForFunction(() => /変えました|変わりません/.test(document.querySelector('#msg')?.textContent ?? ''));
     assert.match(await pg.locator('#rsv .rs-k').first().innerText(), new RegExp(`結果あり[\\s\\S]*版 ${rev}`), '状態を変えても版は増えない');
     // 検証の続き（2026年の比較 → 調整の期間の試作）
-    await pg.goto(URL0 + '#research/bk/bk-11'); await pg.waitForSelector('#rsv .rs-path');
-    await pg.locator('#rsv [data-rform="ref"]').click();
-    await pg.selectOption('#rsRole', 'continues');
-    await pg.fill('#rsTarget', 'bk-10');
-    await pg.click('#rsSend');
-    await pg.waitForFunction(() => /つなぎました/.test(document.querySelector('#msg')?.textContent ?? ''));
-    assert.match(await pg.locator('#rsv').innerText(), /検証の続き\s*日射の項の試作 R1・R2・R3（調整の期間）\s*版 1/);
-    assert.deepEqual(errs, []);
     await pg.close();
+    const { pg: pg3 } = await openAt(b!, '#research/bk/bk-11');
+    await pg3.locator('#rsv [data-rform="ref"]').click();
+    await pg3.selectOption('#rsRole', 'continues');
+    await pg3.fill('#rsTarget', 'bk-10');
+    await pg3.click('#rsSend');
+    await pg3.waitForFunction(() => /つなぎました/.test(document.querySelector('#msg')?.textContent ?? ''));
+    assert.match(await pg3.locator('#rsv').innerText(), /検証の続き\s*日射の項の試作 R1・R2・R3（調整の期間）\s*版 1/);
+    assert.deepEqual(errs, []);
+    await pg3.close();
   });
 
   test(`${k}：1行でアイデアマップを始め、種類を選ばずに3案を並べ、1枝だけに問いを立てる。目的に効くかを元の目的と並べる`, async () => {

@@ -940,7 +940,7 @@ function drawResearch(top) {
      compare: () => ({ parent: card, criteria: sent.rsCrit, candidates: ids("rsC_").filter((x) => sent["rsC_" + x] === "1").map((x) => ({ card: x, fact: sent["rsCf_" + x], view: sent["rsCv_" + x], unknown: sent["rsCu_" + x] })), request_id: rid }),
      decide: () => ({ parent: card, compare: sent.rsCmp, why: sent.rsWhy, outcomes: ids("rsO_").filter((x) => sent["rsO_" + x]).map((x) => ({ card: x, verdict: sent["rsO_" + x], reason: sent["rsOr_" + x], revisit: sent["rsOv_" + x] })), supersedes: supEl && sent.rsSup === "1" ? supEl.dataset.sup : undefined, request_id: rid }),
     };
-    const r = await post("/api/research/" + form, pay[form]());
+    const r = await post("/api/research/" + (form === "edit" ? "update" : form), pay[form]());
     try { if (localStorage.getItem(key) === stored || !localStorage.getItem(key)) localStorage.removeItem(key); sessionStorage.removeItem(rk); } catch {}
     // データを読み直してから動く。まだ同じカードにいれば、新しい枝へは既存のカードを開くのと同じ遷移（戻る・アドレス・再読み込みがそろう）。
     // 別のカードへ移っていたら、画面は動かさず中身だけ新しくする（開いている下書きは触らない）
