@@ -471,6 +471,7 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .pin{margin-left:6px;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:var(--r-pill);vertical-align:middle}.pin-main{background:var(--accent);color:#fff}.pin-stop{background:var(--rule);color:var(--mute)}.rm-pin{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin-top:6px;font-size:13px}.pin-f{display:flex;gap:6px;width:100%}.pin-f input{flex:1;min-width:0}
 .qdiff{white-space:pre-line;font-size:13px;line-height:1.55;max-height:50vh;overflow:auto}
 .rm-goals .g-t{flex:1}.g-ref{font-size:12px;white-space:nowrap}.g-ref .gl{margin-right:4px}
+.box.blk{border-left:3px solid var(--rule)}.box.blk.me{border-left-color:var(--judge);background:var(--judge-bg,transparent)}.box.blk ul{margin:0;padding-left:18px}.box.blk li{margin:4px 0}.box.blk li .mute{display:block;font-size:13px}
 .rm-entry-h{margin:2px 0 4px;font-size:12px;color:var(--mute);font-weight:700}.rm-block{color:var(--judge)}
 .rm-goals .g-done{color:var(--mute)}.rm-goals .g-done > span:first-child{color:var(--done)}.rm-goals .g-doing{font-weight:700}.rm-goals .g-doing > span:first-child{color:var(--doing)}
 .rm-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12.5px;margin:4px 0 6px}
@@ -1102,7 +1103,9 @@ function steps() {
 function stop() {
  // 止まっているもの＝待ちがある・判断待ち・中断・前の工程が済まずに始められない（始める日が来ているもの）
  const depWait = (x) => x.deps.filter((d) => !["done", "stop"].includes(d.s));
- const blocked = ALL.filter((x) => !["done", "stop"].includes(x.s) && x.project !== "inbox" && (x.wait || x.s === "judge" || x.s === "hold" || (x.s === "plan" && x.from && x.from <= TODAY && depWait(x).length)));
+ const blocked = ALL.filter((x) => !["done", "stop"].includes(x.s) && x.project !== "inbox" && (x.wait || x.s === "judge" || x.s === "hold"));
+ // 着手の妨げ（いまの待ちとは別）：始める日が来た予定で、サーバーの blockers があるもの。予定日が来ていないものは「予定前」で出さない
+ const hindered = ALL.filter((x) => x.s === "plan" && x.project !== "inbox" && (x.blockers || []).length && ((x.from && x.from <= TODAY) || (x.mile && x.mile <= TODAY)));
  const since = (x) => { if (!x.updated_at) return ""; const d = Math.round((Date.now() - Date.parse(x.updated_at)) / 864e5); return d <= 0 ? "今日から" : `${d}日前から`; };
  const why = (x) => x.s === "judge" ? `判断待ち${x.wait ? `：${x.wait[1]}` : ""}` : x.s === "hold" ? `中断：${x.paused && x.paused.why ? x.paused.why : "差し込みのため"}` : x.wait ? `${W[x.wait[0]]}：${x.wait[1]}` : `前の工程：${depWait(x).map((d) => d.t).join("、")}`;
  const unblock = (x, a) => { const dw = depWait(x); const parts = []; if (x.ask && a.who === "me") parts.push(x.ask); else parts.push(`${a.label}が${a.how}`); if (dw.length && !x.wait) parts.push(`前の工程が済む（${dw.map((d) => d.id).join("・")}）`); return parts.join("／"); };
@@ -1113,6 +1116,7 @@ function stop() {
  const me = order(blocked.filter((x) => actorOf(x).who === "me")), wt = order(blocked.filter((x) => actorOf(x).who !== "me"));
  let h = `<div class="grp"><h2><span class="pill p-judge">あなたが動けば進む</span> <span class="mute" style="font-size:14px">${me.length}</span></h2><p>決める・実機で確かめる・お願いされていること。後ろで待っている工程が多い順。</p><div class="list">${me.map(card).join("") || `<p class="mute">ありません</p>`}</div></div>`;
  h += `<div class="grp"><h2><span class="pill p-wait">待っていれば進む</span> <span class="mute" style="font-size:14px">${wt.length}</span></h2><p>メイン・ほかのスレッド・CI の作業、日付、データを待っているもの。渡辺さんの対応は不要。</p><div class="list">${wt.map(card).join("") || `<p class="mute">ありません</p>`}</div></div>`;
+ h += `<div class="grp"><h2><span class="pill p-plan">着手の妨げ</span> <span class="mute" style="font-size:14px">${hindered.length}</span></h2><p>始める日が来たのに始められない予定。理由と次の対応はサーバーの判定（工程詳細・つながりと同じ）。</p><div class="list">${hindered.map((x) => `<button class="item stopc" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div><dl class="sdl">${x.blockers.map((b) => `<dt>理由</dt><dd>${b.why}</dd><dt>次の対応</dt><dd>${b.next ? `${b.next.label}が${b.next.how}` : "—"}</dd>`).join("")}</dl><small>${[x.proj.name, x.from ? `始める日 ${md(x.from)}` : "", x.blocks.length ? `後ろで ${x.blocks.length} 件が待っている` : ""].filter(Boolean).join("・")}</small></button>`).join("") || `<p class="mute">ありません</p>`}</div></div>`;
  // 見直しの合図（止まっているかどうかとは別）
  const grp = (title, pill, desc, xs, sub) => xs.length ? `<div class="grp"><h2><span class="pill ${pill}">${title}</span> <span class="mute" style="font-size:14px">${xs.length}</span></h2><p>${desc}</p><div class="list">${xs.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div><small>${sub(x)}</small></button>`).join("")}</div></div>` : "";
  h += grp("マージされた・状態を見直す", "p-doing", "関係する PR が、項目を最後に書いたあとにマージされた（PR のマージだけでは済みにしない）。", merged, (x) => `PR #${x.merged.join("・#")}`);
@@ -1156,18 +1160,36 @@ function open(id) {
  const when = x.mile ? md(x.mile) : x.from ? (x.to && x.to !== x.from ? `${md(x.from)}〜${md(x.to)}` : md(x.from)) : x.later ? "来年・未定" : "—";
  const q = qaOf(x);
  sin.innerHTML = `<div class="sh-top"><div><small>選択中 ・ ${x.proj.name}${x.owner ? ` ・ 担当 ${x.owner}` : ""}</small><h3>${x.t}${kd(x)}</h3><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span>${x.why ? ` <span class="auto">自動：${x.why}（手の状態は ${S[x.hand] ? S[x.hand][0] : x.hand}）</span>` : ""} <span class="mute" style="font-size:13px">　${when}　${linkify(x.ref)}</span></div><button class="close" aria-label="閉じる">×</button></div>
+ ${blockBox(x)}
  ${issBox(issNums((x.ref || "") + " " + (x.wait ? x.wait[1] : "")))}
  ${x.wait && x.s !== "done" ? `<div class="box"><h4>待っている相手</h4>${W[x.wait[0]]}：${x.wait[1]}</div>` : ""}
  ${(x.merged || []).length ? `<div class="box"><h4>見直す</h4>PR ${linkify(x.merged.map((n) => "#" + n).join("・"))} が、この項目を最後に書いたあとにマージされた</div>` : ""}
  ${x.paused ? `<div class="box"><h4>中断</h4>${x.paused.why || ""}${x.paused.for ? `（${x.paused.for}）` : ""}</div>` : ""}
  ${x.body ? `<div class="box"><h4>全文</h4><div class="body">${linkify(x.body)}</div></div>` : ""}
  ${x.note ? `<div class="box"><h4>メモ</h4>${x.note}</div>` : ""}
- ${x.fin ? `<div class="box"><h4>終わりの目印</h4>${x.fin}</div>` : ""}
+ ${x.fin ? `<div class="box"><h4>この項目の終わりの目印</h4>${x.fin}</div>` : ""}
+ ${condBox(x.proj)}
  <div class="box"><h4>トーク</h4><button class="btn" data-talk="${x.id}">スレッドを開く${csOf(x.id).length ? `（書き込み ${csOf(x.id).length}）` : ""}</button></div>
  ${x.prem ? `<div class="box prem"><h4>前提</h4><ul>${x.prem.map((p) => `<li class="${p.moved ? "moved" : ""}">${p.t}${p.note ? `<br><span class="mute" style="font-size:13px">${p.note}</span>` : ""}</li>`).join("")}</ul></div>` : ""}
  ${x.deps.length || x.blocks.length ? `<div class="box"><h4>つながり</h4>${x.deps.map((d) => `<div>← 待っている：<button class="link" data-open="${d.id}">${d.t}</button></div>`).join("")}${x.blocks.map((d) => `<div>→ 済むと動く：<button class="link" data-open="${d.id}">${d.t}</button></div>`).join("")}</div>` : ""}
  ${q.length ? `<div class="box"><h4>品質確認　${passCount(x)} / ${q.length} 合格</h4>${[...q].sort((a, b) => LAYERS.findIndex((L) => L.id === QA[a[0]].layer) - LAYERS.findIndex((L) => L.id === QA[b[0]].layer)).map(([id, r]) => `<button class="qrow" data-qa="${id}"><span><span class="qid">${id}・v${QA[id].v}・${LAYERS.find((L) => L.id === QA[id].layer).name}</span><b>${QA[id].name}</b>${x.qaWhy && x.qaWhy[id] ? `<span class="auto" style="display:block">自動：${x.qaWhy[id].why}</span>` : ""}</span><span class="pill ${r === "合格" ? "p-done" : r === "不合格" ? "p-judge" : "p-doing"}">${r}</span></button>`).join("")}</div>` : ""}`;
  wire(); sheet.hidden = false;
+}
+/* 工程詳細（W01）：着手を止めている理由・次の対応者はサーバーの blockers をそのまま。予定なら「着手を止めている理由」、進行中なら「まだ済んでいない前提」 */
+function blockBox(x) {
+ const bs = x.blockers || []; if (!bs.length || ["done", "stop"].includes(x.s)) return "";
+ const live = ["doing", "review"].includes(x.s);
+ const go = (b) => b.kind === "dep" || b.kind === "dep_stop" ? `<button class="link" data-open="${b.ref}">前工程を開く</button>` : "";
+ return `<div class="box blk ${bs.some((b) => b.next && b.next.who === "me") ? "me" : ""}"><h4>${live ? "まだ済んでいない前提" : "着手を止めている理由"}</h4><ul>${bs.map((b) => `<li><b>${b.why}</b><span class="mute">次の対応：${b.next ? `${b.next.label}が${b.next.how}` : "—"}</span>${go(b)}</li>`).join("")}</ul></div>`;
+}
+/* 工程グループ（プロジェクト）の条件：達成 n / 全 m。済ませた PR はリンク */
+function condBox(p) {
+ if (!p) return "";
+ const mark = { done: "✓", doing: "◉", todo: "○" };
+ const list = (gs, empty) => gs.length ? `<ol class="rm-goals">${gs.map((g) => `<li class="g-${g[1]}"><span>${mark[g[1]] || "○"}</span><span class="g-t">${g[0]}${g[2] ? ` <span class="g-ref">${linkify(g[2])}</span>` : ""}</span></li>`).join("")}</ol>` : `<p class="mute">${empty}</p>`;
+ const n = (gs) => `${gs.filter((g) => g[1] === "done").length} / ${gs.length}`;
+ const en = p.entry || [], gl = p.goals || [];
+ return `<div class="box"><h4>工程グループ「${p.name}」の着手条件 <span class="mute">${en.length ? n(en) : ""}</span></h4>${list(en, "着手条件未設定")}<h4>工程グループの完了条件 <span class="mute">${gl.length ? n(gl) : ""}</span></h4>${list(gl, "完了条件未設定")}</div>`;
 }
 function openQA(id) {
  const q = QA[id]; const used = ALL.filter((x) => qaOf(x).some((r) => r[0] === id));
