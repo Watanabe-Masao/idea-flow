@@ -34,12 +34,13 @@ export async function start(port = 8788): Promise<Server> {
     // 試験だけの入口：メインから質問を1つ足す（既読は D1 で共有されるので、ブラウザごとの回に新しい未読を置く）
     if (req.url!.startsWith('/__test/')) {
       const u = new URL(req.url!, 'http://x'), item = u.searchParams.get('item') || undefined;
+      let made: { id: number } | undefined;
       if (u.pathname === '/__test/ask' && u.searchParams.get('prop')) await propose(env, REPO, 'メイン', `条件の無い工程に完了条件 ${Date.now()}`, [{ op: 'project', id: 'empty', patch: { goals: [['決める', 'todo']] } }], { why: '条件が無いと済みにできない' });
-      if (u.pathname === '/__test/ask' && u.searchParams.get('appr')) await ask(env, REPO, 'メイン', `PR #104 をマージしてよいか ${Date.now()}`, { kind: 'approve', why: 'CI の test が success' });
+      if (u.pathname === '/__test/ask' && u.searchParams.get('appr')) made = await ask(env, REPO, 'メイン', `PR #104 をマージしてよいか ${Date.now()}`, { kind: 'approve', why: 'CI の test が success' });
       else if (u.pathname === '/__test/ask' && u.searchParams.get('card')) await ask(env, REPO, 'メイン', `複雑さの測り方を決める ${Date.now()}`, { options: ['既存の道具を組み合わせる', '独自の測り方を作る', '追加で調べる'], notes: ['実装が軽い', '自由だが保守が増える', '今は決めない'], why: '今の複雑さを数にして、PR ごとの増減を見つけるため', rec: '既存の道具を組み合わせる', rec_why: 'すぐ CI に入れられ、あとで足せる', impact: '測る仕組みと CI への組み込み方が決まる' });
-      else if (u.pathname === '/__test/ask') await ask(env, REPO, 'メイン', `試験の質問 ${Date.now()}`, { options: ['はい', 'あとで'], item });
+      else if (u.pathname === '/__test/ask') made = await ask(env, REPO, 'メイン', `試験の質問 ${Date.now()}`, { options: ['はい', 'あとで'], item });
       if (u.pathname === '/__test/reply') await addComment(env, REPO, item!, 'メイン', '見ました。直しておきます');
-      res.writeHead(200); res.end('ok'); return;
+      res.writeHead(200); res.end(made ? String(made.id) : 'ok'); return;
     }
     if (req.url!.startsWith('/api/')) {
       const r = new Request(`http://localhost:${port}${req.url}`, { method: req.method, headers: req.headers as HeadersInit, body: ['GET', 'HEAD'].includes(req.method!) ? undefined : Buffer.concat(chunks) });

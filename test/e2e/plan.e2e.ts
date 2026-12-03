@@ -381,4 +381,25 @@ for (const k of kinds) {
     assert.deepEqual(errs, []);
     await pg.close();
   });
+
+  test(`${k}：ホームの承認・判断は、質問の番号でその吹き出しまで直接開く（U01）`, async () => {
+    const a1 = Number(await (await fetch(`${URL0}__test/ask?appr=1`)).text());
+    const a2 = Number(await (await fetch(`${URL0}__test/ask?appr=1`)).text());
+    await fetch(`${URL0}__test/ask?card=1`);
+    const { pg, errs } = await open(b!, 390);
+    await pg.locator(`[data-act-to="q-${a1}"]`).click();
+    await pg.waitForSelector('#room:not([hidden])');
+    const el = pg.locator(`#m-q-${a1}`);
+    await el.waitFor();
+    assert.ok(await el.evaluate((e) => e.classList.contains('focus')), '押した承認の吹き出しが示される');
+    assert.ok(!(await pg.locator(`#m-q-${a2}`).evaluate((e) => e.classList.contains('focus'))), 'ほかの承認ではない');
+    const inView = await el.evaluate((e) => { const r = e.getBoundingClientRect(), b = document.getElementById('rmMsgs')!.getBoundingClientRect(); return r.top >= b.top - 1 && r.top < b.bottom; });
+    assert.ok(inView, '押した承認が見える位置にある');
+    assert.match(await el.innerText(), new RegExp(`承認依頼 Q${a1}[\\s\\S]*承認する`));
+    // 答えて片づける（ブラウザの2周目のため）
+    await el.locator('[data-appr][data-v="承認する"]').click(); await pg.waitForFunction(() => /に答えました/.test(document.querySelector('#msg')?.textContent ?? ''));
+    await pg.locator(`#m-q-${a2} [data-appr][data-v="承認する"]`).click();
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
 }
