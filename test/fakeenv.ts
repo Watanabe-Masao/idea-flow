@@ -21,7 +21,7 @@ export function fakeEnv() {
   const D1 = {
     prepare: (sql: string) => new Stmt(db, sql),
     // 本物の D1 と同じく、文ごとの結果（results）を返す（SELECT なら行、ほかは空）
-    batch: async (ss: Stmt[]) => { const out: { results: unknown[]; success: boolean }[] = []; db.exec('BEGIN'); try { for (const s of ss) { const st = db.prepare(s.sql); out.push(/^\s*select/i.test(s.sql) ? { results: st.all(...(s.args as never[])), success: true } : (st.run(...(s.args as never[])), { results: [], success: true })); } db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } return out; },
+    batch: async (ss: Stmt[]) => { const out: { results: unknown[]; success: boolean }[] = []; db.exec('BEGIN'); try { for (const s of ss) { const st = db.prepare(s.sql); out.push(/^\s*select/i.test(s.sql) ? { results: st.all(...(s.args as never[])), success: true } : (r => ({ results: [], success: true, meta: { last_row_id: Number(r.lastInsertRowid), changes: Number(r.changes) } }))(st.run(...(s.args as never[])))); } db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } return out; },
   };
   return { DB: D1, MCP_TOKEN: 'tok', ADMIN_TOKEN: 'adm' } as never;
 }

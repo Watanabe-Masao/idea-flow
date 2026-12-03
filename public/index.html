@@ -622,10 +622,15 @@ const RV = { none: "未判定", support: "支持", partial: "一部支持", refu
 let RMAPS = {}, RMAP = null, RCARD = null, RSTACK = [], RFORM = null;
 const rsv = () => document.getElementById("rsv");
 const mapsOf = (project) => (RMAPS[REPO] || []).filter((m) => !project || m.project === project);
+/** 研究のデータだけを読み直す（画面は動かさない） */
+async function loadMap(mapId) {
+ const m = escAll(await api(`/api/research/map?repo=${encodeURIComponent(REPO)}&id=${encodeURIComponent(mapId)}`));
+ RK = m.kinds || {}; RF = m.fields || {}; RR = m.roles || {};
+ return m;
+}
 async function openResearch(mapId, cardId, push = true) {
- try { RMAP = escAll(await api(`/api/research/map?repo=${encodeURIComponent(REPO)}&id=${encodeURIComponent(mapId)}`)); }
+ try { RMAP = await loadMap(mapId); }
  catch (e) { $("#msg").textContent = String(e.message || e); return; }
- RK = RMAP.kinds || {}; RF = RMAP.fields || {}; RR = RMAP.roles || {};
  if (RCARD && push && rsv() && !rsv().hidden) RSTACK.push({ card: RCARD, y: (document.getElementById("rsBody") || {}).scrollTop || 0 });
  RCARD = cardId || RMAP.map.root; RFORM = null;
  if (push) { try { history.pushState({ research: 1 }, "", `#research/${encodeURIComponent(mapId)}/${encodeURIComponent(RCARD)}`); } catch {} }
@@ -699,10 +704,13 @@ function drawResearch(top) {
     const r = form === "branch" ? await post("/api/research/branch", { parent: card, kind: sent.rsKind, title: sent.rsTitle, ...Object.fromEntries(Object.entries(sent).filter(([k]) => k.startsWith("rsF_")).map(([k, v]) => [k.slice(4), v])), request_id: rid })
      : await post("/api/research/ref", { card, role: sent.rsRole, target: sent.rsTarget, note: sent.rsNote, request_id: rid });
     try { if (localStorage.getItem(key) === stored || !localStorage.getItem(key)) localStorage.removeItem(key); sessionStorage.removeItem(rk); } catch {}
-    if (RMAP && RMAP.map.id === map && RCARD === card) { RFORM = null; await openResearch(map, form === "branch" ? r.card : card, false); }
-    else if (RMAP && RMAP.map.id === map) {
-     // 別のカードへ移っていたら、画面は動かさず中身だけ新しくする（開いている下書きは触らない）
-     try { const m = escAll(await api(`/api/research/map?repo=${encodeURIComponent(REPO)}&id=${encodeURIComponent(map)}`)); if (RMAP && RMAP.map.id === map) { RMAP = m; if (!RFORM) drawResearch(false); } } catch {}
+    // データを読み直してから動く。まだ同じカードにいれば、新しい枝へは既存のカードを開くのと同じ遷移（戻る・アドレス・再読み込みがそろう）。
+    // 別のカードへ移っていたら、画面は動かさず中身だけ新しくする（開いている下書きは触らない）
+    let m = null; try { m = await loadMap(map); } catch {}
+    if (m && RMAP && RMAP.map.id === map) {
+     RMAP = m;
+     if (RCARD === card) { RFORM = null; if (form === "branch" && RMAP.cards.some((x) => x.id === r.card)) goCard(r.card); else drawResearch(false); }
+     else if (!RFORM) drawResearch(false);
     }
     // 知らせは、画面のデータが新しくなってから出す
     $("#msg").textContent = form === "branch" ? `枝を足しました（${r.card}）${r.replayed ? "。同じ送り直しなので増やしていません" : ""}` : "つなぎました";

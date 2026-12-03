@@ -89,3 +89,23 @@ test('済んだカードが 30 件を超えても、未判定のカードは読�
   assert.ok(m.cards.some(c => c.title === 'まだの枝' && c.verdict === 'none'));
   assert.equal(m.cards.length, 33);
 });
+
+test('同時に関係を足しても、返す ID は自分が入れた関係（「最後に入った行」ではない）', async () => {
+  const env = await setup();
+  await createMap(env, REPO, 'メイン', { project: 'moon', title: '黒球温度', root: ROOT, request_id: 'm1', id: 'bg' });
+  // 自分の書き込みが済んだ直後、ID を読み直す前に、別の AI が同じカードへ関係を足す
+  const real = env.DB.batch.bind(env.DB);
+  let sneak = true;
+  env.DB.batch = async (ss: unknown[]) => {
+    const out = await real(ss);
+    if (sneak) { sneak = false; await real([env.DB.prepare("INSERT INTO research_refs (repo, card, card_rev, role, target, target_rev, note, by, at) VALUES (?,?,?,?,?,?,?,?,?)").bind(REPO, 'bg-1', 1, 'source', '#999', null, '別の AI', '風', '2026-12-03T00:00:00Z')]); }
+    return out;
+  };
+  const mine = await addRef(env, REPO, 'メイン', { card: 'bg-1', role: 'source', target: '#725', note: '原本', request_id: 'r1' });
+  env.DB.batch = real;
+  const row = await env.DB.prepare('SELECT target FROM research_refs WHERE id = ?').bind(mine.id).first();
+  assert.equal(row.target, '#725', '返した ID の関係は、自分が足した #725');
+  assert.equal((await readMap(env, REPO, 'bg')).refs.length, 2, '両方残る');
+  // 送り直しも同じ ID
+  assert.deepEqual(await addRef(env, REPO, 'メイン', { card: 'bg-1', role: 'source', target: '#725', note: '原本', request_id: 'r1' }), { id: mine.id, replayed: true });
+});

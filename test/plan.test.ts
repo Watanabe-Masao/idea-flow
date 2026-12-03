@@ -427,3 +427,20 @@ test('始める日が来た予定が、中止された前工程で止まって�
   assert.equal(q.actor.who, 'me'); assert.match(q.actor.how, /中止された前工程の代わりを決める/);
   assert.notEqual(r.actor.who, 'me', '始める日がまだなら渡辺さんの番にしない');
 });
+
+test('同時に質問しても、返す番号は自分の質問（MAX(id) ではない）', async () => {
+  const env = fakeEnv() as any; await importPlan(env, REPO, 'メイン', SEED as never);
+  const prep = env.DB.prepare.bind(env.DB);
+  let sneak = true;
+  env.DB.prepare = (sql: string) => {
+    const st = prep(sql);
+    if (!sneak || !/^INSERT INTO plan_questions/.test(sql)) return st;
+    const bind = st.bind.bind(st);
+    st.bind = (...args: unknown[]) => { const b = bind(...args); const run = b.run.bind(b); b.run = async () => { const r = await run(); sneak = false; await prep("INSERT INTO plan_questions (repo, q, options, asked_by, asked_at, kind) VALUES (?,?,?,?,?,?)").bind(REPO, '別のスレッドの質問', '[]', '風', '2026-12-03T00:00:00Z', 'decide').run(); return r; }; return b; };
+    return st;
+  };
+  const mine = await ask(env, REPO, 'メイン', '自分の質問', { kind: 'approve', why: 'CI', impact: 'なし' });
+  env.DB.prepare = prep;
+  const row = await env.DB.prepare('SELECT q FROM plan_questions WHERE id = ?').bind(mine.id).first();
+  assert.equal(row.q, '自分の質問');
+});

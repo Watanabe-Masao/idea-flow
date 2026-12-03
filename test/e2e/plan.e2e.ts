@@ -539,4 +539,30 @@ for (const k of kinds) {
     assert.deepEqual(errs, []);
     await pg.close();
   });
+
+  test(`${k}：研究マップ：枝を足した直後は、新しいカードを開くのと同じ（アドレス・再読み込み・戻るがそろう）`, async () => {
+    const { pg, errs } = await open(b!, 390);
+    await pg.click('#t-link');
+    await pg.locator('.rs-entry [data-rs-open="bg"]').click();
+    await pg.waitForSelector('#rsv:not([hidden])');
+    await pg.locator('#rsv .rs-list [data-rc="bg-3"]').click();
+    await pg.locator('#rsv [data-rform="branch"]').click();
+    await pg.selectOption('#rsKind', 'verify');
+    const tN = `対流の式を比べる ${Date.now()}`;
+    await pg.fill('#rsTitle', tN);
+    await pg.click('#rsSend');
+    await pg.waitForFunction((t) => document.querySelector('#rsv .rs-card h2')?.textContent === t, tN);
+    const hash = await pg.evaluate(() => location.hash);
+    assert.match(hash, /^#research\/bg\/bg-\d+$/); assert.notEqual(hash, '#research/bg/bg-3', 'アドレスは新しいカード');
+    assert.match(await pg.locator('#rsv .rs-path').innerText(), new RegExp(`風\\s*›\\s*${tN}`), '道筋');
+    // 戻ると、枝を足した元（風）へ
+    await pg.click('#rsBack');
+    await pg.waitForFunction(() => document.querySelector('#rsv .rs-card h2')?.textContent === '風');
+    // 再読み込みで新しいカードに戻れる
+    await pg.evaluate((h) => { location.hash = h; }, hash);
+    await pg.reload(); await pg.waitForSelector('#rsv:not([hidden])');
+    await pg.waitForFunction((t) => document.querySelector('#rsv .rs-card h2')?.textContent === t, tN);
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
 }

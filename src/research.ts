@@ -135,18 +135,20 @@ export async function addRef(env: Env, repo: string, as: string, a: { card: stri
   const hash = await reqHash({ op: 'ref', card: c.id, role, target, note });
   const prev = await replay(env, repo, 'research_refs', a.request_id, hash);
   if (prev) return { id: Number(prev.id), replayed: true };
+  let id: number;
   try {
-    await env.DB.batch([
+    const res = await env.DB.batch([
       env.DB.prepare('INSERT INTO research_refs (repo, card, card_rev, role, target, target_rev, note, by, at, request_id, req_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(repo, c.id, c.rev, role, target, targetRev, note, as, nowIso(), a.request_id ?? null, hash),
       logStmt(env, repo, as, 'research:' + c.map, null, { card: c.id, role, target }, role === 'plan' ? '工程へのリンク' : `${REF_ROLES[role]}をつないだ`),
     ]);
+    // 自分が入れた行の ID（「最後に入った行」を読み直すと、同時に足した別の関係の ID を返してしまう）
+    id = Number(res[0].meta.last_row_id);
   } catch (e) {
     const again = await replay(env, repo, 'research_refs', a.request_id, hash);
     if (again) return { id: Number(again.id), replayed: true };
     throw e;
   }
-  const r = await env.DB.prepare('SELECT id FROM research_refs WHERE repo = ? AND card = ? ORDER BY id DESC LIMIT 1').bind(repo, c.id).first<{ id: number }>();
-  return { id: Number(r?.id), replayed: false };
+  return { id, replayed: false };
 }
 
 export async function getCard(env: Env, repo: string, id: string): Promise<Card | null> {
