@@ -35,7 +35,7 @@ const ACTIONS: Record<string, string> = {
   apply: '反映（メインだけ）：承認された提案を工程に書く。承認のあとに工程が動いて影響が変わっていたら書かずに断る（出し直す）。args: as, id（質問の番号）, approved?（チャットで承認をもらったとき、いつ・どう言われたか。答えの記録と反映を一度に）, repo?\nPR のマージの承認依頼は、PR がマージされると自動で「承認済み」になる（書き戻さなくてよい）',
   research: '研究マップの一覧（工程表とは別。ひとつの問いを枝分かれさせて調べ、根拠をたどる）。args: project?, repo?',
   research_read: '研究を読む：map（研究 ID）か card（カード ID）を指定。道筋（起点→今のカード）・種類ごとの欄（観測結果・見つかったことが無ければ未確認）・関係（出典・支持/反証の根拠・留保・工程）・このカードを根拠にしているカード・この先の枝・並んでいる枝。曖昧な名前では読まない。args: map? | card?, repo?',
-  research_map: '研究を始める（メイン）：研究・起点のカード・最初の版を一括で保存。args: as, project（工程グループ）, title, root: {title（起点の問い）, q?, how?, note?, owner?}, request_id（送り直しの照合。同じ ID・同じ中身は最初の結果、違う中身は断る）, id?, repo?',
+  research_map: '研究を始める（メイン）：研究・起点のカード・最初の版を一括で保存。args: as, project（工程グループ）, title, root: {title（起点の問い）, q?（問い）, scope?（調べる範囲）, note?, owner?}。起点の種類は問い, request_id（送り直しの照合。同じ ID・同じ中身は最初の結果、違う中身は断る）, id?, repo?',
   research_branch: '枝を立てる：親のカード ID から子カードを足す。kind は必ず明示（question＝問い・fact＝観測・事実・hypothesis＝仮説・survey＝調査・verify＝検証。あとから変えない。調査から仮説が生まれたら子カードを足す）。欄は種類ごと：question{q,scope} fact{value,target,cond,unit,source,interp} hypothesis{claim,support_if,refute_if} survey{sources,found,unknown} verify{target,steps,data,criteria,observed,run}、どれも note 可。ほかの枝は変わらない。書けるのはメイン・渡辺さん・親の担当。同じ request_id・同じ内容の送り直しは最初のカード ID と版を返し、内容が違えば競合。args: as, parent, kind, title, （欄）, owner?, request_id, repo?',
   research_ref: '関係をつなぐ（枝分かれの親子とは別）：role=source（出典：URL か #番号。原本を指すだけ）/ support（支持の根拠）・refute（反証の根拠）・reserve（留保）：この研究のカード ID（その時の版を控える）/ plan（工程の項目 ID）。note に出典の箇所やメモ。args: as, card, role?, target, note?, request_id, repo?',
   meta: '品質項目（qa）・層（layers）を書き換える（メインだけ）。args: as, key, data, note?, repo?',
