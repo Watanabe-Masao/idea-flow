@@ -6,6 +6,7 @@ import { handleApi } from '../../src/api.ts';
 import { addComment, addItem, ask, importPlan, setItem, setProject } from '../../src/plan.ts';
 import { REPO, SEED, fakeGitHub } from '../fixture.ts';
 import { propose } from '../../src/propose.ts';
+import { addRef, branch, createMap } from '../../src/research.ts';
 
 export async function start(port = 8788): Promise<Server> {
   fakeGitHub();
@@ -29,6 +30,13 @@ export async function start(port = 8788): Promise<Server> {
   await addItem(env, REPO, 'メイン', 'dec', { id: 'dec-p', t: '中止になる前工程' });
   await addItem(env, REPO, 'メイン', 'dec', { id: 'dec-q', t: '前工程が中止された予定', deps: ['dec-p'], from: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10) });
   await setItem(env, REPO, 'メイン', 'dec-p', { s: 'stop' });
+  // 研究マップ（段階1）：黒球温度の起点から 3 つの視点
+  await createMap(env, REPO, 'メイン', { project: 'moon', id: 'bg', title: '黒球温度', root: { title: '高い太陽の下で、なぜ高めに推定する？', q: 'どの要因で説明できるか' }, request_id: 'seed-m' });
+  await branch(env, REPO, 'メイン', { parent: 'bg-1', kind: 'hypothesis', title: '照り返し', claim: '地面の照り返しを一定とする仮定が偏りの一因', request_id: 'seed-1' });
+  await branch(env, REPO, 'メイン', { parent: 'bg-1', kind: 'hypothesis', title: '風', claim: '対流の式と風の基準高さ', request_id: 'seed-2' });
+  await branch(env, REPO, 'メイン', { parent: 'bg-1', kind: 'survey', title: '観測条件', sources: '黒球の高さ・地面・移設', unknown: '高知の黒球の設置面', request_id: 'seed-3' });
+  await addRef(env, REPO, 'メイン', { card: 'bg-2', role: 'source', target: '#645', note: '比較の記録', request_id: 'seed-f1' });
+  await addRef(env, REPO, 'メイン', { card: 'bg-1', role: 'plan', target: 'moon-2', request_id: 'seed-f2' });
   await addItem(env, REPO, 'メイン', 'wpe1', { id: 'cand-2', t: '条件待ちの項目', from: '2026-01-05' });
   // 完了条件が 0 件の工程（時系列で「条件未設定」になり、済みにならないこと）
   await setProject(env, REPO, 'メイン', 'empty', { name: '条件の無い工程', goals: [] });

@@ -627,7 +627,7 @@ export async function markSeen(env: Env, repo: string) {
 
 export const OWNER_NAME = '渡辺さん';
 export type Comment = { id: number; item: string; by: string; text: string; at: string; reply_to?: number | null; done_at?: string | null; /** メインがコネクタで読んだ時刻（保存済み・メイン未確認と分ける） */ picked_at?: string | null; /** 返事先（plan_reply_links）。2 件以上もある */ to?: number[] };
-const isOwner = (by: string) => by.startsWith(OWNER_NAME);
+export const isOwner = (by: string) => by.startsWith(OWNER_NAME);
 
 /** 返事先を数の並びにする（12・[12, 13]・"12,13"） */
 export function replyIds(v: unknown): number[] {
