@@ -522,6 +522,12 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .rs-selp{margin:8px 0 4px;padding:8px 12px;border:2px dashed var(--rule);border-radius:12px}.rs-selp ul{list-style:none;margin:0 0 8px;padding:0}.rs-selp li{margin:2px 0}.rs-selp li::before,.rs-selp li::after{display:none}.rs-selp li{padding:0}
 .rs-facts{--ln:var(--mute);--ls:var(--soft)}
 .rs-legend{font-size:12.5px;margin-top:18px}
+.rs-resume,.rs-jump{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.rs-resume .seg-b,.rs-jump .seg-b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rs-card h2:focus{outline:none}
+.rs-r-plan{background:var(--accent-soft);color:var(--accent)}.rs-r-source{background:var(--review-soft);color:var(--review)}.rs-r-support{background:var(--doing-soft);color:var(--doing)}.rs-r-refute{background:var(--judge-soft);color:var(--judge)}.rs-r-reserve{background:var(--wait-soft);color:var(--wait)}
+.rs-refs .pill{min-width:3.5em;text-align:center}
+.rs-form .row{scroll-margin-bottom:96px}
+.rs-act{overflow-x:auto;scrollbar-width:none}.rs-act>*{flex:0 0 auto;white-space:nowrap}
 .rs-act{position:sticky;bottom:0;display:flex;gap:8px;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));background:color-mix(in srgb,var(--bg) 94%,transparent);border-top:1px solid var(--rule)}
 .rs-form label{display:block;font-size:12.5px;color:var(--mute);margin:8px 0 2px}.rs-form input,.rs-form textarea,.rs-form select{width:100%;font:inherit;font-size:16px}
 .rs-entry{margin:0 0 14px}.rs-entry .item small{display:block}
@@ -669,7 +675,7 @@ function showMap() {
  drawResearch(true);
  const n = RSEL && rsv().querySelector(`.rs-map [data-rsel="${RSEL}"]`);
  if (RMAPY != null) document.getElementById("rsBody").scrollTop = RMAPY;
- if (n) { const r = n.getBoundingClientRect(), b = document.getElementById("rsBody").getBoundingClientRect(); if (r.top < b.top || r.bottom > b.bottom) n.scrollIntoView({ block: "center" }); }
+ if (n) { const r = n.getBoundingClientRect(), b = document.getElementById("rsBody").getBoundingClientRect(); if (r.top < b.top || r.bottom > b.bottom) n.scrollIntoView({ block: "center" }); n.focus({ preventScroll: true }); }
 }
 /** カードが属する最初の枝（起点の直下の事実は "facts"、起点そのものは null） */
 function rsBranchOf(id) {
@@ -682,9 +688,14 @@ function rsBack() {
  if (!RCARD) { closeResearch(); return; }
  const p = RSTACK.pop(); if (!p) { showMap(); return; }
  RCARD = p.card; RFORM = null; try { history.replaceState({ research: 1 }, "", rsHash(p.card)); } catch {} drawResearch(false); document.getElementById("rsBody").scrollTop = p.y;
+ const h = document.getElementById("rsH"); if (h) h.focus({ preventScroll: true });
 }
 const rdKey = (form) => `idea-flow-rdraft|${REPO}|${RCARD}|${form}`;
 const RDRAFT = () => { try { return JSON.parse(localStorage.getItem(rdKey(RFORM)) || "null") || {}; } catch { return {}; } };
+// 端末内の再開：最後に見たカード（自動）と「ここから再開」（明示）。端末をまたぐ共有は需要を見て足す
+const rsKey = (what) => `idea-flow-r${what}|${REPO}|${RMAP.map.id}`;
+const rsGet = (what) => { try { const v = localStorage.getItem(rsKey(what)); return v && RMAP.cards.some((c) => c.id === v) ? v : null; } catch { return null; } };
+const rsSet = (what, v) => { try { v ? localStorage.setItem(rsKey(what), v) : localStorage.removeItem(rsKey(what)); } catch {} };
 const RLANES = ["wait", "review", "judge", "doing"];
 /** 全体図：起点から枝分かれを線でたどる（最初の枝ごとに色を分ける）。
  *  はじめは最初の枝の名前だけ。枝を押すとその枝だけ開く。起点の直下の事実は「観測・事実 n件」にまとめる。
@@ -712,6 +723,7 @@ function drawMap() {
  rsv().innerHTML = `<div class="rh"><button class="icon" id="rsBack" aria-label="閉じる">‹</button><div class="rt"><b>研究：${RMAP.map.title}</b><small class="mute">工程グループ ${MODELS[REPO] && MODELS[REPO].v.projects.find((p) => p.id === RMAP.map.project) ? MODELS[REPO].v.projects.find((p) => p.id === RMAP.map.project).name : RMAP.map.project}・カード ${cs.length}</small></div></div>
  <div class="rs-body" id="rsBody"><div class="in2">
   <h2 class="rs-mh">全体図</h2>
+  ${(() => { const by2 = Object.fromEntries(cs.map((c) => [c.id, c])), re = rsGet("resume"), la = rsGet("last"); return re || (la && la !== root?.id) ? `<div class="rs-resume">${re ? `<button class="seg-b" data-rc="${re}">▶ ここから再開：${by2[re].title}</button>` : ""}${la && la !== re && la !== root?.id ? `<button class="seg-b" data-rc="${la}">前回見たカード：${by2[la].title}</button>` : ""}</div>` : ""; })()}
   <div class="rs-map">${root ? `<button class="rs-node rs-root${root.id === RSEL ? " sel" : ""}" data-rsel="${root.id}"><small>起点の${RK[root.kind] || "問い"}</small><b>${root.title}</b><small>枝 ${branches.length}${facts.length ? `・観測・事実 ${facts.length}` : ""}</small></button>${root.id === RSEL ? panel(root) : ""}<ul>${branches.map(branchLi).join("")}${factsLi}</ul>` : `<p class="empty">カードがありません</p>`}</div>
   <p class="mute rs-legend">実線は枝分かれ。枝を押すと開き、カードを押すと選べます（点線の枠は、選んだカードの支持・反証・留保）</p>
  </div></div>`;
@@ -733,8 +745,8 @@ function drawResearch(top) {
  const st = (x) => `<span class="rs-st">${RK[x.kind]}・${RW[x.work]}・${RV[x.verdict]}</span>`;
  const row = (x) => `<li><button class="item" data-rc="${x.id}"><div class="row"><b>${x.title}</b></div><small class="mute">${st(x)}${x.owner ? `・担当 ${x.owner}` : ""}${cs.some((y) => y.parent === x.id) ? `・枝 ${cs.filter((y) => y.parent === x.id).length}` : ""}</small></button></li>`;
  const ref = (r) => RCARDROLE.includes(r.role) ? `<li><span class="pill rs-r-${r.role}">${RR[r.role]}</span> <button class="link" data-rc="${r.target}">${by[r.target] ? by[r.target].title : r.target}</button><small class="mute">　版 ${r.target_rev}${by[r.target] && by[r.target].rev !== r.target_rev ? `（今は版 ${by[r.target].rev}）` : ""}${r.note ? `・${r.note}` : ""}</small></li>`
-  : r.role === "plan" ? `<li><span class="pill p-plan">工程</span> <button class="link" data-ritem="${r.target}">${r.target}${MODELS[REPO] && MODELS[REPO].byId[r.target] ? `　${MODELS[REPO].byId[r.target].t}` : ""}</button>${r.note ? `<small class="mute">　${r.note}</small>` : ""}</li>`
-  : `<li><span class="pill p-done">${RR[r.role] || "出典"}</span> ${/^#\d+$/.test(unesc(r.target)) ? linkify(r.target) : `<a class="gl" href="${r.target}" target="_blank" rel="noopener">${r.target}</a>`}${r.note ? `<small class="mute">　${r.note}</small>` : ""}</li>`;
+  : r.role === "plan" ? `<li><span class="pill rs-r-plan">工程</span> <button class="link" data-ritem="${r.target}">${r.target}${MODELS[REPO] && MODELS[REPO].byId[r.target] ? `　${MODELS[REPO].byId[r.target].t}` : ""}</button>${r.note ? `<small class="mute">　${r.note}</small>` : ""}</li>`
+  : `<li><span class="pill rs-r-source">${RR[r.role] || "出典"}</span> ${/^#\d+$/.test(unesc(r.target)) ? linkify(r.target) : `<a class="gl" href="${r.target}" target="_blank" rel="noopener">${r.target}</a>`}${r.note ? `<small class="mute">　${r.note}</small>` : ""}</li>`;
  const sec = (h, v, empty) => `<div class="box"><h4>${h}</h4>${v ? `<p class="rs-p">${v}</p>` : `<p class="mute">${empty}</p>`}</div>`;
  const form = RFORM === "branch" ? `<div class="box rs-form" id="rsForm"><h4>「${c.title}」から枝を足す</h4>
   <label>種類<select id="rsKind"><option value="">選ぶ（あとから変えない）</option>${Object.keys(RK).map((k) => `<option value="${k}"${k === bk ? " selected" : ""}>${RK[k]}</option>`).join("")}</select></label>
@@ -749,7 +761,8 @@ function drawResearch(top) {
  rsv().innerHTML = `<div class="rh"><button class="icon" id="rsBack" aria-label="${RSTACK.length ? "戻る" : "全体図へ"}">‹</button><div class="rt"><b>研究：${RMAP.map.title}</b><small class="mute">工程グループ ${MODELS[REPO] && MODELS[REPO].v.projects.find((p) => p.id === RMAP.map.project) ? MODELS[REPO].v.projects.find((p) => p.id === RMAP.map.project).name : RMAP.map.project}</small></div></div>
  <div class="rs-body" id="rsBody"><div class="in2">
   <nav class="rs-path" aria-label="道筋"><button class="link" data-rmap>全体図</button><span aria-hidden="true"> › </span>${path.map((x, i) => i === path.length - 1 ? `<b aria-current="true">${x.title}</b>` : `<button class="link" data-rc="${x.id}">${x.title}</button><span aria-hidden="true"> › </span>`).join("")}</nav>
-  <div class="rs-card"><p class="mute rs-k">${st(c)}　版 ${c.rev}${c.owner ? `・担当 ${c.owner}` : ""}</p><h2>${c.title}</h2></div>
+  ${c.parent ? `<div class="rs-jump">${c.parent !== RMAP.map.root ? `<button class="seg-b" data-rjump="${RMAP.map.root}">↑ 元の問い</button><button class="seg-b" data-rjump="${c.parent}">↑ 枝分かれ元：${by[c.parent].title}</button>` : `<button class="seg-b" data-rjump="${RMAP.map.root}">↑ 元の問い（枝分かれ元）</button>`}</div>` : ""}
+  <div class="rs-card"><p class="mute rs-k">${st(c)}　版 ${c.rev}${c.owner ? `・担当 ${c.owner}` : ""}${rsGet("resume") === c.id ? "・▶ 再開の地点" : ""}</p><h2 tabindex="-1" id="rsH">${c.title}</h2></div>
   ${(RF[c.kind] || []).map(([k, l]) => sec(l, c.body[k], ["observed", "found", "value"].includes(k) ? "まだない（未確認）" : "書いていない")).join("")}${c.body.note ? sec("メモ", c.body.note) : ""}
   <div class="box"><h4>関係（根拠・出典・工程） <span class="mute">${refs.length}</span></h4>${refs.length ? `<ul class="rs-refs">${refs.map(ref).join("")}</ul>` : `<p class="mute">まだない</p>`}</div>
   ${backs.length ? `<div class="box"><h4>このカードを根拠にしている <span class="mute">${backs.length}</span></h4><ul class="rs-refs">${backs.map((r) => `<li><span class="pill rs-r-${r.role}">${RR[r.role]}</span> <button class="link" data-rc="${r.card}">${by[r.card] ? by[r.card].title : r.card}</button></li>`).join("")}</ul></div>` : ""}
@@ -757,13 +770,18 @@ function drawResearch(top) {
   ${sibs.length ? `<div class="grp"><h2>並んでいる枝 <span class="mute">${sibs.length}</span></h2><ul class="list rs-list">${sibs.map(row).join("")}</ul></div>` : ""}
   ${form}
  </div></div>
- <div class="rs-act"><button class="btn" data-rform="branch">枝を足す</button><button class="seg-b" data-rform="ref">関係をつなぐ</button><button class="seg-b" id="rsCopy">URL をコピー</button></div>`;
+ <div class="rs-act"><button class="btn" data-rform="branch">枝を足す</button><button class="seg-b" data-rform="ref">関係をつなぐ</button><button class="seg-b" id="rsCopy">URL をコピー</button><button class="seg-b" id="rsResume" aria-pressed="${rsGet("resume") === c.id}">${rsGet("resume") === c.id ? "再開の地点を外す" : "ここから再開"}</button></div>`;
  const v = rsv();
+ rsSet("last", c.id);
+ v.querySelector("#rsResume").onclick = () => { rsSet("resume", rsGet("resume") === c.id ? null : c.id); $("#msg").textContent = rsGet("resume") === c.id ? "ここを再開の地点にしました（この端末）" : "再開の地点を外しました"; drawResearch(false); };
+ // 元の問い・枝分かれ元：道筋の移動（履歴に積むので「‹」で今のカードへ戻れる）
+ v.querySelectorAll("[data-rjump]").forEach((b) => b.onclick = () => goCard(b.dataset.rjump));
+ if (top) { const h = v.querySelector("#rsH"); if (h) h.focus({ preventScroll: true }); }
  v.querySelector("#rsBack").onclick = () => rsBack();
  v.querySelector("[data-rmap]").onclick = () => showMap();
  v.querySelectorAll("[data-rc]").forEach((b) => b.onclick = () => goCard(b.dataset.rc));
  v.querySelectorAll("[data-ritem]").forEach((b) => b.onclick = () => { if (MODELS[REPO] && MODELS[REPO].byId[b.dataset.ritem] && window.__open) window.__open(b.dataset.ritem); else $("#msg").textContent = `工程の項目 ${b.dataset.ritem} は今のアプリにありません`; });
- v.querySelectorAll("[data-rform]").forEach((b) => b.onclick = () => { RFORM = RFORM === b.dataset.rform ? null : b.dataset.rform; drawResearch(false); const f = document.getElementById("rsForm"); if (f) { f.scrollIntoView({ block: "center" }); (f.querySelector("input,textarea") || f).focus(); } });
+ v.querySelectorAll("[data-rform]").forEach((b) => b.onclick = () => { RFORM = RFORM === b.dataset.rform ? null : b.dataset.rform; drawResearch(false); const f = document.getElementById("rsForm"); if (f) { f.scrollIntoView({ block: "start" }); (f.querySelector("input,textarea") || f).focus({ preventScroll: true }); } });
  v.querySelector("#rsCopy").onclick = () => copyText(location.origin + location.pathname + rsHash(c.id));
  // 下書き：カードと種類ごとに残す。送れたら、送った下書きが送った中身のままのときだけ消す
  const f = document.getElementById("rsForm");

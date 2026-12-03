@@ -109,3 +109,15 @@ test('同時に関係を足しても、返す ID は自分が入れた関係（�
   // 送り直しも同じ ID
   assert.deepEqual(await addRef(env, REPO, 'メイン', { card: 'bg-1', role: 'source', target: '#725', note: '原本', request_id: 'r1' }), { id: mine.id, replayed: true });
 });
+
+test('本番の黒球温度と同じ形（18 枚・関係 31 本）を起こせる。番号・親・関係の数が本番の報告どおり', async () => {
+  const { seedBlackGlobe, BK_CARDS } = await import('./research-fixture.ts');
+  const env = await setup();
+  await seedBlackGlobe(env, REPO, 'moon', 'bk', ['moon-1', 'moon-2', 'moon-3', 'ui-1']);
+  const m = await readMap(env, REPO, 'bk');
+  assert.equal(m.cards.length, 18); assert.equal(m.refs.length, 31);
+  for (const [n, p] of BK_CARDS) assert.equal(m.cards.find(c => c.id === `bk-${n}`)!.parent, `bk-${p}`);
+  assert.deepEqual(pathOf(m.cards, 'bk-12').path.map(c => c.id), ['bk-1', 'bk-2', 'bk-11', 'bk-12'], '照り返し → 2026年の比較 → 肩代わり');
+  const roles = m.refs.reduce((o: Record<string, number>, r) => ({ ...o, [r.role]: (o[r.role] ?? 0) + 1 }), {});
+  assert.deepEqual(roles, { support: 1, reserve: 11, plan: 4, source: 15 });
+});

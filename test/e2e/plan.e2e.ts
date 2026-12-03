@@ -557,6 +557,52 @@ for (const k of kinds) {
     await pg.close();
   });
 
+  test(`${k}：本番の形（18 枚）：深い枝から元の問いと枝分かれ元へ別々に1操作。共有 URL でも同じ道筋、全体図に戻ると枝・選択・焦点。ここから再開`, async () => {
+    const { pg, errs } = await open(b!, 390);
+    await pg.click('#t-link');
+    await pg.locator('.rs-entry [data-rs-open="bk"]').click();
+    await pg.waitForSelector('#rsv .rs-map');
+    assert.match(await pg.locator('#rsv .rs-map').innerText(), /観測・事実 2件/);
+    await pg.locator('#rsv [data-rbr="bk-2"]').click();
+    await pg.locator('#rsv .rs-map button.rs-node[data-rsel="bk-11"]').click();
+    await pg.locator('#rsv .rs-map button.rs-node[data-rsel="bk-12"]').click();
+    await pg.locator('#rsv .rs-selp [data-rc="bk-12"]').click();
+    const path = /全体図\s*›\s*高い太陽[^›]*›\s*照り返し\s*›\s*2026年4〜10月で C0 と R3 を1回だけ比べる\s*›\s*R3 の減りは別のずれの肩代わり/;
+    assert.match(await pg.locator('#rsv .rs-path').innerText(), path);
+    const h2 = () => pg.locator('#rsv .rs-card h2').textContent();
+    // 元の問いへ1操作、「‹」で今のカードへ。枝分かれ元へ1操作、「‹」で今のカードへ
+    await pg.locator('#rsv [data-rjump="bk-1"]').click();
+    assert.equal(await h2(), '高い太陽の下で、なぜ黒球温度を高めに推定する？');
+    await pg.click('#rsBack'); assert.equal(await h2(), 'R3 の減りは別のずれの肩代わり');
+    await pg.locator('#rsv [data-rjump="bk-11"]').click();
+    assert.equal(await h2(), '2026年4〜10月で C0 と R3 を1回だけ比べる');
+    await pg.click('#rsBack'); assert.equal(await h2(), 'R3 の減りは別のずれの肩代わり');
+    assert.equal(await pg.evaluate(() => document.activeElement?.id), 'rsH', '開いたカードの見出しに焦点');
+    // ここから再開（この端末）
+    await pg.click('#rsResume');
+    // 共有 URL から開く（履歴も保存状態もない）：同じ道筋。「‹」で全体図へ、照り返しが開き、そのカードが選ばれ焦点もある
+    const pg2 = await b!.newPage({ viewport: { width: 390, height: 844 } });
+    pg2.on('pageerror', e => errs.push(String(e)));
+    await pg2.goto(URL0 + '#research/bk/bk-12');
+    await pg2.waitForSelector('#gate:not([hidden])'); await pg2.fill('#tok', 'adm'); await pg2.click('#saveTok');
+    await pg2.waitForSelector('#rsv .rs-path');
+    assert.match(await pg2.locator('#rsv .rs-path').innerText(), path);
+    await pg2.click('#rsBack');
+    await pg2.waitForSelector('#rsv .rs-map');
+    assert.equal(await pg2.locator('#rsv .rs-br.open [data-rbr]').getAttribute('data-rbr'), 'bk-2');
+    assert.equal(await pg2.evaluate(() => (document.activeElement as HTMLElement)?.dataset.rsel), 'bk-12');
+    await pg2.close();
+    // 研究を開き直すと、再開の地点と前回見たカードが出て、1操作で戻れる
+    await pg.click('#rsBack'); await pg.waitForSelector('#rsv .rs-map'); await pg.click('#rsBack');
+    await pg.locator('.rs-entry [data-rs-open="bk"]').click();
+    await pg.waitForSelector('#rsv .rs-map');
+    assert.match(await pg.locator('#rsv .rs-resume').innerText(), /ここから再開：R3 の減りは別のずれの肩代わり/);
+    await pg.locator('#rsv .rs-resume [data-rc="bk-12"]').click();
+    assert.equal(await h2(), 'R3 の減りは別のずれの肩代わり');
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
   test(`${k}：研究マップの全体図：枝は押すとそれだけ開く。R3 の先の仮説までたどり、選ぶと関係が点線で出て、カードから戻ると同じ枝と位置`, async () => {
     const { pg, errs } = await open(b!, 390);
     await pg.click('#t-link');

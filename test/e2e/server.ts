@@ -7,6 +7,7 @@ import { addComment, addItem, ask, importPlan, setItem, setProject } from '../..
 import { REPO, SEED, fakeGitHub } from '../fixture.ts';
 import { propose } from '../../src/propose.ts';
 import { addRef, branch, createMap } from '../../src/research.ts';
+import { seedBlackGlobe } from '../research-fixture.ts';
 
 export async function start(port = 8788): Promise<Server> {
   fakeGitHub();
@@ -43,6 +44,8 @@ export async function start(port = 8788): Promise<Server> {
   await branch(env, REPO, 'メイン', { parent: 'bg-6', kind: 'hypothesis', title: 'R3 の改善は肩代わり', claim: '別のずれを照り返しの項が肩代わりした', request_id: 'seed-6' });
   await addRef(env, REPO, 'メイン', { card: 'bg-2', role: 'support', target: 'bg-6', note: '55° 以上で縮んだ', request_id: 'seed-f3' });
   await addRef(env, REPO, 'メイン', { card: 'bg-7', role: 'reserve', target: 'bg-6', request_id: 'seed-f4' });
+  // 本番の黒球温度と同じ形（18 枚・31 本）
+  await seedBlackGlobe(env, REPO, 'moon', 'bk', ['moon-1', 'moon-2', 'moon-3', 'ui-1']);
   await addItem(env, REPO, 'メイン', 'wpe1', { id: 'cand-2', t: '条件待ちの項目', from: '2026-01-05' });
   // 完了条件が 0 件の工程（時系列で「条件未設定」になり、済みにならないこと）
   await setProject(env, REPO, 'メイン', 'empty', { name: '条件の無い工程', goals: [] });
