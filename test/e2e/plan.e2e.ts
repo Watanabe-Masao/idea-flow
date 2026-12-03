@@ -518,8 +518,12 @@ for (const k of kinds) {
     let release!: () => void; const gate = new Promise<void>((r) => (release = r));
     await pg.route('**/api/research/branch*', async (r) => { await gate; await r.continue(); });
     await pg.click('#rsSend');
+    const h2 = (re: RegExp, where: string) => pg.waitForFunction((src) => new RegExp(src).test(document.querySelector('#rsv .rs-card h2')?.textContent ?? ''), re.source, { timeout: 10000 })
+      .catch(async (e) => { throw new Error(`${where}：${await pg.locator('#rsv .rs-card h2').textContent().catch(() => '?')}・${await pg.evaluate(() => location.hash)}・${await pg.locator('#msg').textContent()}（${e.message}）`); });
     await pg.click('#rsBack');
+    await h2(/なぜ高めに推定/, '保存中に戻った先');
     await pg.locator('#rsv .rs-list [data-rc="bg-4"]').click();
+    await h2(/観測条件/, '別の枝を開いた先');
     await pg.locator('#rsv [data-rform="branch"]').click();
     await pg.selectOption('#rsKind', 'survey');
     await pg.fill('#rsTitle', tB);
