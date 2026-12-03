@@ -201,3 +201,22 @@ test('MCP：today と mine（渡辺さん）に「着手に必要な判断」', 
     assert.match((await call(env, 'mine', { as: '渡辺さん' })).text, /\[q\]/);
   } finally { undo(); }
 });
+
+test('MCP：研究を始め、枝を 3 本立て、カードを読むと道筋・未確認・根拠・工程が出る。送り直しは同じ枝', async () => {
+  const undo = fakeGitHub();
+  try {
+    const env = fakeEnv();
+    await call(env, 'import', { as: 'メイン', ...SEED });
+    assert.match((await call(env, 'research_map', { as: 'メイン', project: 'moon', id: 'bg', title: '黒球温度', root: { title: '高い太陽の下で、なぜ高めに推定する？' }, request_id: 'm1' })).text, /研究を始めました：bg（起点 bg-1）/);
+    for (const [t, k, r] of [['照り返し', 'hypothesis', 'b1'], ['風', 'hypothesis', 'b2'], ['観測条件', 'survey', 'b3']]) await call(env, 'research_branch', { as: 'メイン', parent: 'bg-1', kind: k, title: t, request_id: r });
+    assert.match((await call(env, 'research_branch', { as: 'メイン', parent: 'bg-1', kind: 'hypothesis', title: '風', request_id: 'b2' })).text, /同じ送り直しなので、最初の枝を返します：bg-3/);
+    assert.ok((await call(env, 'research_branch', { as: 'メイン', parent: 'bg-1', kind: 'hypothesis', title: '風（別）', request_id: 'b2' })).error);
+    await call(env, 'research_ref', { as: 'メイン', card: 'bg-2', target: '#725', request_id: 'f1' });
+    await call(env, 'research_ref', { as: 'メイン', card: 'bg-1', role: 'plan', target: 'moon-2', request_id: 'f2' });
+    const tree = (await call(env, 'research_read', { map: 'bg' })).text;
+    assert.match(tree, /- \[bg-1\][\s\S]*  - \[bg-2\] 照り返し[\s\S]*  - \[bg-3\] 風[\s\S]*  - \[bg-4\] 観測条件/);
+    const card = (await call(env, 'research_read', { card: 'bg-2' })).text;
+    assert.match(card, /道筋：\[bg-1\][^\n]* → \[bg-2\] 照り返し/); assert.match(card, /どうなれば反証：（書いていない）/); assert.match(card, /出典：#725/); assert.match(card, /並んでいる枝：[\s\S]*bg-3[\s\S]*bg-4/);
+    assert.match((await call(env, 'research')).text, /\[bg\] 黒球温度（工程グループ moon・カード 4/);
+  } finally { undo(); }
+});

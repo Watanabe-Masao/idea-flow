@@ -3,6 +3,7 @@ import type { Env } from './types.ts';
 import { errorJson, json, safeEqual } from './util.ts';
 import { addComment, answer, AnswerConflict, Blocked, pinProject, TooLong, closeThread, confirmRequest, DEFAULT_REPO, history, holdQuestion, interrupt, listTalkSeen, markTalkSeen, planView, reopenThread, syncGh } from './plan.ts';
 import { proposalStates } from './propose.ts';
+import { addRef, BODY_FIELDS, branch, CARD_KINDS, listMaps, readMap, REF_ROLES, RequestConflict } from './research.ts';
 import { REPO_RE } from './gh.ts';
 
 const isAdmin = (req: Request, env: Env) => {
@@ -18,7 +19,17 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
   if (!REPO_RE.test(repo)) return errorJson('repo は owner/name', 400);
   try {
     if (req.method === 'GET' && p === '/api/repos') return json((await env.DB.prepare('SELECT DISTINCT repo FROM plan_projects ORDER BY repo').all<{ repo: string }>()).results.map(r => r.repo));
-    if (req.method === 'GET' && p === '/api/plan') { const v = await planView(env, repo); return json({ ...v, proposals: await proposalStates(env, repo) }); }
+    // 研究マップ（段階1）：読む・枝を立てる・根拠と工程へのリンク。書く人は「渡辺さん（画面）」
+    if (req.method === 'GET' && p === '/api/research') return json({ maps: await listMaps(env, repo) });
+    if (req.method === 'GET' && p === '/api/research/map') return json({ ...(await readMap(env, repo, String(url.searchParams.get('id') ?? ''))), kinds: CARD_KINDS, fields: BODY_FIELDS, roles: REF_ROLES });
+    if (req.method === 'POST' && (p === '/api/research/branch' || p === '/api/research/ref')) {
+      const b = await req.json().catch(() => ({})) as Record<string, unknown>;
+      const by = '渡辺さん（画面）';
+      try {
+        return json(p === '/api/research/branch' ? await branch(env, repo, by, b as never) : await addRef(env, repo, by, b as never));
+      } catch (e) { if (e instanceof RequestConflict) return json({ error: e.message }, 409); throw e; }
+    }
+    if (req.method === 'GET' && p === '/api/plan') { const v = await planView(env, repo); return json({ ...v, proposals: await proposalStates(env, repo), research: await listMaps(env, repo) }); }
     if (req.method === 'GET' && p === '/api/log') return json(await history(env, repo, url.searchParams.get('target') || undefined, Math.min(100, Number(url.searchParams.get('limit')) || 30)));
     // 既読（端末をまたいで共有。読み手は今は渡辺さん一人）
     if (req.method === 'GET' && p === '/api/seen') return json(await listTalkSeen(env));

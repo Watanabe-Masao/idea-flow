@@ -496,4 +496,47 @@ for (const k of kinds) {
     assert.deepEqual(errs, []);
     await pg.close();
   });
+  test(`${k}：研究マップ（起点 → 3 つの枝 → 道筋・根拠・工程、戻ると元の位置、保存中に別のカードの下書きが残る）`, async () => {
+    const { pg, errs } = await open(b!, 390);
+    await pg.click('#t-link');
+    await pg.locator('.rs-entry [data-rs-open="bg"]').click();
+    await pg.waitForSelector('#rsv:not([hidden])');
+    let t = await pg.locator('#rsv').innerText();
+    assert.match(t, /研究：黒球温度[\s\S]*高い太陽の下で、なぜ高めに推定する？[\s\S]*この先の枝\s*3[\s\S]*照り返し[\s\S]*風[\s\S]*観測条件/);
+    assert.match(t, /工程[\s\S]*moon-2/);
+    await pg.locator('#rsv .rs-list [data-rc="bg-2"]').click();
+    t = await pg.locator('#rsv').innerText();
+    assert.match(t, /高い太陽の下で、なぜ高めに推定する？\s*›\s*照り返し/, '道筋');
+    assert.match(t, /仮説・[\s\S]*説明\s*地面の照り返し/); assert.match(t, /どうなれば反証\s*書いていない/); assert.match(t, /並んでいる枝\s*2/); assert.match(t, /出典[\s\S]*#645/);
+    assert.match(await pg.evaluate(() => location.hash), /^#research\/bg\/bg-2$/);
+    // 保存中に別のカードへ移っても、そちらの下書きが残る。戻ると A の結果（新しい枝）がある
+    await pg.locator('#rsv [data-rform="branch"]').click();
+    await pg.selectOption('#rsKind', 'verify');
+    await pg.fill('#rsF_criteria', '総合指標が良くなる');
+    const tA = `R3 を試す ${Date.now()}`, tB = `地面の種類 ${Date.now()}`;
+    await pg.fill('#rsTitle', tA);
+    let release!: () => void; const gate = new Promise<void>((r) => (release = r));
+    await pg.route('**/api/research/branch*', async (r) => { await gate; await r.continue(); });
+    await pg.click('#rsSend');
+    await pg.click('#rsBack');
+    await pg.locator('#rsv .rs-list [data-rc="bg-4"]').click();
+    await pg.locator('#rsv [data-rform="branch"]').click();
+    await pg.selectOption('#rsKind', 'survey');
+    await pg.fill('#rsTitle', tB);
+    release();
+    await pg.waitForFunction(() => /枝を足しました/.test(document.querySelector('#msg')?.textContent ?? ''));
+    await pg.unroute('**/api/research/branch*');
+    assert.equal(await pg.locator('#rsTitle').inputValue(), tB, 'B の下書きは消えない');
+    await pg.click('#rsBack');
+    await pg.waitForFunction(() => /なぜ高めに推定/.test(document.querySelector('#rsv .rs-card h2')?.textContent ?? ''));
+    await pg.locator('#rsv .rs-list [data-rc="bg-2"]').click();
+    await pg.waitForFunction(() => /照り返し/.test(document.querySelector('#rsv .rs-card h2')?.textContent ?? ''));
+    assert.match(await pg.locator('#rsv').innerText(), new RegExp(`この先の枝\\s*1[\\s\\S]*${tA}[\\s\\S]*検証`), 'A の保存結果がある');
+    // 工程へ戻る
+    await pg.click('#rsBack');
+    await pg.locator('#rsv [data-ritem="moon-2"]').click();
+    assert.ok(await pg.locator('#sheet').isVisible());
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
 }
