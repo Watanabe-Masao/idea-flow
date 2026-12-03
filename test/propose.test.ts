@@ -49,7 +49,10 @@ test('起案 → 承認 → 反映。承認前・承認でない答え・二度�
   await applyProposal(env, REPO, 'メイン', r.id);
   assert.equal((await getItem(env, REPO, inb.id))!.project, 'moon');
   assert.match(String((await history(env, REPO, 'item:' + inb.id))[0].note), /提案 Q\d+ を反映（承認：渡辺さん）/);
-  await assert.rejects(applyProposal(env, REPO, 'メイン', r.id), /もう反映/);
+  // 送り直しは二重に書かず、反映済みとして返す（rel-1）
+  const again = await applyProposal(env, REPO, 'メイン', r.id);
+  assert.equal(again.replayed, true);
+  assert.equal((await history(env, REPO, 'item:' + inb.id)).filter(h => /提案 Q\d+ を反映/.test(String(h.note))).length, 1, '履歴も一度だけ');
   // 承認のあとに工程が動く
   const r2 = await propose(env, REPO, 'メイン', '月の工程のあとに 1日の画面', [{ op: 'project', id: 'ui', patch: { after: ['moon'] } }]);
   await answer(env, REPO, r2.id, '承認する');
@@ -126,9 +129,59 @@ test('反映の途中で断られたら「反映に失敗」と理由・何件�
   await addItem(env, REPO, 'メイン', 'moon', { id: 'a', t: '素材を集める' });
   const r = await propose(env, REPO, 'メイン', '二つ', [{ op: 'set', id: 'a', patch: { prio: 'high' } }, { op: 'set', id: 'a', patch: { s: 'doing' } }]);
   await answer(env, REPO, r.id, '承認する');
-  await assert.rejects(applyProposal(env, REPO, 'メイン', r.id), /反映に失敗：2 件のうち 1 件を書いたところで止まった：.*着手条件「予算」/);
+  await assert.rejects(applyProposal(env, REPO, 'メイン', r.id), /反映に失敗：2 件のうち 2 件目で止まった：.*着手条件「予算」.*書いた 1 件は元に戻した/);
   const st = (await proposalStates(env, REPO)).find(x => x.id === r.id)!;
-  assert.equal(st.state, 'failed'); assert.match(String(st.note), /1 件を書いたところ/);
+  assert.equal(st.state, 'failed'); assert.match(String(st.note), /2 件目で止まった/);
+  assert.equal((await getItem(env, REPO, 'a'))!.prio, undefined, '1 件目（優先度）も戻っている');
+});
+
+test('反映は全件そろうか何もしないか（rel-1）：足した項目・変えた項目・プロジェクトを、途中で失敗したら全部元に戻す。ほかの人がその間に書いた行には触れない', async () => {
+  const env = await setup();
+  await setProject(env, REPO, 'メイン', 'moon', { entry: [['予算', 'todo']] });
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'a', t: '素材を集める' });
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'b', t: '絵を描く', note: '前から' });
+  const before = await planView(env, REPO, { sync: false });
+  const r = await propose(env, REPO, 'メイン', '三つと失敗', [
+    { op: 'add', project: 'moon', item: { id: 'c', t: '新しい工程' } },
+    { op: 'set', id: 'a', patch: { prio: 'high', note: '書き換え' } },
+    { op: 'project', id: 'ui', patch: { after: ['moon'] } },
+    { op: 'set', id: 'a', patch: { s: 'doing' } }, // 着手条件で断られる
+  ]);
+  await answer(env, REPO, r.id, '承認する');
+  // 反映の途中で、ほかのスレッドが b を書く（この行は戻さない）
+  const raw = (env as { DB: { prepare: (q: string) => { bind: (...a: unknown[]) => { run: () => Promise<unknown> } } } }).DB;
+  const orig = raw.prepare; let hooked = false;
+  raw.prepare = (q: string) => {
+    const st = orig(q);
+    if (!hooked && /INSERT INTO plan_items/.test(q)) { hooked = true; const b0 = st.bind; st.bind = (...a: unknown[]) => { const bs = b0.apply(st, a); const r0 = bs.run; bs.run = async () => { const x = await r0.apply(bs); await orig("UPDATE plan_items SET data = json_set(data, '$.note', 'ほかが書いた'), updated_by = '調査', updated_at = ? WHERE repo = ? AND id = 'b'").bind(new Date().toISOString(), REPO).run(); return x; }; return bs; }; }
+    return st;
+  };
+  await assert.rejects(applyProposal(env, REPO, 'メイン', r.id), /4 件のうち 4 件目で止まった.*書いた 3 件は元に戻した/);
+  raw.prepare = orig;
+  assert.equal(await getItem(env, REPO, 'c'), null, '足した項目は消えている');
+  const a = (await getItem(env, REPO, 'a'))!; assert.equal(a.prio, undefined); assert.equal(a.note, undefined);
+  assert.equal((await planView(env, REPO, { sync: false })).projects.find(p => p.id === 'ui')!.after, before.projects.find(p => p.id === 'ui')!.after);
+  assert.equal((await getItem(env, REPO, 'b'))!.note, 'ほかが書いた', 'ほかの人の書き込みは残る');
+  assert.match(String((await history(env, REPO, 'question:' + r.id))[0].note), /反映をやめて元に戻した/);
+  // 直して出し直せば、反映できる（印は残っていない）
+  await setProject(env, REPO, 'メイン', 'moon', { entry: [['予算', 'done']] });
+  const r2 = await propose(env, REPO, 'メイン', '出し直し', [{ op: 'set', id: 'a', patch: { s: 'doing' } }]);
+  await answer(env, REPO, r2.id, '承認する');
+  assert.equal((await applyProposal(env, REPO, 'メイン', r2.id)).replayed, false);
+});
+
+test('同じ提案を同時に二度反映しない（rel-1）：反映中の印があれば断る。5 分たった印は切れている', async () => {
+  const env = await setup();
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'a', t: '素材を集める' });
+  const r = await propose(env, REPO, 'メイン', '一つ', [{ op: 'set', id: 'a', patch: { prio: 'high' } }]);
+  await answer(env, REPO, r.id, '承認する');
+  const DB = (env as { DB: { prepare: (q: string) => { bind: (...a: unknown[]) => { run: () => Promise<unknown> } } } }).DB;
+  await DB.prepare('UPDATE plan_questions SET applying_at = ? WHERE id = ?').bind(new Date().toISOString(), r.id).run();
+  await assert.rejects(applyProposal(env, REPO, 'メイン', r.id), /ほかで反映中/);
+  assert.equal((await getItem(env, REPO, 'a'))!.prio, undefined);
+  await DB.prepare('UPDATE plan_questions SET applying_at = ? WHERE id = ?').bind(new Date(Date.now() - 6 * 60e3).toISOString(), r.id).run();
+  await applyProposal(env, REPO, 'メイン', r.id);
+  assert.equal((await getItem(env, REPO, 'a'))!.prio, 'high');
 });
 
 test('段階はプロジェクトでなく項目に：プロジェクトを消す（drop_project）は、項目と after が残っていれば断り、消した中身は履歴に残る', async () => {

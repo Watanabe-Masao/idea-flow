@@ -2,7 +2,7 @@
 // 工程を変える前に、変える中身（changes）を手元で重ねて「変える前と後」を同じ決め方（derive）で比べ、差を出す。
 // 渡辺さんは差を見て承認する（承認依頼の質問に change として持つ。新しい表は作らない）。反映はメインが承認のあとで。
 import type { Env } from './types.ts';
-import { addItem, answer, ask, removeProject, checkItem, derive, effective, ghMap, INBOX, isMain, ITEM_FIELDS, jstToday, loadPlan, log, numsOf, setItem, setProject, PROJECT_STATES, type Item, type Project } from './plan.ts';
+import { addItem, answer, ask, removeProject, checkItem, derive, effective, ghMap, INBOX, isMain, ITEM_FIELDS, jstToday, loadPlan, log, logStmt, numsOf, setItem, setProject, PROJECT_STATES, type Item, type Project } from './plan.ts';
 import { nowIso } from './util.ts';
 
 export type Change =
@@ -184,7 +184,8 @@ export async function applyProposal(env: Env, repo: string, as: string, id: numb
     await env.DB.prepare('UPDATE plan_questions SET seen_at = ? WHERE repo = ? AND id = ?').bind(nowIso(), repo, id).run();
     q = (await env.DB.prepare('SELECT * FROM plan_questions WHERE repo = ? AND id = ?').bind(repo, id).first<Record<string, string | null>>())!;
   }
-  if (q.applied_at) throw new Error(`Q${id} はもう反映しています（${q.applied_at.slice(0, 16)}）`);
+  // 送り直し（反映したのに結果が分からず、もう一度呼んだ）：二重に書かず、反映済みとして返す
+  if (q.applied_at) return { changes: (JSON.parse(q.change!) as { changes: Change[] }).changes.length, replayed: true, at: q.applied_at };
   if (!q.answered_at) throw new Error(`Q${id} はまだ承認されていません`);
   if (!/^承認/.test(String(q.answer))) throw new Error(`Q${id} の答えは「${q.answer}」。承認ではないので反映しません`);
   const { changes, diff } = JSON.parse(q.change!) as { changes: Change[]; diff: [string, string[]][] };
@@ -193,22 +194,65 @@ export async function applyProposal(env: Env, repo: string, as: string, id: numb
   const norm = (x: unknown) => JSON.stringify(x).replace(/（(あと \d+ 日|今日|過ぎている)）/g, '');
   if (norm(now.sections) !== norm(diff)) throw new Error(`承認のあとに工程が動いて、影響が変わりました。反映していません。今の影響で出し直してください（action="propose"）\n${now.text}`);
   const note = `提案 Q${id} を反映（承認：${q.answered_by ?? '渡辺さん'}）`;
+  // 反映中の印を取る（同じ提案を同時に二度反映しない）。取れなければ、反映済みか、ほかで反映中
+  const start = nowIso();
+  const claim = await env.DB.prepare('UPDATE plan_questions SET applying_at = ? WHERE repo = ? AND id = ? AND applied_at IS NULL AND (applying_at IS NULL OR applying_at < ?)')
+    .bind(start, repo, id, new Date(Date.now() - 5 * 60e3).toISOString()).run();
+  if (!claim.meta.changes) {
+    const now2 = await env.DB.prepare('SELECT applied_at FROM plan_questions WHERE repo = ? AND id = ?').bind(repo, id).first<{ applied_at: string | null }>();
+    if (now2?.applied_at) return { changes: changes.length, replayed: true, at: now2.applied_at };
+    throw new Error(`Q${id} はほかで反映中です。少し待ってから結果を確かめてください（action="questions"）`);
+  }
+  // 全件そろって書くか、何も書かないか：書く前の工程を控え、途中で失敗したら、この反映で書いた分を元に戻す
+  const snap = await planSnapshot(env, repo);
   let done = 0;
   try {
     for (const c of changes) {
       if (c.op === 'set') await setItem(env, repo, as, c.id, c.patch, note);
       else if (c.op === 'add') await addItem(env, repo, as, c.project, c.item, note);
       else if (c.op === 'drop_project') await removeProject(env, repo, as, c.id, `${c.why}（${note}）`);
-    else await setProject(env, repo, as, c.id, c.patch, note);
+      else await setProject(env, repo, as, c.id, c.patch, note);
       done++;
     }
   } catch (e) {
-    // 途中で断られたら、何件目まで書いたかと理由を残す（画面に「反映に失敗」と出る）
-    const why = `${changes.length} 件のうち ${done} 件を書いたところで止まった：${(e as Error).message}`;
-    await env.DB.prepare('UPDATE plan_questions SET apply_error = ? WHERE repo = ? AND id = ?').bind(why.slice(0, 2000), repo, id).run();
+    const undone = await restorePlan(env, repo, as, snap, start, changes);
+    const why = `${changes.length} 件のうち ${done + 1} 件目で止まった：${(e as Error).message}。書いた ${done} 件は元に戻した（${undone} 行）。工程は反映の前のまま`;
+    await env.DB.batch([
+      env.DB.prepare('UPDATE plan_questions SET apply_error = ?, applying_at = NULL WHERE repo = ? AND id = ?').bind(why.slice(0, 2000), repo, id),
+      logStmt(env, repo, as, 'question:' + id, null, { applied: false, undone }, `反映をやめて元に戻した：${(e as Error).message}`.slice(0, 500)),
+    ]);
     throw new Error(`反映に失敗：${why}`);
   }
-  await env.DB.prepare('UPDATE plan_questions SET applied_at = ?, apply_error = NULL WHERE repo = ? AND id = ?').bind(nowIso(), repo, id).run();
-  await log(env, repo, as, 'question:' + id, null, { applied: true }, note);
-  return { changes: changes.length };
+  await env.DB.batch([
+    env.DB.prepare('UPDATE plan_questions SET applied_at = ?, apply_error = NULL, applying_at = NULL WHERE repo = ? AND id = ?').bind(nowIso(), repo, id),
+    logStmt(env, repo, as, 'question:' + id, null, { applied: true }, note),
+  ]);
+  return { changes: changes.length, replayed: false };
+}
+
+type Row = Record<string, unknown>;
+/** 工程（プロジェクトと項目）の行をそのまま控える */
+async function planSnapshot(env: Env, repo: string) {
+  const items = (await env.DB.prepare('SELECT * FROM plan_items WHERE repo = ?').bind(repo).all<Row>()).results;
+  const projects = (await env.DB.prepare('SELECT * FROM plan_projects WHERE repo = ?').bind(repo).all<Row>()).results;
+  return { items: new Map(items.map(r => [String(r.id), r])), projects: new Map(projects.map(r => [String(r.id), r])) };
+}
+/** この反映で書いた行だけを、控えた状態に戻す（一括）。ほかの人が同じ間に書いた行には触れない：
+ *  変わった行のうち、この反映の書き手（as）が反映を始めてから書いたもの。この反映で消したプロジェクトは戻す。新しくできた行は消す */
+async function restorePlan(env: Env, repo: string, as: string, snap: Awaited<ReturnType<typeof planSnapshot>>, start: string, changes: Change[]) {
+  const now = await planSnapshot(env, repo);
+  const ours = (r: Row) => String(r.updated_by) === as && String(r.updated_at) >= start;
+  const dropped = new Set(changes.filter(c => c.op === 'drop_project').map(c => (c as { id: string }).id));
+  const stmts: D1PreparedStatement[] = [];
+  const upsert = (table: string, r: Row) => { const ks = Object.keys(r); return env.DB.prepare(`INSERT INTO ${table} (${ks.join(', ')}) VALUES (${ks.map(() => '?').join(',')}) ON CONFLICT(repo, id) DO UPDATE SET ${ks.filter(k => k !== 'repo' && k !== 'id').map(k => `${k}=excluded.${k}`).join(', ')}`).bind(...ks.map(k => r[k] as never)); };
+  for (const [table, before, after] of [['plan_items', snap.items, now.items], ['plan_projects', snap.projects, now.projects]] as const) {
+    for (const [id, r] of after) {
+      const was = before.get(id);
+      if (!was) { if (ours(r)) stmts.push(env.DB.prepare(`DELETE FROM ${table} WHERE repo = ? AND id = ?`).bind(repo, id)); }
+      else if (JSON.stringify(was) !== JSON.stringify(r) && ours(r)) stmts.push(upsert(table, was));
+    }
+    for (const [id, r] of before) if (!after.has(id) && (table === 'plan_items' || dropped.has(id))) stmts.push(upsert(table, r));
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+  return stmts.length;
 }
