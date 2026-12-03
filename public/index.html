@@ -1752,6 +1752,21 @@ function qaList() {
  ${LAYERS.map((L, i) => { const ids = Object.entries(QA).filter(([, q]) => q.layer === L.id); return `<div class="grp"><h2><span class="pill p-plan">${i === 0 ? "第0層" : "第1層"}</span>${L.name}</h2><p>効く範囲：${L.scope}${i === 0 ? "（下のすべての層が受け継ぐ）" : "（全体の項目も掛かる）"}</p><div class="list">${ids.map(([id, q]) => row(id, q)).join("") || "<p class='mute'>まだ無い</p>"}</div></div>`; }).join("")}
  <div class="note">次の層（作品ごと・機能ごと）は、たとえば「コールドムーン」「予報の当たり方」のように第1層の下に置き、そこだけの基準（ページごとの秒など）を持たせる想定。上の層と食い違うときは、上の層を直してから下の層を作る。</div>`;
  document.querySelectorAll("[data-qa]").forEach((b) => b.onclick = () => openQA(b.dataset.qa));
+ const tk = document.createElement("div"); tk.className = "grp"; tk.id = "tokens"; document.getElementById("v-qa").appendChild(tk); tokens();
+}
+// コネクタの合言葉（rel-2）：役割つきで出す・取り消す。出した合言葉は一度だけ見せる（あとから見られない）
+async function tokens(shown) {
+ const el = document.getElementById("tokens"); if (!el) return;
+ let d; try { d = await api("/api/tokens"); } catch (e) { el.innerHTML = `<h2>コネクタの合言葉</h2><p class="mute">読めませんでした：${esc(e.message)}</p>`; return; }
+ const live = d.tokens.filter((t) => !t.revoked_at);
+ el.innerHTML = `<h2>コネクタの合言葉</h2>
+ <p class="mute" style="margin:0 0 8px">AI が名乗る名前（as）とは別に、どの合言葉で入ったかで、できることが決まる。メイン用・作業スレッド用（メインの名前では書けない）・読むだけ。${d.legacy ? "今の共有の合言葉はメインとして使える（移行が済んだら外す）。" : ""}</p>
+ ${shown ? `<div class="box" role="status"><h4>出した合言葉（この画面を閉じると、もう見られません）</h4><p style="word-break:break-all;margin:4px 0"><code id="tkUrl">${esc(location.origin + "/mcp/" + shown.token)}</code></p><button id="tkCopy">コネクタの URL を写す</button></div>` : ""}
+ <div class="list">${live.length ? live.map((t) => `<div class="item"><div class="row"><span><b>${esc(t.label)}</b> <span class="pill p-plan">${esc(d.roles[t.role] || t.role)}</span></span><button class="link" data-revoke="${t.id}" aria-label="${esc(t.label)} を取り消す">取り消す</button></div><small class="mute">${t.repos ? esc(t.repos.join("・")) : "すべてのリポジトリ"} ・ 出した ${esc(String(t.created_at).slice(0, 10))}${t.last_used_at ? ` ・ 最後に使った ${esc(String(t.last_used_at).slice(0, 16).replace("T", " "))} UTC` : " ・ まだ使っていない"}</small></div>`).join("") : `<p class="mute">まだ出していません</p>`}</div>
+ <form id="tkForm" class="box"><h4>合言葉を出す</h4><label>名前 <input id="tkLabel" maxlength="60" placeholder="例：Claude 作業スレッド" required></label> <label>役割 <select id="tkRole">${Object.entries(d.roles).map(([k, v]) => `<option value="${k}"${k === "worker" ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></label> <label><input type="checkbox" id="tkRepo" checked> このリポジトリ（${esc(REPO)}）だけ</label> <button>出す</button></form>`;
+ const cp = document.getElementById("tkCopy"); if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(document.getElementById("tkUrl").textContent); $("#msg").textContent = "写しました"; } catch { $("#msg").textContent = "写せませんでした。長押しで選んでください"; } };
+ document.getElementById("tkForm").onsubmit = async (ev) => { ev.preventDefault(); try { const r = await post("/api/tokens", { label: $("#tkLabel").value, role: $("#tkRole").value, repos: $("#tkRepo").checked ? [REPO] : null }); tokens(r); } catch (e) { $("#msg").textContent = e.message; } };
+ el.querySelectorAll("[data-revoke]").forEach((b) => b.onclick = async () => { if (!confirm("この合言葉を取り消しますか？使っているコネクタは入れなくなります")) return; try { await post("/api/tokens/revoke", { id: b.dataset.revoke }); tokens(); $("#msg").textContent = "取り消しました"; } catch (e) { $("#msg").textContent = e.message; } });
 }
 
 /* 下のカード */

@@ -274,7 +274,7 @@ export async function syncGh(env: Env, repo: string, force = false) {
 // ---- 書く（すべて履歴に残す） ----
 
 export const logStmt = (env: Env, repo: string, by: string, target: string, before: unknown, after: unknown, note?: string) =>
-  env.DB.prepare('INSERT INTO plan_log (repo, at, by, target, before, after, note) VALUES (?,?,?,?,?,?,?)').bind(repo, nowIso(), by, target, before == null ? null : JSON.stringify(before), after == null ? null : JSON.stringify(after), note ?? null);
+  env.DB.prepare('INSERT INTO plan_log (repo, at, by, target, before, after, note, actor) VALUES (?,?,?,?,?,?,?,?)').bind(repo, nowIso(), by, target, before == null ? null : JSON.stringify(before), after == null ? null : JSON.stringify(after), note ?? null, env.AUTH?.label ?? null);
 export async function log(env: Env, repo: string, by: string, target: string, before: unknown, after: unknown, note?: string) {
   await logStmt(env, repo, by, target, before, after, note).run();
 }
@@ -505,7 +505,7 @@ export async function importPlan(env: Env, repo: string, as: string, body: { pro
 
 export async function history(env: Env, repo: string, target?: string, limit = 20) {
   const q = target ? env.DB.prepare('SELECT * FROM plan_log WHERE repo = ? AND target = ? ORDER BY id DESC LIMIT ?').bind(repo, target, limit) : env.DB.prepare('SELECT * FROM plan_log WHERE repo = ? ORDER BY id DESC LIMIT ?').bind(repo, limit);
-  return (await q.all<{ id: number; at: string; by: string; target: string; before: string | null; after: string | null; note: string | null }>()).results;
+  return (await q.all<{ id: number; at: string; by: string; target: string; before: string | null; after: string | null; note: string | null; actor: string | null }>()).results;
 }
 
 // ---- 差し込み（作業の合間に入る話）と中断 ----
