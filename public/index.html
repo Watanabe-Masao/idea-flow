@@ -699,12 +699,13 @@ function drawResearch(top) {
     const r = form === "branch" ? await post("/api/research/branch", { parent: card, kind: sent.rsKind, title: sent.rsTitle, ...Object.fromEntries(Object.entries(sent).filter(([k]) => k.startsWith("rsF_")).map(([k, v]) => [k.slice(4), v])), request_id: rid })
      : await post("/api/research/ref", { card, role: sent.rsRole, target: sent.rsTarget, note: sent.rsNote, request_id: rid });
     try { if (localStorage.getItem(key) === stored || !localStorage.getItem(key)) localStorage.removeItem(key); sessionStorage.removeItem(rk); } catch {}
-    $("#msg").textContent = form === "branch" ? `枝を足しました（${r.card}）${r.replayed ? "。同じ送り直しなので増やしていません" : ""}` : "つなぎました";
     if (RMAP && RMAP.map.id === map && RCARD === card) { RFORM = null; await openResearch(map, form === "branch" ? r.card : card, false); }
     else if (RMAP && RMAP.map.id === map) {
      // 別のカードへ移っていたら、画面は動かさず中身だけ新しくする（開いている下書きは触らない）
      try { const m = escAll(await api(`/api/research/map?repo=${encodeURIComponent(REPO)}&id=${encodeURIComponent(map)}`)); if (RMAP && RMAP.map.id === map) { RMAP = m; if (!RFORM) drawResearch(false); } } catch {}
     }
+    // 知らせは、画面のデータが新しくなってから出す
+    $("#msg").textContent = form === "branch" ? `枝を足しました（${r.card}）${r.replayed ? "。同じ送り直しなので増やしていません" : ""}` : "つなぎました";
    } catch (err) { const m = String(err.message || err); $("#msg").textContent = m; }
    finally { if (document.body.contains(btn)) btn.disabled = false; }
   };
