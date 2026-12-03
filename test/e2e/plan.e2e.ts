@@ -633,6 +633,18 @@ for (const k of kinds) {
     await pg.close();
   });
 
+  test(`${k}：共有 URL のカードが見つからないときは、全体図を開いて知らせる`, async () => {
+    const pg = await b!.newPage({ viewport: { width: 390, height: 844 } }), errs: string[] = [];
+    pg.on('pageerror', e => errs.push(String(e)));
+    await pg.goto(URL0 + '#research/bg/bg-999');
+    await pg.waitForSelector('#gate:not([hidden])'); await pg.fill('#tok', 'adm'); await pg.click('#saveTok');
+    await pg.waitForSelector('#rsv .rs-map');
+    assert.match(await pg.locator('#msg').textContent() ?? '', /カード bg-999 はこのマップにありません/);
+    assert.equal(await pg.evaluate(() => location.hash), '#research/bg');
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
   test(`${k}：関係：人が確かめた出典（誰が・いつ・何を）と、留保の効く部分・検証の続き。作業の状態は版を増やさない`, async () => {
     const { pg, errs } = await openAt(b!, '#research/bk/bk-17');
     await pg.locator('#rsv [data-rform="ref"]').click();
@@ -777,6 +789,9 @@ for (const k of kinds) {
     await pg.locator('#rsv .rs-map button.rs-node[data-rsel="bg-6"]').click();
     assert.equal(await pg.locator('#rsv .rs-map button.rs-node.rel').count(), 2);
     assert.match(await pg.locator('#rsv .rs-selp').innerText(), /これを支持の根拠に：照り返し[\s\S]*これを留保に：R3 の改善は肩代わり/);
+    // 同じ相手との関係が2本でも、両方出る（上書きしない）
+    assert.match(await pg.locator('#rsv .rs-selp').innerText(), /これを留保に：照り返し/);
+    assert.match(await pg.locator('#rsv [data-rbr="bg-2"] .rs-rl').innerText(), /これを支持の根拠に・これを留保に/);
     // 先の仮説を選んで開く。道筋は 起点 › 照り返し › 検証 › 仮説
     await pg.locator('#rsv .rs-map button.rs-node[data-rsel="bg-7"]').click();
     const y = await pg.evaluate(() => document.getElementById('rsBody')!.scrollTop);
