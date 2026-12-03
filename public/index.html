@@ -2,17 +2,16 @@
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>idea-flow 工程表</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#f4f5f2" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#101613" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F6F3EC" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171D19" media="(prefers-color-scheme: dark)">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="工程表">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
 <style>
 /* idea-flow：工程表（2026-12-01 に地図から置き換えた）。データは D1（コネクタで Claude が書く）、状態は GitHub の PR からも決まる。
    時系列（ガント）→ 工程を押すと下のカード（待っている相手・前提・品質確認）→ 品質項目の正本と、それを使った工程。 */
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;overflow-x:clip}
 .wrap{max-width:1180px;margin:0 auto;padding-block:20px 120px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 h1{font-size:clamp(26px,5vw,34px);line-height:1.2;margin:2px 0 4px}
 .asof{color:var(--mute);font-size:13px}
@@ -265,10 +264,10 @@ select{font:inherit;font-size:14px;min-height:44px;padding:0 8px;border:1px soli
    ===================================================================== */
 /* 1) 決まり */
 :root{
- --bg:#f4f5f2;--card:#fff;--ink:#1c2b26;--mute:#66736e;--rule:#e3e7e2;--soft:#eef1ed;
- --accent:#2f6b55;--accent-soft:#e4efe9;--onfill:#fff;
+ --bg:#F6F3EC;--card:#FBFAF6;--ink:#232621;--mute:#5C5F56;--rule:#DDD8CC;--soft:#EFEBE2;
+ --accent:#254638;--accent-soft:#E3EAE3;--onfill:#FFFDF8;--cover:#254638;--cover-ink:#FFFDF8;--cover-mute:#C8D6CC;
  --doing:#3b7a62;--doing-soft:#e2efe8;--done:#8fa39a;--done-soft:#eaefec;--plan:#9aa8a1;--plan-bar:#c9d2cc;
- --judge:#b5793a;--judge-soft:#f8eedf;--wait:#6f739f;--wait-soft:#ebebf4;--review:#4a7896;--review-soft:#e5eef4;
+ --judge:#744619;--judge-soft:#F4E5D0;--wait:#6f739f;--wait-soft:#ebebf4;--review:#4a7896;--review-soft:#e5eef4;
  --danger:#b4483c;--danger-soft:#f7e6e3;--today:var(--accent);--line:var(--accent);--me:#dcebe2;--me-ink:#1c2b26;
  --r-sm:10px;--r-md:14px;--r-lg:20px;--r-xl:24px;--r-pill:999px;
  --sh-1:0 1px 2px rgba(28,43,38,.05),0 6px 18px rgba(28,43,38,.06);--sh-2:0 14px 44px rgba(28,43,38,.18);
@@ -276,17 +275,17 @@ select{font:inherit;font-size:14px;min-height:44px;padding:0 8px;border:1px soli
  --fs-xs:11.5px;--fs-sm:13px;--fs-md:15px;--fs-lg:17px;--fs-xl:28px;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
- --bg:#101613;--card:#171f1b;--ink:#e4eae6;--mute:#93a19a;--rule:#26302b;--soft:#1c2520;
- --accent:#6fb596;--accent-soft:#1e3129;--onfill:#0f1512;
+ --bg:#171D19;--card:#1D2420;--ink:#EEEAE0;--mute:#AFB6AA;--rule:#2C3530;--soft:#212924;
+ --accent:#B0CDB8;--accent-soft:#25342C;--onfill:#1B352A;--cover:#B0CDB8;--cover-ink:#1B352A;--cover-mute:#35503F;
  --doing:#5fa788;--doing-soft:#1d3028;--done:#5e7268;--done-soft:#1f2925;--plan:#6f7d76;--plan-bar:#33403a;
- --judge:#d9a35f;--judge-soft:#33281a;--wait:#a2a6d8;--wait-soft:#24263a;--review:#7fabc8;--review-soft:#1c2a33;
+ --judge:#F4C98E;--judge-soft:#37291D;--wait:#a2a6d8;--wait-soft:#24263a;--review:#7fabc8;--review-soft:#1c2a33;
  --danger:#e0806f;--danger-soft:#3a201c;--me:#24402f;--me-ink:#e4eae6;
  --sh-1:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.25);--sh-2:0 14px 44px rgba(0,0,0,.5);color-scheme:dark}}
 :root[data-theme="dark"]{
- --bg:#101613;--card:#171f1b;--ink:#e4eae6;--mute:#93a19a;--rule:#26302b;--soft:#1c2520;
- --accent:#6fb596;--accent-soft:#1e3129;--onfill:#0f1512;
+ --bg:#171D19;--card:#1D2420;--ink:#EEEAE0;--mute:#AFB6AA;--rule:#2C3530;--soft:#212924;
+ --accent:#B0CDB8;--accent-soft:#25342C;--onfill:#1B352A;--cover:#B0CDB8;--cover-ink:#1B352A;--cover-mute:#35503F;
  --doing:#5fa788;--doing-soft:#1d3028;--done:#5e7268;--done-soft:#1f2925;--plan:#6f7d76;--plan-bar:#33403a;
- --judge:#d9a35f;--judge-soft:#33281a;--wait:#a2a6d8;--wait-soft:#24263a;--review:#7fabc8;--review-soft:#1c2a33;
+ --judge:#F4C98E;--judge-soft:#37291D;--wait:#a2a6d8;--wait-soft:#24263a;--review:#7fabc8;--review-soft:#1c2a33;
  --danger:#e0806f;--danger-soft:#3a201c;--me:#24402f;--me-ink:#e4eae6;
  --sh-1:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.25);--sh-2:0 14px 44px rgba(0,0,0,.5);color-scheme:dark}
 
@@ -473,6 +472,24 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .rm-goals .g-t{flex:1}.g-ref{font-size:12px;white-space:nowrap}.g-ref .gl{margin-right:4px}
 .box.blk{border-left:3px solid var(--rule)}.box.blk.me{border-left-color:var(--judge);background:var(--judge-bg,transparent)}.box.blk ul{margin:0;padding-left:18px}.box.blk li{margin:4px 0}.box.blk li .mute{display:block;font-size:13px}
 #room .m.focus .bb{outline:2px solid var(--accent);outline-offset:2px}
+/* ホーム（H01・V01）：紙面の見出し・表紙・罫線の一覧 */
+.top #h1{font-size:22px;color:var(--accent);letter-spacing:0}
+.hhead{padding:6px 2px 4px}.hhead .hdate{margin:0;color:var(--mute);font-size:13px;font-weight:600}
+.htitle{font-size:34px;line-height:1.15;margin:2px 0 6px;letter-spacing:.01em}
+.hsum{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 12px;font-size:13px;color:var(--mute)}.hsum a{color:var(--mute);text-decoration:none}.hsum b{color:var(--ink);font-variant-numeric:tabular-nums;margin-left:2px}
+.covers{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -16px 8px;padding:0 16px 4px;scrollbar-width:none}.covers::-webkit-scrollbar{display:none}
+.cover.actmain,.cover.empty{flex:0 0 100%;scroll-snap-align:center;background:var(--cover);color:var(--cover-ink);border-radius:12px;padding:18px 18px 16px;gap:6px;min-height:150px;position:relative;overflow:hidden}
+.covers .cover:only-child{flex-basis:100%}.covers:has(.cover + .cover) .cover{flex-basis:88%}
+.cover::after{content:"";position:absolute;right:-70px;top:-80px;width:230px;height:230px;border-radius:50%;border:1px solid color-mix(in srgb,var(--cover-ink) 16%,transparent);box-shadow:0 0 0 14px transparent,0 0 0 15px color-mix(in srgb,var(--cover-ink) 10%,transparent),0 0 0 30px transparent,0 0 0 31px color-mix(in srgb,var(--cover-ink) 7%,transparent);pointer-events:none}
+.cv-k{font-size:12px;color:var(--cover-mute);font-weight:600;display:flex;justify-content:space-between;width:100%}.cv-k i{font-style:normal;font-variant-numeric:tabular-nums}
+.cv-t{font-size:20px;line-height:1.35;font-weight:700;color:var(--cover-ink);overflow-wrap:anywhere}
+.cv-s{font-size:12.5px;color:var(--cover-mute)!important}
+.cv-go{margin-top:8px;display:flex;justify-content:space-between;width:100%;font-size:14px;font-weight:700;border-top:1px solid color-mix(in srgb,var(--cover-ink) 22%,transparent);padding-top:10px}
+.hs{font-size:20px;border-bottom:1px solid var(--ink);padding-bottom:6px;margin-top:26px}
+.act{background:transparent!important;border:0!important;border-bottom:1px solid var(--rule)!important;border-radius:0!important;box-shadow:none!important;margin:0!important}
+.act .actmain{padding:12px 2px}.act .actmain b{font-size:15px;font-weight:600}
+.ah{font-size:12.5px;color:var(--mute);margin:14px 2px 2px;font-weight:700}
+@media (prefers-reduced-motion:reduce){.covers{scroll-behavior:auto}}
 .rm-entry-h{margin:2px 0 4px;font-size:12px;color:var(--mute);font-weight:700}.rm-block{color:var(--judge)}
 .rm-goals .g-done{color:var(--mute)}.rm-goals .g-done > span:first-child{color:var(--done)}.rm-goals .g-doing{font-weight:700}.rm-goals .g-doing > span:first-child{color:var(--doing)}
 .rm-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12.5px;margin:4px 0 6px}
@@ -499,7 +516,7 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 
 <div class="wrap">
  <header class="top">
-  <h1 id="h1">トーク</h1>
+  <h1 id="h1">Idea Flow</h1>
   <span class="topr"><button class="syncb" id="sync" aria-label="読み直す" title="読み直す">↻</button><select id="repo" aria-label="リポジトリ"></select></span>
  </header>
  <div class="card gate" id="gate" hidden><label for="tok" class="mute">合言葉（ADMIN_TOKEN）</label><input id="tok" type="password" autocomplete="current-password"><button id="saveTok">使う</button></div>
@@ -728,12 +745,12 @@ function model(v) {
  const tOf = (id) => threads.find((t) => t.kind === "group" && t.items.some((x) => x.id === id)) || threads[0];
  // 対応一覧。kind: q=未回答, reply=返事待ち（ここまで質問・依頼の状態）, judge=判断待ち, ball=渡辺さんの番（ここから工程の状態）
  const acts = [];
- (v.questions || []).filter((q) => !q.answered_at).forEach((q) => { const it = owner(q); const t = it ? tOf(it) : threads[0]; acts.push({ kind: q.kind === "approve" ? "appr" : "q", repo, thread: t, item: it, qid: q.id, title: q.q, who: "渡辺さん", mine: true, at: q.hold_until || q.asked_at, when: q.hold_until ? `保留・再確認 ${md(q.hold_until)}` : "聞いた " + ago(q.asked_at) }); });
+ (v.questions || []).filter((q) => !q.answered_at).forEach((q) => { const it = owner(q); const t = it ? tOf(it) : threads[0]; acts.push({ kind: q.kind === "approve" ? "appr" : "q", repo, thread: t, item: it, qid: q.id, hold: q.hold_until || null, title: q.q, who: "渡辺さん", mine: true, at: q.hold_until || q.asked_at, when: q.hold_until ? `保留・再確認 ${md(q.hold_until)}` : "聞いた " + ago(q.asked_at) }); });
  reqs.filter((r) => r.st !== "done" && byId[r.c.item]).forEach((r) => acts.push(r.st === "wait" ? { kind: r.c.picked_at ? "reply" : "new", repo, thread: tOf(r.c.item), item: r.c.item, title: r.c.text, who: "メイン", mine: false, at: r.c.at, when: r.c.picked_at ? `メインが読んだ ${ago(r.c.picked_at)}` : "書いた " + ago(r.c.at), req: r.c.id } : { kind: "check", repo, thread: tOf(r.c.item), item: r.c.item, req: r.c.id, title: r.c.text, who: "渡辺さん", mine: true, at: r.c.at, when: "返事あり" }));
- items.filter((x) => x.project !== "inbox" && x.s === "judge").forEach((x) => acts.push({ kind: "judge", repo, thread: tOf(x.id), item: x.id, title: x.t, who: x.owner || "", mine: x.owner === "渡辺さん" || !!x.ball || (x.wait && x.wait[0] === "human"), at: x.mile || x.due || x.from || "", when: x.mile ? md(x.mile) : x.due ? "期限 " + md(x.due) : whenOf(x) }));
+ items.filter((x) => x.project !== "inbox" && x.s === "judge").forEach((x) => acts.push({ kind: "judge", repo, thread: tOf(x.id), item: x.id, due: x.due || null, title: x.t, who: x.owner || "", mine: x.owner === "渡辺さん" || !!x.ball || (x.wait && x.wait[0] === "human"), at: x.mile || x.due || x.from || "", when: x.mile ? md(x.mile) : x.due ? "期限 " + md(x.due) : whenOf(x) }));
  // 待っている相手（工程の状態）：渡辺さん・端末なら「あなたの番」、ほかの作業・日付・データなら「待っていれば進む」
  items.filter((x) => x.project !== "inbox" && x.wait && !isDone(x) && x.s !== "judge" && !x.ball).forEach((x) => { const me = actorOf(x).who === "me"; acts.push({ kind: me ? "mewait" : "wait", repo, thread: tOf(x.id), item: x.id, title: x.t, who: x.wait[1], mine: me, at: x.mile || x.due || x.to || x.from || "", when: `${W[x.wait[0]] || ""}${x.mile ? `・${md(x.mile)}` : ""}` }); });
- items.filter((x) => x.project !== "inbox" && x.ball && !isDone(x) && x.s !== "judge").forEach((x) => acts.push({ kind: "ball", repo, thread: tOf(x.id), item: x.id, title: x.ask || x.t, who: "渡辺さん", mine: true, at: x.due || x.mile || x.from || "", when: [BALL[x.ball], x.due ? "期限 " + md(x.due) : ""].filter(Boolean).join("・") }));
+ items.filter((x) => x.project !== "inbox" && x.ball && !isDone(x) && x.s !== "judge").forEach((x) => acts.push({ kind: "ball", repo, thread: tOf(x.id), item: x.id, ballKind: x.ball, due: x.due || null, title: x.ask || x.t, who: "渡辺さん", mine: true, at: x.due || x.mile || x.from || "", when: [BALL[x.ball], x.due ? "期限 " + md(x.due) : ""].filter(Boolean).join("・") }));
  return { repo, v, threads, acts, byId };
 }
 const AK = { q: ["判断待ち", "t-q"], appr: ["承認待ち", "t-appr"], new: ["保存済み・メイン未確認", "t-new"], reply: ["メインが確認・返事待ち", "t-reply"], check: ["返事あり・要確認", "t-check"], mewait: ["確認待ち（工程）", "t-ball"], wait: ["待ち（工程）", "t-done"], judge: ["判断待ち（工程）", "t-judge"], ball: ["渡辺さんの番（工程）", "t-ball"] };
@@ -757,12 +774,11 @@ function renderTalk() {
  const ME = ["appr", "q", "check", "judge", "ball", "mewait"], WT = ["new", "reply", "wait"];
  const me = acts.filter((a) => ME.includes(a.kind)), wt = acts.filter((a) => WT.includes(a.kind));
  const d0 = new Date(TODAY + "T00:00:00");
- let h = `<p class="hdate">${d0.getMonth() + 1}月${d0.getDate()}日 ${"日月火水木金土"[d0.getDay()]}曜日</p>
- <div class="tiles"><a class="tile me" href="#h-me"><b>${me.length}</b><span>あなたの番</span></a><a class="tile" href="#h-wt"><b>${wt.length}</b><span>待っていれば進む</span></a><div class="tile"><b>${total}</b><span>未読</span></div></div>`;
+ let h = `<header class="hhead"><p class="hdate">${d0.getMonth() + 1}月${d0.getDate()}日（${"日月火水木金土"[d0.getDay()]}）</p><h1 class="htitle">今日の進行</h1>
+ <p class="hsum"><a href="#h-me">あなたの番 <b>${me.length}</b></a><a href="#h-wt">待っていれば進む <b>${wt.length}</b></a><span>未読 <b>${total}</b></span></p></header>` + cover(me);
  const row = (a) => `<div class="act"><button class="actmain" data-act-repo="${esc(a.repo)}" data-act-thread="${a.thread.key}" data-act-item="${a.item || ""}" data-act-to="${a.qid ? "q-" + a.qid : a.req ? "c-" + a.req : ""}"><span class="tg ${AK[a.kind][1]}">${AK[a.kind][0]}</span><b>${clip(a.title, 120)}</b><small>${esc(short(a.repo))}・${a.thread.name}${a.item ? `・${a.item}` : ""}${a.who ? `・${a.who}` : ""}${a.when ? `・${a.when}` : ""}</small></button>${a.kind === "new" ? `<button class="copyb" data-copy="${esc(copyLine(a.repo, a.item, [a.req]))}">メインへの一言をコピー</button>` : ""}</div>`;
  const block = (id, title, note, xs, groups) => { let o = `<h2 class="hs" id="${id}">${title}<span class="mute">${note}</span></h2>`; if (!xs.length) return o + `<p class="mute none">ありません</p>`; for (const [gt, ks] of groups) { const ys = xs.filter((a) => ks.includes(a.kind)).sort((p, q) => String(p.at).localeCompare(String(q.at))); if (ys.length) o += `<h3 class="ah">${gt}</h3>` + ys.map(row).join(""); } return o; };
  h += block("h-me", "あなたの番", "　答える・確かめる・決める", me, [["承認", ["appr"]], ["判断・確認", ["q", "check"]], ["工程", ["judge", "ball", "mewait"]]]);
- h += block("h-wt", "待っていれば進む", "　メイン・ほかの作業・日付", wt, [["質問・依頼", ["new", "reply"]], ["工程", ["wait"]]]);
  h += `<h2 class="hs">プロジェクト</h2>` + (Ms.map((M) => {
   const ts = M.threads, un = ts.reduce((k, t) => k + t.unread, 0);
   const last = ts.filter((t) => t.last).sort((a, b) => b.last.at.localeCompare(a.last.at))[0];
@@ -770,14 +786,28 @@ function renderTalk() {
   const now = ts.filter((t) => t.kind === "group" && t.active && t.items.some((x) => x.s === "doing"));
   return `<button class="room" data-app="${esc(M.repo)}"><span class="av a-app">${appAv(M.repo)}</span><span class="rm"><b class="rn">${esc(short(M.repo))}</b><span class="rp">${now.length ? `進行中：${now.map((t) => t.name).slice(0, 2).join("／")}` : last ? `${last.name}：${last.last.q ? last.last.q.q : last.last.text}` : `スレッド ${ts.filter((t) => t.kind === "group" && t.active).length}`}</span><span class="tgs">${tags(sum)}</span></span><span class="rt"><small>${last ? ago(last.last.at, last.last.dateOnly) : ""}</small>${un ? `<i class="badge">${un}</i>` : ""}</span></button>`;
  }).join("") || skel(3));
+ h += block("h-wt", "待っていれば進む", "　メイン・ほかの作業・日付", wt, [["質問・依頼", ["new", "reply"]], ["工程", ["wait"]]]);
  const recent = Ms.flatMap((M) => M.threads.flatMap((t) => t.msgs.filter((m) => !m.dateOnly).map((m) => ({ m, t, M })))).sort((a, b) => b.m.at.localeCompare(a.m.at)).slice(0, 6);
  if (recent.length) h += `<h2 class="hs">最近の動き</h2>` + recent.map(({ m, t, M }) => `<button class="recent" data-act-repo="${esc(M.repo)}" data-act-thread="${t.key}" data-act-item="${m.item || ""}"><small>${esc(short(M.repo))}・${t.name}・${ago(m.at)}</small><span>${m.side === "r" ? "渡辺さん" : m.by}：${clip(m.q ? m.q.q : m.text, 80)}</span></button>`).join("");
  box.innerHTML = h;
  box.querySelectorAll("[data-copy]").forEach((b) => b.onclick = () => copyText(unesc(b.dataset.copy)));
- box.querySelectorAll(".tile[href]").forEach((a) => a.onclick = (e) => { e.preventDefault(); const t = document.getElementById(a.getAttribute("href").slice(1)); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); });
+ box.querySelectorAll(".hsum a[href]").forEach((a) => a.onclick = (e) => { e.preventDefault(); const t = document.getElementById(a.getAttribute("href").slice(1)); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); });
  box.querySelectorAll("[data-app]").forEach((b) => b.onclick = () => { SCROLLS.home = window.scrollY; useRepo(b.dataset.app); TV = "repo"; try { history.pushState({ tv: "repo" }, ""); } catch {} renderTalk(); window.scrollTo(0, 0); });
  // 承認・判断・返事は、質問・依頼の番号でその吹き出しまで直接開く（U01）。リポジトリと組で扱う
  box.querySelectorAll("[data-act-thread]").forEach((b) => b.onclick = () => { useRepo(b.dataset.actRepo); FOCUS = b.dataset.actTo || null; openRoom(b.dataset.actThread, true, b.dataset.actItem || null); });
+}
+/* 表紙（H01）：いま本人が動ける件を最大3件。並び：期限切れ・再確認日が来た → 期限の近さ → 承認 → 判断・質問 → 返事の確認 → 工程 → 古い順。
+   「ほかの作業のあと」「日付が来たら」のボールは表紙に出さない（下の一覧で見る） */
+function cover(me) {
+ const K = { appr: 0, q: 1, check: 2, judge: 3, ball: 3, mewait: 3 };
+ const LINK = { appr: "承認内容を見る", q: "判断の理由を見る", check: "返事を見る", judge: "工程詳細を見る", ball: "工程詳細を見る", mewait: "工程詳細を見る" };
+ const KIND = { appr: "承認", q: "判断・質問", check: "返事の確認", judge: "判断待ちの工程", ball: "お願い", mewait: "確かめる" };
+ const late = (a) => (a.hold && a.hold <= TODAY) || (a.due && a.due < TODAY) ? 0 : 1;
+ const xs = me.filter((a) => !(a.kind === "ball" && ["after", "date"].includes(a.ballKind)) && !(a.hold && a.hold > TODAY))
+  .sort((p, q) => late(p) - late(q) || String(p.due || "9999").localeCompare(String(q.due || "9999")) || K[p.kind] - K[q.kind] || String(p.at).localeCompare(String(q.at)) || String(p.qid || p.req || p.item).localeCompare(String(q.qid || q.req || q.item)))
+  .filter((a, i, all) => all.findIndex((b) => b.repo === a.repo && (b.qid || b.req || b.item) === (a.qid || a.req || a.item) && b.kind === a.kind) === i).slice(0, 3);
+ if (!xs.length) return `<section class="covers"><div class="cover empty"><p class="cv-k">あなたの番</p><b class="cv-t">いま対応が必要な件はありません</b></div></section>`;
+ return `<section class="covers" aria-label="いま見る件（${xs.length}件）">${xs.map((a, i) => `<button class="cover actmain" data-act-repo="${esc(a.repo)}" data-act-thread="${a.thread.key}" data-act-item="${a.item || ""}" data-act-to="${a.qid ? "q-" + a.qid : a.req ? "c-" + a.req : ""}" aria-label="${i + 1}件目／${xs.length}件：${KIND[a.kind]}"><span class="cv-k">あなたの番 ／ ${KIND[a.kind]}${xs.length > 1 ? `<i>${i + 1} / ${xs.length}</i>` : ""}</span><b class="cv-t">${clip(a.title, 90)}</b><small class="cv-s">${esc(short(a.repo))}・${a.thread.name}${a.when ? `・${a.when}` : ""}</small><span class="cv-go">${LINK[a.kind]}<span aria-hidden="true">↗</span></span></button>`).join("")}</section>`;
 }
 function renderRepo(box, M) {
  const q = QTEXT.trim().toLowerCase().replace(/^#/, "");
@@ -981,7 +1011,7 @@ document.getElementById("nb-stop").hidden = !judge.length; document.getElementBy
 
 /* tabs */
 const views = ["talk", "time", "stop", "link", "qa"];
-const TITLES = { talk: "ホーム", time: "時系列", stop: "止まり", link: "つながり", qa: "品質項目" };
+const TITLES = { talk: "Idea Flow", time: "時系列", stop: "止まり", link: "つながり", qa: "品質項目" };
 function show(v) { const cur = views.find((x) => !document.getElementById("v-" + x).hidden); if (cur) SCROLLS[cur] = window.scrollY; views.forEach((x) => { document.getElementById("v-" + x).hidden = x !== v; document.getElementById("t-" + x).setAttribute("aria-selected", x === v); }); $("#h1").textContent = TITLES[v]; try { localStorage.setItem("kotei-tab", v); } catch {} if (cur && cur !== v) { const y = SCROLLS[v] || 0; window.scrollTo(0, y); requestAnimationFrame(() => window.scrollTo(0, y)); } }
 views.forEach((v) => document.getElementById("t-" + v).onclick = () => show(v));
 document.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => show(b.dataset.go));
