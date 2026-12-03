@@ -396,3 +396,21 @@ test('GitHub の読み直しは、前回見た一番新しい更新から 30 分
   try { await syncGh(env, REPO, true); } finally { globalThis.fetch = real; }
   assert.match(decodeURIComponent(seen[0]), /since=2026-12-02T17:16:00\.000Z/);
 });
+
+test('前工程が中止なら止めたまま「判断が要る」、理由ごとに次の対応（渡辺さん 12/3）', async () => {
+  const env = await setup();
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'p', t: '前の工程' });
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'q', t: '後の工程', deps: ['p'] });
+  await setItem(env, REPO, 'メイン', 'p', { s: 'stop' });
+  const v = await planView(env, REPO, { sync: false });
+  const b = v.items.find(x => x.id === 'q')!.blockers;
+  assert.deepEqual(b.map(x => x.kind), ['dep_stop']);
+  assert.equal(b[0].why, '前工程 [p]「前の工程」が中止された（判断が要る）');
+  assert.equal(b[0].next.who, 'me');
+  assert.ok(!v.candidates.some(c => c.id === 'q'), '候補に出さない');
+  await assert.rejects(setItem(env, REPO, 'メイン', 'q', { s: 'doing' }), /中止された（判断が要る）/);
+  await setProject(env, REPO, 'メイン', 'moon', { entry: [['素材', 'todo']] });
+  const w = await planView(env, REPO, { sync: false });
+  const e = w.items.find(x => x.id === 'q')!.blockers.find(x => x.kind === 'entry')!;
+  assert.equal(e.next.label, 'メイン'); assert.match(e.next.how, /着手条件を満たし/);
+});

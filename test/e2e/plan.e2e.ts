@@ -196,6 +196,15 @@ for (const k of kinds) {
     assert.match(cand, /着手候補[\s\S]*候補になる項目[\s\S]*優先 高/); assert.doesNotMatch(cand.split('まだ始められない')[0], /条件待ちの項目/);
     await pg.locator('.cand-b summary').click();
     assert.match(await pg.locator('.cand-b').innerText(), /条件待ちの項目[\s\S]*⛔ 着手条件「素材がそろう」/);
+    // 工程詳細（W01）：着手を止めている理由・次の対応・工程グループの条件（サーバーの判定のまま）
+    await pg.locator('.cand-b [data-id="cand-2"]').click();
+    const blk = await pg.locator('#sheet .box.blk').innerText();
+    assert.match(blk, /着手を止めている理由[\s\S]*着手条件「素材がそろう」[\s\S]*次の対応：メインが着手条件を満たし/);
+    assert.match(await pg.locator('#sheet').innerText(), /工程グループ「WPE Phase 1」の着手条件 0 \/ 1[\s\S]*○素材がそろう|工程グループ「WPE Phase 1」の着手条件[\s\S]*素材がそろう/);
+    await pg.locator('#sheet .close').click();
+    // 止まり：始める日が来た予定は「着手の妨げ」に、同じ理由で出る
+    await pg.click('#t-stop');
+    assert.match(await pg.locator('#stop-body').innerText(), /着手の妨げ[\s\S]*条件待ちの項目[\s\S]*着手条件「素材がそろう」/);
     await pg.click('#t-time');
     const ui = await pg.locator('.rm-i', { hasText: '1日の画面' }).innerText();
     assert.match(ui, /進行中[\s\S]*1\/2[\s\S]*◉ 実機の手直し[\s\S]*いま取り組んでいる完了条件/);

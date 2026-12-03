@@ -24,7 +24,7 @@ export async function start(port = 8788): Promise<Server> {
   await setProject(env, REPO, 'メイン', 'wpe1', { name: 'WPE Phase 1', goals: [['土台', 'doing']], after: ['wpe0'], entry: [['素材がそろう', 'todo']] });
   // 着手候補（v3-c）：始められる予定（優先度あり）と、着手条件で止まっている予定
   await addItem(env, REPO, 'メイン', 'wpe0', { id: 'cand-1', t: '候補になる項目', prio: 'high' });
-  await addItem(env, REPO, 'メイン', 'wpe1', { id: 'cand-2', t: '条件待ちの項目' });
+  await addItem(env, REPO, 'メイン', 'wpe1', { id: 'cand-2', t: '条件待ちの項目', from: '2026-01-05' });
   // 完了条件が 0 件の工程（時系列で「条件未設定」になり、済みにならないこと）
   await setProject(env, REPO, 'メイン', 'empty', { name: '条件の無い工程', goals: [] });
   for (const q of ['見本の B 案でよいか', '#651 をマージしてよいか', '色は緑でよいか', '字幕を大きくするか']) await ask(env, REPO, 'メイン', q, { options: ['はい', 'あとで'] });

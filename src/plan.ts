@@ -124,7 +124,7 @@ export function projectDone(p: Project, items: { project: string; eff: string }[
 }
 
 /** 着手を止めているもの（なぜ始められないか）。画面も AI も同じ結果を使う。空なら着手できる */
-export type Blocker = { kind: 'stop' | 'entry' | 'after' | 'dep'; ref: string; t: string };
+export type Blocker = { kind: 'stop' | 'entry' | 'after' | 'dep' | 'dep_stop'; ref: string; t: string };
 export function projectBlockers(p: Project, projects: Project[], items: { id: string; project: string; t: string; eff: string }[]): Blocker[] {
   const out: Blocker[] = p.pin === 'stop' ? [{ kind: 'stop', ref: p.id, t: p.pin_why || '理由は書いていない' }] : [];
   out.push(...(p.entry ?? []).filter(g => g[1] !== 'done').map(g => ({ kind: 'entry' as const, ref: p.id, t: g[0] })));
@@ -134,10 +134,11 @@ export function projectBlockers(p: Project, projects: Project[], items: { id: st
 export function itemBlockers(it: { project: string; deps?: string[] }, projects: Project[], items: { id: string; project: string; t: string; eff: string }[]): Blocker[] {
   const p = projects.find(x => x.id === it.project);
   const out = p ? projectBlockers(p, projects, items) : [];
-  for (const d of it.deps ?? []) { const y = items.find(x => x.id === d); if (y && y.eff !== 'done') out.push({ kind: 'dep', ref: y.id, t: y.t }); }
+  // 前工程が中止なら、止めたまま「判断が要る」とする（渡辺さん 12/3：中止を見落として進まないため）
+  for (const d of it.deps ?? []) { const y = items.find(x => x.id === d); if (y && y.eff !== 'done') out.push({ kind: y.eff === 'stop' ? 'dep_stop' : 'dep', ref: y.id, t: y.t }); }
   return out;
 }
-export const blockerText = (b: Blocker) => b.kind === 'stop' ? `いまは止めている（${b.t}）` : b.kind === 'entry' ? `着手条件「${b.t}」` : b.kind === 'after' ? `先のプロジェクト ${b.ref}「${b.t}」が済んでいない` : `つながりの項目 [${b.ref}]「${b.t}」が済んでいない`;
+export const blockerText = (b: Blocker) => b.kind === 'dep_stop' ? `前工程 [${b.ref}]「${b.t}」が中止された（判断が要る）` : b.kind === 'stop' ? `いまは止めている（${b.t}）` : b.kind === 'entry' ? `着手条件「${b.t}」` : b.kind === 'after' ? `先のプロジェクト ${b.ref}「${b.t}」が済んでいない` : `つながりの項目 [${b.ref}]「${b.t}」が済んでいない`;
 
 /** 次に誰が動くか（ひとつの決め方。画面の対応一覧・止まり と コネクタの mine・today が同じものを使う）。
  *  who：me＝渡辺さん／ai＝スレッド（メインほか）／date＝日付が来る／data＝データがたまる・届く。s は GitHub を重ねた状態（eff） */
@@ -174,9 +175,16 @@ export const jstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().sl
 /** 工程（プロジェクトと、GitHub を重ねた状態 eff つきの項目）から、決め方で出すもの（止めているもの・次に動く人・プロジェクトの状態・着手候補）をまとめて出す。
  *  画面・コネクタ・影響評価（変える前と後）が同じものを使う */
 export function derive<T extends Item & { eff: string }>(ps: Project[], its: T[], today: string) {
-  const withWhy = (bs: Blocker[]) => bs.map(b => ({ ...b, why: blockerText(b) }));
+  const actors = new Map(its.map(x => [x.id, actorOf({ ...x, s: x.eff })]));
+  // 理由ごとに、外すのは誰か（next）も添える。画面の止まり・工程詳細と AI が同じものを使う
+  const nextOf = (b: Blocker): Actor => b.kind === 'dep_stop' ? { who: 'me', label: '渡辺さん', how: '中止された前工程の代わりを決める（つながりを外す・別の工程にする）' }
+    : b.kind === 'stop' ? { who: 'me', label: '渡辺さん', how: '止めるのをやめるか決める' }
+    : b.kind === 'dep' ? actors.get(b.ref) ?? { who: 'ai', label: 'メイン', how: '進める' }
+    : b.kind === 'entry' ? { who: 'ai', label: 'メイン', how: '着手条件を満たし、満たしたら書く' }
+    : { who: 'ai', label: 'メイン', how: `先のプロジェクトを済ませる` };
+  const withWhy = (bs: Blocker[]) => bs.map(b => ({ ...b, why: blockerText(b), next: nextOf(b) }));
   const projects = ps.map(x => ({ ...x, blockers: withWhy(projectBlockers(x, ps, its)), done: projectDone(x, its), state: projectState(x, its) }));
-  const items = its.map(x => ({ ...x, blockers: withWhy(itemBlockers(x, ps, its)), actor: actorOf({ ...x, s: x.eff }) }));
+  const items = its.map(x => ({ ...x, blockers: withWhy(itemBlockers(x, ps, its)), actor: actors.get(x.id)! }));
   return { projects, items, candidates: candidates(ps, items, today) };
 }
 
