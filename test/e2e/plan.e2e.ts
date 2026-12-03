@@ -528,7 +528,9 @@ for (const k of kinds) {
     await pg.unroute('**/api/research/branch*');
     assert.equal(await pg.locator('#rsTitle').inputValue(), tB, 'B の下書きは消えない');
     await pg.click('#rsBack');
-    await pg.waitForFunction(() => /なぜ高めに推定/.test(document.querySelector('#rsv .rs-card h2')?.textContent ?? ''));
+    // 失敗したときに、どのカードにいたかを残す
+    await pg.waitForFunction(() => /なぜ高めに推定/.test(document.querySelector('#rsv .rs-card h2')?.textContent ?? ''), null, { timeout: 10000 })
+      .catch(async (e) => { throw new Error(`戻った先：${await pg.locator('#rsv .rs-card h2').textContent().catch(() => '?')}・${await pg.evaluate(() => location.hash)}・${await pg.locator('#msg').textContent()}（${e.message}）`); });
     await pg.locator('#rsv .rs-list [data-rc="bg-2"]').click();
     await pg.waitForFunction(() => /照り返し/.test(document.querySelector('#rsv .rs-card h2')?.textContent ?? ''));
     assert.match(await pg.locator('#rsv').innerText(), new RegExp(`この先の枝[\\s\\S]*${tA}[\\s\\S]*検証`), 'A の保存結果がある');
