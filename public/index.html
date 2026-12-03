@@ -472,6 +472,7 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .qdiff{white-space:pre-line;font-size:13px;line-height:1.55;max-height:50vh;overflow:auto}
 .rm-goals .g-t{flex:1}.g-ref{font-size:12px;white-space:nowrap}.g-ref .gl{margin-right:4px}
 .box.blk{border-left:3px solid var(--rule)}.box.blk.me{border-left-color:var(--judge);background:var(--judge-bg,transparent)}.box.blk ul{margin:0;padding-left:18px}.box.blk li{margin:4px 0}.box.blk li .mute{display:block;font-size:13px}
+#room .m.focus .bb{outline:2px solid var(--accent);outline-offset:2px}
 .rm-entry-h{margin:2px 0 4px;font-size:12px;color:var(--mute);font-weight:700}.rm-block{color:var(--judge)}
 .rm-goals .g-done{color:var(--mute)}.rm-goals .g-done > span:first-child{color:var(--done)}.rm-goals .g-doing{font-weight:700}.rm-goals .g-doing > span:first-child{color:var(--doing)}
 .rm-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12.5px;margin:4px 0 6px}
@@ -714,8 +715,8 @@ function model(v) {
  const tOf = (id) => threads.find((t) => t.kind === "group" && t.items.some((x) => x.id === id)) || threads[0];
  // 対応一覧。kind: q=未回答, reply=返事待ち（ここまで質問・依頼の状態）, judge=判断待ち, ball=渡辺さんの番（ここから工程の状態）
  const acts = [];
- (v.questions || []).filter((q) => !q.answered_at).forEach((q) => { const it = owner(q); const t = it ? tOf(it) : threads[0]; acts.push({ kind: q.kind === "approve" ? "appr" : "q", repo, thread: t, item: it, title: q.q, who: "渡辺さん", mine: true, at: q.hold_until || q.asked_at, when: q.hold_until ? `保留・再確認 ${md(q.hold_until)}` : "聞いた " + ago(q.asked_at) }); });
- reqs.filter((r) => r.st !== "done" && byId[r.c.item]).forEach((r) => acts.push(r.st === "wait" ? { kind: r.c.picked_at ? "reply" : "new", repo, thread: tOf(r.c.item), item: r.c.item, title: r.c.text, who: "メイン", mine: false, at: r.c.at, when: r.c.picked_at ? `メインが読んだ ${ago(r.c.picked_at)}` : "書いた " + ago(r.c.at), req: r.c.id } : { kind: "check", repo, thread: tOf(r.c.item), item: r.c.item, title: r.c.text, who: "渡辺さん", mine: true, at: r.c.at, when: "返事あり" }));
+ (v.questions || []).filter((q) => !q.answered_at).forEach((q) => { const it = owner(q); const t = it ? tOf(it) : threads[0]; acts.push({ kind: q.kind === "approve" ? "appr" : "q", repo, thread: t, item: it, qid: q.id, title: q.q, who: "渡辺さん", mine: true, at: q.hold_until || q.asked_at, when: q.hold_until ? `保留・再確認 ${md(q.hold_until)}` : "聞いた " + ago(q.asked_at) }); });
+ reqs.filter((r) => r.st !== "done" && byId[r.c.item]).forEach((r) => acts.push(r.st === "wait" ? { kind: r.c.picked_at ? "reply" : "new", repo, thread: tOf(r.c.item), item: r.c.item, title: r.c.text, who: "メイン", mine: false, at: r.c.at, when: r.c.picked_at ? `メインが読んだ ${ago(r.c.picked_at)}` : "書いた " + ago(r.c.at), req: r.c.id } : { kind: "check", repo, thread: tOf(r.c.item), item: r.c.item, req: r.c.id, title: r.c.text, who: "渡辺さん", mine: true, at: r.c.at, when: "返事あり" }));
  items.filter((x) => x.project !== "inbox" && x.s === "judge").forEach((x) => acts.push({ kind: "judge", repo, thread: tOf(x.id), item: x.id, title: x.t, who: x.owner || "", mine: x.owner === "渡辺さん" || !!x.ball || (x.wait && x.wait[0] === "human"), at: x.mile || x.due || x.from || "", when: x.mile ? md(x.mile) : x.due ? "期限 " + md(x.due) : whenOf(x) }));
  // 待っている相手（工程の状態）：渡辺さん・端末なら「あなたの番」、ほかの作業・日付・データなら「待っていれば進む」
  items.filter((x) => x.project !== "inbox" && x.wait && !isDone(x) && x.s !== "judge" && !x.ball).forEach((x) => { const me = actorOf(x).who === "me"; acts.push({ kind: me ? "mewait" : "wait", repo, thread: tOf(x.id), item: x.id, title: x.t, who: x.wait[1], mine: me, at: x.mile || x.due || x.to || x.from || "", when: `${W[x.wait[0]] || ""}${x.mile ? `・${md(x.mile)}` : ""}` }); });
@@ -745,7 +746,7 @@ function renderTalk() {
  const d0 = new Date(TODAY + "T00:00:00");
  let h = `<p class="hdate">${d0.getMonth() + 1}月${d0.getDate()}日 ${"日月火水木金土"[d0.getDay()]}曜日</p>
  <div class="tiles"><a class="tile me" href="#h-me"><b>${me.length}</b><span>あなたの番</span></a><a class="tile" href="#h-wt"><b>${wt.length}</b><span>待っていれば進む</span></a><div class="tile"><b>${total}</b><span>未読</span></div></div>`;
- const row = (a) => `<div class="act"><button class="actmain" data-act-repo="${esc(a.repo)}" data-act-thread="${a.thread.key}" data-act-item="${a.item || ""}"><span class="tg ${AK[a.kind][1]}">${AK[a.kind][0]}</span><b>${clip(a.title, 120)}</b><small>${esc(short(a.repo))}・${a.thread.name}${a.item ? `・${a.item}` : ""}${a.who ? `・${a.who}` : ""}${a.when ? `・${a.when}` : ""}</small></button>${a.kind === "new" ? `<button class="copyb" data-copy="${esc(copyLine(a.repo, a.item, [a.req]))}">メインへの一言をコピー</button>` : ""}</div>`;
+ const row = (a) => `<div class="act"><button class="actmain" data-act-repo="${esc(a.repo)}" data-act-thread="${a.thread.key}" data-act-item="${a.item || ""}" data-act-to="${a.qid ? "q-" + a.qid : a.req ? "c-" + a.req : ""}"><span class="tg ${AK[a.kind][1]}">${AK[a.kind][0]}</span><b>${clip(a.title, 120)}</b><small>${esc(short(a.repo))}・${a.thread.name}${a.item ? `・${a.item}` : ""}${a.who ? `・${a.who}` : ""}${a.when ? `・${a.when}` : ""}</small></button>${a.kind === "new" ? `<button class="copyb" data-copy="${esc(copyLine(a.repo, a.item, [a.req]))}">メインへの一言をコピー</button>` : ""}</div>`;
  const block = (id, title, note, xs, groups) => { let o = `<h2 class="hs" id="${id}">${title}<span class="mute">${note}</span></h2>`; if (!xs.length) return o + `<p class="mute none">ありません</p>`; for (const [gt, ks] of groups) { const ys = xs.filter((a) => ks.includes(a.kind)).sort((p, q) => String(p.at).localeCompare(String(q.at))); if (ys.length) o += `<h3 class="ah">${gt}</h3>` + ys.map(row).join(""); } return o; };
  h += block("h-me", "あなたの番", "　答える・確かめる・決める", me, [["承認", ["appr"]], ["判断・確認", ["q", "check"]], ["工程", ["judge", "ball", "mewait"]]]);
  h += block("h-wt", "待っていれば進む", "　メイン・ほかの作業・日付", wt, [["質問・依頼", ["new", "reply"]], ["工程", ["wait"]]]);
@@ -762,7 +763,8 @@ function renderTalk() {
  box.querySelectorAll("[data-copy]").forEach((b) => b.onclick = () => copyText(unesc(b.dataset.copy)));
  box.querySelectorAll(".tile[href]").forEach((a) => a.onclick = (e) => { e.preventDefault(); const t = document.getElementById(a.getAttribute("href").slice(1)); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); });
  box.querySelectorAll("[data-app]").forEach((b) => b.onclick = () => { SCROLLS.home = window.scrollY; useRepo(b.dataset.app); TV = "repo"; try { history.pushState({ tv: "repo" }, ""); } catch {} renderTalk(); window.scrollTo(0, 0); });
- box.querySelectorAll("[data-act-thread]").forEach((b) => b.onclick = () => { useRepo(b.dataset.actRepo); openRoom(b.dataset.actThread, true, b.dataset.actItem || null); });
+ // 承認・判断・返事は、質問・依頼の番号でその吹き出しまで直接開く（U01）。リポジトリと組で扱う
+ box.querySelectorAll("[data-act-thread]").forEach((b) => b.onclick = () => { useRepo(b.dataset.actRepo); FOCUS = b.dataset.actTo || null; openRoom(b.dataset.actThread, true, b.dataset.actItem || null); });
 }
 function renderRepo(box, M) {
  const q = QTEXT.trim().toLowerCase().replace(/^#/, "");
@@ -807,6 +809,7 @@ async function loadLog(repo, key) {
  try { const xs = await api(`/api/log?repo=${encodeURIComponent(repo)}&limit=100`); LOGS[repo + "|" + key] = xs.filter((L) => want.has(L.target)).reverse(); if (ROOM === key && REPO === repo) drawRoom(false); } catch {}
 }
 const curThread = () => MODELS[REPO] && MODELS[REPO].threads.find((y) => y.key === ROOM);
+let FOCUS = null; // 開いたあとに見せる吹き出し（q-番号 / c-番号）
 function openRoom(key, push = true, pick = null) {
  const t = MODELS[REPO] && MODELS[REPO].threads.find((y) => y.key === key);
  if (!t) { if (ROOM === key) closeRoom(); return; }
@@ -838,15 +841,15 @@ function bubble(m, showTag) {
   // 承認（マージなど）は判断と分ける：何を承認するか・確かめたこと・承認する／待つ（カードの形は要らない）
   if (q.kind === "approve") {
    const ab = `<span class="qh appr ${ans ? "done" : ""}">${q.proposal ? "工程の変更の承認" : "承認依頼"} Q${q.id}${ans ? (q.proposal ? (q.applied_at ? "・反映済み" : /^承認/.test(q.answer || "") ? "・承認した・メインの反映待ち" : "・答えた") : "・答えた") : hold}</span><b class="qq">${linkify(q.q)}</b>${!ans ? `${q.why ? `<div class="qsec"><b>${q.proposal ? "なぜ変えるか" : "確かめたこと"}</b>${linkify(q.why)}</div>` : ""}${q.impact ? `<div class="qsec qdiff"><b>${q.proposal ? "変える前 → 後（影響）" : "影響"}</b>${linkify(q.impact)}</div>` : ""}<div class="qact">${opts.map((o, i) => i === 0 ? `<button class="btn" data-appr="${q.id}" data-v="${o}">${o}</button>` : `<button class="seg-b" data-appr="${q.id}" data-v="${o}">${o}</button>`).join("")}<button class="link" data-hold="${q.id}">${q.hold_until ? "再確認の日を変える" : "保留する"}</button></div>${holdUi}` : ""}`;
-   return `<div class="m l"><span class="av small a-main">${ini(m.by)}</span><div class="col2"><span class="who">${m.by}</span>${tag}<div class="bb">${ab}</div></div><small>${time}</small></div>`;
+   return `<div class="m l" id="m-q-${q.id}"><span class="av small a-main">${ini(m.by)}</span><div class="col2"><span class="who">${m.by}</span>${tag}<div class="bb">${ab}</div></div><small>${time}</small></div>`;
   }
   const body = `<span class="qh ${ans ? "done" : ""}">${opts.length ? "判断依頼" : "質問"} Q${q.id}${ans ? "・答えた" : "・未回答" + hold}</span><b class="qq">${linkify(q.q)}</b>${card}`;
-  return `<div class="m l"><span class="av small a-main">${ini(m.by)}</span><div class="col2"><span class="who">${m.by}</span>${tag}<div class="bb">${body}</div></div><small>${time}</small></div>`;
+  return `<div class="m l" id="m-q-${q.id}"><span class="av small a-main">${ini(m.by)}</span><div class="col2"><span class="who">${m.by}</span>${tag}<div class="bb">${body}</div></div><small>${time}</small></div>`;
  }
  const RS = { wait: ["メインが確認・返事待ち", "rq-wait"], check: ["返事あり・要確認", "rq-check"], done: ["対応済み", "rq-done"] };
  const unp = m.req && m.req.st === "wait" && !m.req.c.picked_at;
  const rq = m.req ? `<span class="rq ${unp ? "rq-new" : RS[m.req.st][1]}">依頼・${unp ? "保存済み・メイン未確認" : RS[m.req.st][0]}${m.req.st === "check" ? ` <button class="seg-b" data-confirm="${m.cid}">確認した</button>` : ""}${unp ? ` <button class="seg-b" data-copy="${esc(copyLine(REPO, m.item, [m.cid]))}">一言をコピー</button>` : ""}</span>` : "";
- if (m.side === "r") return `<div class="m r"><small>${time}</small><div class="col2">${tag}<div class="bb">${linkify(m.text)}</div>${rq}</div></div>`;
+ if (m.side === "r") return `<div class="m r"${m.cid ? ` id="m-c-${m.cid}"` : ""}><small>${time}</small><div class="col2">${tag}<div class="bb">${linkify(m.text)}</div>${rq}</div></div>`;
  const quote = m.replyTo ? `<span class="quote">↩ ${m.replyTo.length > 40 ? m.replyTo.slice(0, 40) + "…" : m.replyTo}</span>` : "";
  return `<div class="m l"><span class="av small a-main">${ini(m.by)}</span><div class="col2"><span class="who">${m.by}</span>${tag}<div class="bb">${quote}${linkify(m.text)}</div></div><small>${time}</small></div>`;
 }
@@ -876,6 +879,7 @@ function drawRoom(scroll) {
  const hdr = t.kind === "group" ? `<button class="hbtn" id="rmOC">${t.closed ? "再開" : "閉じる"}</button>` : "<span></span>";
  const notDone = t.items.filter((x) => !isDone(x));
  const closeP = CLOSING ? `<div class="compose closep"><b>このスレッドを閉じる</b>${t.blockers.length ? `<p>残っているものがあるので、まだ閉じられません。</p><ul>${t.blockers.map((b) => `<li><span class="tg ${b.k === "未回答" ? "t-q" : b.k === "要確認" ? "t-check" : "t-reply"}">${b.k}</span> ${clip(b.text, 60)}<span class="mute">（担当 ${b.who}）</span></li>`).join("")}</ul><div class="row3"><button class="link" id="clNo">もどる</button></div>` : `${notDone.length ? `<p class="mute">まだ済んでいない項目が ${notDone.length} あります（閉じても工程の状態はそのまま）。</p>` : ""}${t.judge.length ? `<p class="mute">工程の判断待ち：${t.judge.map((x) => x.id).join("・")}</p>` : ""}<textarea id="clMemo" rows="2" placeholder="終了メモ（確かめたこと・再開の条件）"></textarea><div class="row3"><button class="btn" id="clGo">閉じる</button><button class="link" id="clNo">やめる</button></div>`}</div>` : "";
+ const prevTop = $("#rmMsgs") ? $("#rmMsgs").scrollTop : 0; // 描き直しで読む位置を失わない
  $("#room").innerHTML = `<div class="rh"><button class="icon" id="rmBack" aria-label="一覧に戻る">‹</button><div><h2>${t.name}</h2><p>${sub}</p></div>${hdr}</div>${banner}${pin}
  <div class="msgs" id="rmMsgs"><div class="in2">${h}</div></div>
  ${closeP}<div class="compose"${CLOSING ? " hidden" : ""}>${MODE ? `<div class="mode"><span>Q${MODE} への答え</span><button id="rmMode" aria-label="答えるのをやめる">×</button></div>` : opts.length ? `<div class="mode"><label for="rmItem">送り先</label><select id="rmItem">${opts.map((x) => `<option value="${x.id}"${x.id === PICK ? " selected" : ""}>${x.id}　${x.t}${isDone(x) ? "（済み）" : ""}</option>`).join("")}</select></div>` : ""}<small class="tcount" id="rmCount" hidden aria-live="polite"></small><div class="row2"><textarea id="rmT" rows="1" placeholder="${ph}"></textarea><button class="send" id="rmGo" aria-label="送る"><svg viewBox="0 0 24 24"><path d="M3 20l18-8L3 4l2 7 9 1-9 1z"/></svg></button></div></div>`;
@@ -883,7 +887,13 @@ function drawRoom(scroll) {
  const lk = MODE ? "answer" : t.kind === "group" ? "comment" : "inbox";
  const cnt = () => { const n = tlen(ta.value), max = LIM[lk], c = $("#rmCount"); if (!c) return; c.hidden = n < max * 0.8; c.textContent = `${n.toLocaleString("ja-JP")} / ${max.toLocaleString("ja-JP")}字${n > max ? "（多すぎます。分けて送ってください）" : ""}`; c.classList.toggle("over", n > max); };
  const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(140, ta.scrollHeight) + "px"; cnt(); }; ta.oninput = () => { grow(); draftSet(ta.value); }; grow();
- const box = $("#rmMsgs"); if (scroll !== false) box.scrollTop = box.scrollHeight;
+ const box = $("#rmMsgs");
+ if (FOCUS) {
+  const f = FOCUS; FOCUS = null; const el = document.getElementById("m-" + f);
+  if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("focus"); const h = el.querySelector(".qq") || el.querySelector(".bb"); if (h) { h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); } setTimeout(() => el.classList.remove("focus"), 2400); }
+  else { if (scroll !== false) box.scrollTop = box.scrollHeight; $("#msg").textContent = "この項目は現在の一覧にありません"; }
+ } else if (scroll !== false) box.scrollTop = box.scrollHeight;
+ else box.scrollTop = prevTop;
  $("#rmBack").onclick = () => history.back();
  if ($("#rmOC")) $("#rmOC").onclick = () => { if (t.closed) act("/api/thread", { thread: t.key, action: "reopen" }, "再開しました"); else { CLOSING = true; drawRoom(false); } };
  if ($("#clNo")) $("#clNo").onclick = () => { CLOSING = false; drawRoom(false); };
