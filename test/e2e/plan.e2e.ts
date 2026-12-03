@@ -689,6 +689,41 @@ for (const k of kinds) {
     await pg.close();
   });
 
+  test(`${k}：段階4：300 枚・深さ 20。3 ビューで同じ深いカード（L21）を保ち、描き直しは 1 秒以内。幅 320〜430・横向きであふれず、操作は 44px 以上`, async () => {
+    const { pg, errs } = await openAt(b!, '#research/big/big-26');
+    await pg.click('#rsBack'); await pg.waitForSelector('#rsv .rs-body');
+    const times: Record<string, number> = {};
+    for (const m of ['tree', 'horizontal', 'overview']) {
+      times[m] = await pg.evaluate((mm) => { const btn = document.querySelector(`#rsv [data-rmode="${mm}"]`) as HTMLElement; const t = performance.now(); btn.click(); return Math.round(performance.now() - t); }, m);
+      assert.match(await pg.locator('#rsv .rs-loc').innerText(), /L21 \/ 21・#26/, m);
+      assert.ok(await pg.locator('#rsv .rs-node.sel').first().isVisible(), `${m}：深いカードが見える`);
+    }
+    // 幅の広い枝（40 枚）を開く・閉じる
+    times.wide = await pg.evaluate(() => { const btn = document.querySelector('#rsv [data-rbr="big-3"]') as HTMLElement; const t = performance.now(); btn.click(); return Math.round(performance.now() - t); });
+    console.log('研究マップ 300 枚の描き直し（ms）', JSON.stringify(times));
+    for (const [k2, ms] of Object.entries(times)) assert.ok(ms < 1000, `${k2} ${ms}ms`);
+    // 幅と横向き：ページはあふれない。横向きでもカードの並ぶ所が残る
+    for (const [w, h] of [[320, 700], [375, 812], [390, 844], [430, 932], [844, 390]]) {
+      await pg.setViewportSize({ width: w, height: h });
+      for (const m of ['overview', 'tree', 'horizontal']) {
+        await pg.locator(`#rsv [data-rmode="${m}"]`).click();
+        assert.ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${w}x${h} ${m}`);
+        assert.ok(await pg.evaluate(() => document.getElementById('rsBody')!.clientHeight >= 120), `${w}x${h} ${m}：カードの並ぶ所が残る`);
+      }
+    }
+    await pg.setViewportSize({ width: 390, height: 844 });
+    // 操作の大きさ：全体図と下のシートのボタンは 44px 以上
+    await pg.locator('#rsv .rs-b1 [data-rsheet="rel"]').click();
+    const small = await pg.evaluate(() => [...document.querySelectorAll('#rsv button')].filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 44 && !(x as HTMLButtonElement).disabled; }).map((x) => (x.textContent || '').trim().slice(0, 20)));
+    assert.deepEqual(small, []);
+    // キーボード：Esc でシートを閉じ、焦点はシートの中から始まる
+    assert.ok(await pg.evaluate(() => !!document.activeElement?.closest('.rs-sheet')));
+    await pg.keyboard.press('Escape');
+    assert.equal(await pg.locator('#rsv .rs-sheet').count(), 0);
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
   test(`${k}：320px でも 3 つのビューがあふれない`, async () => {
     const { pg, errs } = await openAt(b!, '#research/bk/bk-12');
     await pg.setViewportSize({ width: 320, height: 700 });

@@ -241,3 +241,13 @@ test('比較と判断：同じ問いの候補を同じ基準で比べ、採用�
   // 比較・判断は枝を立てるだけでは作らない
   await assert.rejects(branch(env, REPO, 'メイン', { parent: 'hz-1', kind: 'decide', title: 'x' }), /ひとまとまりで作ります/);
 });
+
+test('負荷の確かめ用の 300 枚：深さ 20（L21）の一本道と、幅の広い枝が作れる', async () => {
+  const { seedBig } = await import('./research-fixture.ts');
+  const env = await setup();
+  const r = await seedBig(env, REPO, 'moon', 'big');
+  assert.equal(r.total, 300); assert.equal(r.deepest, 'big-26');
+  const m = await readMap(env, REPO, 'big');
+  assert.equal(m.cards.length, 300);
+  assert.equal(pathOf(m.cards, 'big-26').path.length, 21);
+});
