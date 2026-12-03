@@ -534,10 +534,23 @@ async function api(path) {
  if (r.status === 401) { $("#gate").hidden = false; throw new Error("合言葉を入れてください"); }
  const b = await r.json(); if (!r.ok) throw new Error(b.error || r.status); return b;
 }
+// 書き込み（R01）：保存できなかった／保存結果が分からない／保存できたが表示の更新に失敗、を分ける
+class SaveUnknown extends Error {}
 async function post(path, body) {
- const r = await fetch(path + (path.includes("?") ? "&" : "?") + "repo=" + encodeURIComponent(REPO), { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + TOK }, body: JSON.stringify(body) });
- const b = await r.json(); if (!r.ok) throw new Error(b.error || r.status); return b;
+ let r;
+ try { r = await fetch(path + (path.includes("?") ? "&" : "?") + "repo=" + encodeURIComponent(REPO), { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + TOK }, body: JSON.stringify(body) }); }
+ catch { throw new SaveUnknown("保存結果を確認できません（通信が途切れました）。↻ で読み直し、書いたものが出ているかを見てから送り直してください"); }
+ if (r.status === 401) { $("#gate").hidden = false; throw new Error("合言葉を入れてください（書いたものは入力欄に残っています）"); }
+ let b = {}; try { b = await r.json(); } catch {}
+ if (!r.ok) throw new Error(b.error || `保存できませんでした（${r.status}）`);
+ return b;
 }
+// 保存できたあとの読み直し。失敗しても「保存しました」は変えず、送り直しを促さない
+async function refreshAfterSave(ok) {
+ try { await reload(REPO); $("#msg").textContent = ok; return true; }
+ catch { const m = `${ok}。表示を更新できませんでした（↻ で読み直してください。送り直す必要はありません）`; $("#msg").textContent = m; return false; }
+}
+const INFLIGHT = new Set(); // 同じ書き込みの二重押しを止める
 $("#saveTok").onclick = () => { TOK = $("#tok").value.trim(); try { localStorage.setItem("idea-flow-token", TOK); } catch {} $("#gate").hidden = true; boot(); };
 let TODAY, ISS, ISS_AT, GH, LAYERS, QA, P, ALL, KINDS = {};
 const ghUrl = (n) => `${GH}/${ISS[n] && ISS[n].pr ? "pull" : "issues"}/${n}`;
@@ -925,21 +938,21 @@ async function send(o, btn, lk) {
   else await post("/api/inbox", t.kind === "main" ? { t: o.text, note: MAINNOTE } : { t: o.text });
   const ta = document.getElementById("rmT"); if (ta && o.typed) { ta.value = ""; draftSet(""); }
   MODE = null;
-  await reload(REPO);
-  $("#msg").textContent = o.answer ? `Q${o.answer} に答えました` : t.kind === "group" ? `${PICK} に書き込みました（保存済み・メイン未確認）。「一言をコピー」でメインに送ると、読んで返事します` : "差し込みに残しました（メインが振り分けます）";
+  await refreshAfterSave(o.answer ? `Q${o.answer} に答えました` : t.kind === "group" ? `${PICK} に書き込みました（保存済み・メイン未確認）。「一言をコピー」でメインに送ると、読んで返事します` : "差し込みに残しました（メインが振り分けます）");
   if (ROOM) { markSeen(REPO, ROOM); rebuild(REPO); drawRoom(); }
  } catch (e) { $("#msg").textContent = String(e.message || e); alertRoom(String(e.message || e)); }
  finally { if (btn && document.body.contains(btn)) btn.disabled = false; }
 }
 /* ②：閉じる・再開・確認・保留。サーバーが断ったら（残りがある等）その理由をスレッドに出す */
 async function act(path, body, ok, after) {
+ const key = REPO + "|" + path + "|" + JSON.stringify(body); if (INFLIGHT.has(key)) return; INFLIGHT.add(key);
  try {
   await post(path, body);
   if (after) after();
-  await reload(REPO);
-  $("#msg").textContent = ok;
+  await refreshAfterSave(ok);
   if (ROOM) { rebuild(REPO); drawRoom(false); loadLog(REPO, ROOM); }
  } catch (e) { const m = String(e.message || e); $("#msg").textContent = m; alertRoom(m); }
+ finally { INFLIGHT.delete(key); }
 }
 function alertRoom(t) { const box = document.getElementById("rmMsgs"); if (box) { box.querySelector(".in2").insertAdjacentHTML("beforeend", `<p class="sys" style="color:var(--judge);white-space:pre-line">${esc(t)}</p>`); box.scrollTop = box.scrollHeight; } }
 
