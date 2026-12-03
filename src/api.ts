@@ -3,7 +3,7 @@ import type { Env } from './types.ts';
 import { errorJson, json, safeEqual } from './util.ts';
 import { addComment, answer, AnswerConflict, Blocked, pinProject, TooLong, closeThread, confirmRequest, DEFAULT_REPO, history, holdQuestion, interrupt, listTalkSeen, markTalkSeen, planView, reopenThread, syncGh } from './plan.ts';
 import { proposalStates } from './propose.ts';
-import { ADDABLE_ROLES, addRef, BODY_FIELDS, branch, CARD_KINDS, COMMON_FIELDS, createCompare, createDecision, createMap, listMaps, OUTCOMES, readCardRev, readMap, REF_ROLES, RequestConflict, RevConflict, setState, updateCard, VERDICTS, WORKS } from './research.ts';
+import { ADDABLE_ROLES, addRef, BODY_FIELDS, branch, CARD_KINDS, COMMON_FIELDS, createCompare, createDecision, createMap, listMaps, OUTCOMES, readCardRev, readMap, REF_ROLES, RequestConflict, RevConflict, setStance, setState, STANCE_KINDS, STANCE_ORDER, STANCES, updateCard, VERDICTS, WORKS } from './research.ts';
 import { REPO_RE } from './gh.ts';
 
 const isAdmin = (req: Request, env: Env) => {
@@ -21,7 +21,7 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
     if (req.method === 'GET' && p === '/api/repos') return json((await env.DB.prepare('SELECT DISTINCT repo FROM plan_projects ORDER BY repo').all<{ repo: string }>()).results.map(r => r.repo));
     // 研究マップ（段階1）：読む・枝を立てる・根拠と工程へのリンク。書く人は「渡辺さん（画面）」
     if (req.method === 'GET' && p === '/api/research') return json({ maps: await listMaps(env, repo) });
-    if (req.method === 'GET' && p === '/api/research/map') return json({ ...(await readMap(env, repo, String(url.searchParams.get('id') ?? ''))), kinds: CARD_KINDS, fields: BODY_FIELDS, common: COMMON_FIELDS, roles: REF_ROLES, addable: ADDABLE_ROLES, outcomes: OUTCOMES, works: WORKS, verdicts: VERDICTS });
+    if (req.method === 'GET' && p === '/api/research/map') return json({ ...(await readMap(env, repo, String(url.searchParams.get('id') ?? ''))), kinds: CARD_KINDS, fields: BODY_FIELDS, common: COMMON_FIELDS, roles: REF_ROLES, addable: ADDABLE_ROLES, outcomes: OUTCOMES, works: WORKS, verdicts: VERDICTS, stances: STANCES, stance_order: STANCE_ORDER, stance_kinds: STANCE_KINDS });
     if (req.method === 'GET' && p === '/api/research/card') return json(await readCardRev(env, repo, String(url.searchParams.get('id') ?? ''), Number(url.searchParams.get('rev'))));
     // 1行で始める：その1行がマップの名前と起点（既定は「案」。問いから始めるときは kind=question）
     if (req.method === 'POST' && p === '/api/research/new') {
@@ -31,8 +31,8 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
         return json(await createMap(env, repo, '渡辺さん（画面）', { project: String(b.project ?? ''), title: line, root: { title: line, kind: String(b.kind ?? 'idea') }, request_id: b.request_id ? String(b.request_id) : undefined }));
       } catch (e) { if (e instanceof RequestConflict) return json({ error: e.message }, 409); throw e; }
     }
-    const RW: Record<string, (env: Env, repo: string, by: string, b: never) => Promise<unknown>> = { branch, ref: addRef, update: updateCard, state: setState, compare: createCompare, decide: createDecision };
-    const rw = p.match(/^\/api\/research\/(branch|ref|update|state|compare|decide)$/);
+    const RW: Record<string, (env: Env, repo: string, by: string, b: never) => Promise<unknown>> = { branch, ref: addRef, update: updateCard, state: setState, stance: setStance, compare: createCompare, decide: createDecision };
+    const rw = p.match(/^\/api\/research\/(branch|ref|update|state|stance|compare|decide)$/);
     if (req.method === 'POST' && rw) {
       const b = await req.json().catch(() => ({})) as Record<string, unknown>;
       try { return json(await RW[rw[1]](env, repo, '渡辺さん（画面）', b as never)); }

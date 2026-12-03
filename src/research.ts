@@ -22,6 +22,12 @@ export const BODY_FIELDS: Record<string, [string, string][]> = {
 };
 /** 作業の状態（判断とは別） */
 export const WORKS: Record<string, string> = { todo: '未着手', doing: '調査中', result: '結果あり', closed: '終了' };
+/** 案ごとの「今の見立て」：正式な判断（採用・保留・見送り）に至るまでの途中の重みづけ。並びはこの順（有力が先）。
+ *  自動では決めない。理由と「次に確かめること」を添える。正式な判断があれば、そちらが優先して見える */
+export const STANCES: Record<string, string> = { strong: '有力（今のところ妥当）', consider: '採用を検討（並行して調査）', more: '追加調査が必要', weak: '根拠不足（見送り候補）', none: 'まだ見ていない' };
+export const STANCE_ORDER = ['strong', 'consider', 'more', 'weak', 'none'];
+/** 見立てをつけられるのは、比べる対象になる案と仮説 */
+export const STANCE_KINDS = ['idea', 'hypothesis'];
 /** 判断（作業の状態とは別。実験の失敗や欠測で自動に反証にしない） */
 export const VERDICTS: Record<string, string> = { none: '未判定', support: '支持', partial: '一部支持', refute: '反証', hold: '保留' };
 /** 関係の種類（枝分かれした元＝親子の線とは別）。出典は URL・#番号、支持・反証・留保はカード（その時の版）、工程は項目 ID */
@@ -42,7 +48,7 @@ export const OUTCOMES: Record<string, string> = { adopt: '採用', hold: '保留
 export const HUMAN_SOURCE = 'human';
 
 export type CardBody = Record<string, string>;
-export type Card = { id: string; map: string; parent: string | null; kind: string; title: string; owner: string | null; work: string; verdict: string; rev: number; created_at: string; updated_at: string; body: CardBody };
+export type Card = { id: string; map: string; parent: string | null; kind: string; title: string; owner: string | null; work: string; verdict: string; rev: number; created_at: string; updated_at: string; body: CardBody; stance?: string | null; stance_why?: string | null; stance_next?: string | null; stance_at?: string | null; stance_by?: string | null };
 export type Ref = { id: number; card: string; card_rev: number; role: string; target: string; target_rev: number | null; note: string | null; by: string | null; at: string; detail: Record<string, string> | null; part: string | null };
 export type ResearchMap = { id: string; project: string; title: string; root: string; created_at: string; created_by: string | null };
 
@@ -246,6 +252,38 @@ export async function setState(env: Env, repo: string, as: string, a: { card: st
   return { card: c.id, work, verdict, changed: true };
 }
 
+/** 今の見立てを変える（版は足さない。履歴に前と後）。まだ見ていない以外は理由が必須 */
+export async function setStance(env: Env, repo: string, as: string, a: { card: string; stance?: string; why?: string; next?: string }) {
+  const c = await getCard(env, repo, String(a.card ?? ''));
+  if (!c) throw new Error(`カード ${a.card} はありません`);
+  if (!mayBranch(as, c)) throw new Error('見立てを変えられるのは、メイン・渡辺さん・そのカードの担当です');
+  if (!STANCE_KINDS.includes(c.kind)) throw new Error(`見立てをつけられるのは案と仮説です（${c.id} は${CARD_KINDS[c.kind]}）`);
+  const st = String(a.stance ?? '');
+  if (!STANCES[st]) throw new Error(`stance（見立て）は ${STANCE_ORDER.map(k => `${k}＝${STANCES[k]}`).join('・')}`);
+  const why = String(a.why ?? '').trim(), next = String(a.next ?? '').trim();
+  if (st !== 'none' && !why) throw new Error('why（なぜそう見るか）が要ります');
+  const after = { stance: st === 'none' ? null : st, why: why ? fit(why, 'note', '見立ての理由') : null, next: next ? fit(next, 'note', '次に確かめること') : null };
+  const before = { stance: c.stance ?? null, why: c.stance_why ?? null, next: c.stance_next ?? null };
+  if (JSON.stringify(before) === JSON.stringify(after)) return { card: c.id, stance: st, changed: false };
+  const at = nowIso();
+  await env.DB.batch([
+    env.DB.prepare('UPDATE research_cards SET stance = ?, stance_why = ?, stance_next = ?, stance_at = ?, stance_by = ? WHERE repo = ? AND id = ?').bind(after.stance, after.why, after.next, at, as, repo, c.id),
+    logStmt(env, repo, as, 'research:' + c.map, { card: c.id, ...before }, { card: c.id, ...after }, `見立て：${STANCES[before.stance ?? 'none']} → ${STANCES[st]}`),
+  ]);
+  return { card: c.id, stance: st, changed: true };
+}
+
+/** 案ごとの見立ての並び（親の下の案・仮説）：見立ての順 → 判断があれば判断。支持・反証・留保の本数と、まだ済んでいない調べの数を添える（点数にはしない） */
+export function standings(m: Awaited<ReturnType<typeof readMap>>, parent: string) {
+  const kids = (id: string) => m.cards.filter(x => x.parent === id);
+  const open = (id: string): number => kids(id).reduce((n, x) => n + (['survey', 'verify'].includes(x.kind) && !['result', 'closed'].includes(x.work) ? 1 : 0) + open(x.id), 0);
+  return kids(parent).filter(x => STANCE_KINDS.includes(x.kind)).map(x => {
+    const rs = m.refs.filter(r => r.card === x.id);
+    const out = latestOutcome(m, x.id);
+    return { card: x, stance: x.stance ?? 'none', outcome: out ? out.role : null, support: rs.filter(r => r.role === 'support').length, refute: rs.filter(r => r.role === 'refute').length, reserve: rs.filter(r => r.role === 'reserve').length, open: open(x.id) };
+  }).sort((a, b) => STANCE_ORDER.indexOf(a.stance) - STANCE_ORDER.indexOf(b.stance));
+}
+
 /** ある版のカードを読む（判断の根拠は当時の版で開く） */
 export async function readCardRev(env: Env, repo: string, card: string, rev: number) {
   const c = await getCard(env, repo, card);
@@ -419,6 +457,8 @@ export function cardText(m: Awaited<ReturnType<typeof readMap>>, id: string) {
     c.parent && root ? `元の目的：[${root.id}] ${root.title}\n目的へのつながり：${c.body.aim ?? '（まだ書いていない）'}` : '',
     c.body.note ? `メモ：${c.body.note}` : '',
     refs.length ? `関係（このカードから）：\n${refs.map(r => `  - ${refLine(m, r)}`).join('\n')}` : '関係（このカードから）：まだない',
+    STANCE_KINDS.includes(c.kind) ? `今の見立て：${STANCES[c.stance ?? 'none']}${c.stance_why ? `（${c.stance_why}）` : ''}${c.stance_next ? `\n次に確かめること：${c.stance_next}` : ''}` : '',
+    ...(() => { const ss = standings(m, id); return ss.length ? [`今の見立て（案ごと、有力が先）：\n${ss.map(x => `  - [${x.card.id}] ${x.card.title}：${x.outcome ? `判断 ${OUTCOMES[x.outcome]}（見立て ${STANCES[x.stance]}）` : STANCES[x.stance]}${x.card.stance_why ? `・${x.card.stance_why}` : ''}${x.card.stance_next ? `・次：${x.card.stance_next}` : ''}（支持 ${x.support}・反証 ${x.refute}・留保 ${x.reserve}・済んでいない調べ ${x.open}）`).join('\n')}`] : []; })(),
     // 判断：このカードについての最新の採否（前の判断に置き換えられたものは除く）
     ...(() => { const o = latestOutcome(m, id); return o ? [`判断：${OUTCOMES[o.role]}（[${o.card}]・${o.detail?.reason ?? ''}${o.detail?.revisit ? `・見直しの条件：${o.detail.revisit}` : ''}）`] : []; })(),
     ...(['question', 'idea'].includes(c.kind) ? (() => { const ds = m.cards.filter(x => x.kind === 'decide' && (!c.parent || x.parent === id)); return ds.length ? [`判断の履歴：\n${ds.map(d => `  - [${d.id}] ${d.title}${superseded(m).has(d.id) ? '（置き換え済み）' : ''}${(() => { const ab = m.refs.find(r => r.card === d.id && r.role === 'about'); return ab ? `（照らした問い 版 ${ab.target_rev}）` : ''; })()}：${m.refs.filter(r => r.card === d.id && OUTCOMES[r.role]).map(r => `${m.cards.find(x => x.id === r.target)?.title ?? r.target}＝${OUTCOMES[r.role]}`).join('・')}`).join('\n')}`] : []; })() : []),
