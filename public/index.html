@@ -496,6 +496,7 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 #kpis .kpi span{font-size:12.5px}
 .cv-nav{display:flex;justify-content:center;align-items:center;gap:6px;margin:-2px 0 6px;color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
 .nexta .btn{margin-top:2px}.waits{margin:0;padding-left:18px}.waits li{margin:4px 0}
+.tview{margin:0 0 12px}
 .rm-entry-h{margin:2px 0 4px;font-size:12px;color:var(--mute);font-weight:700}.rm-block{color:var(--judge)}
 .rm-goals .g-done{color:var(--mute)}.rm-goals .g-done > span:first-child{color:var(--done)}.rm-goals .g-doing{font-weight:700}.rm-goals .g-doing > span:first-child{color:var(--doing)}
 .rm-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12.5px;margin:4px 0 6px}
@@ -624,6 +625,7 @@ function useRepo(r) {
  REPO = r; try { localStorage.setItem("idea-flow-repo", REPO); } catch {}
  $("#repo").value = REPO;
  applyPlan(MODELS[r].v);
+ if (typeof tview === "function" && document.getElementById("tFlow")) tview();
  render();
 }
 async function reload(r) { const v = await fetchPlan(r); TODAY = v.today; MODELS[r] = model(v); if (r === REPO) useRepo(r); else renderTalk(); }
@@ -1091,14 +1093,27 @@ function gantt() {
  document.querySelectorAll("[data-gf]").forEach((b) => b.onclick = () => { GF = b.dataset.gf; gantt(); });
 }
 document.getElementById("v-time").innerHTML = `
+ <div class="seg2 tview" role="tablist" aria-label="時系列の見方"><button role="tab" data-tview="flow">流れ</button><button role="tab" data-tview="gantt">日程</button></div>
+ <div id="tGantt">
  <div class="tnav"><button class="icon" id="tPrev" aria-label="前へ">‹</button><b id="rlabel"></b><button class="icon" id="tNext" aria-label="次へ">›</button><button class="todayb" id="tToday">今日へ</button></div>
  <div class="chips" id="tchips"></div>
  <div class="tcard"><div class="gwrap"><div class="gantt" id="gantt"></div></div></div>
  <div class="tsub"><div class="seg2 sm" role="tablist">${Object.entries(WIDTHS).map(([k, v]) => `<button role="tab" data-range="${k}">${v[0]}</button>`).join("")}</div><button class="link" id="fold-all">全部たたむ</button><button class="link" id="open-all">全部ひらく</button></div>
  <details class="legend-d"><summary>記号の見方</summary><div class="legend"><span><i class="ld"></i>PR を作った</span><span><i class="lm"></i>マージ</span><span><i class="lm" style="background:var(--ink)"></i>決まった日</span><span><i class="lb" style="background:var(--done)"></i>済み</span><span><i class="lb" style="background:var(--doing)"></i>進行中</span><span><i class="lb" style="background:var(--wait)"></i>待ち</span><span><i class="lb" style="background:var(--judge)"></i>判断待ち</span><span><i class="lb" style="background:var(--accent)"></i>レビュー待ち（PR が開いている）</span><span><i class="lb" style="background:var(--plan-bar)"></i>予定</span><span><b style="color:var(--judge)">⚠</b> 前提が動いた</span><span>行を押すと、待っている相手・前提・品質確認</span></div></details>
-<h2 style="font-size:18px;margin:26px 0 2px">工程の流れ</h2>
+</div>
+<div id="tFlow"><h2 class="hs" style="margin-top:14px">工程の流れ</h2>
 <p class="mute" style="margin:0 0 8px;font-size:13px">プロジェクトの流れと現在地。並びは計画の順で、つながり（前後の決まり）は「つながり」で見る。</p>
-<div id="steps"></div>`;
+<div id="steps"></div></div>`;
+/* 時系列の見方（C01）：スマホは「流れ」を先に、「日程」でガント。PC も切り替えられる。選んだものは端末・アプリごとに覚える */
+function tview(v) {
+ const key = "idea-flow-tview:" + REPO;
+ if (v) { try { localStorage.setItem(key, v); } catch {} } else { try { v = localStorage.getItem(key); } catch {} }
+ if (!v) v = innerWidth < 760 ? "flow" : "gantt";
+ document.getElementById("tFlow").hidden = v !== "flow"; document.getElementById("tGantt").hidden = v !== "gantt";
+ document.querySelectorAll("[data-tview]").forEach((b) => b.setAttribute("aria-selected", b.dataset.tview === v));
+}
+document.querySelectorAll("[data-tview]").forEach((b) => b.onclick = () => tview(b.dataset.tview));
+tview();
 document.querySelectorAll("[data-range]").forEach((b) => b.onclick = () => { range = b.dataset.range; OFF = 0; try { localStorage.setItem("idea-flow-range", range); } catch {} gantt(); });
 document.getElementById("tPrev").onclick = () => { OFF--; gantt(); };
 document.getElementById("tNext").onclick = () => { OFF++; gantt(); };
