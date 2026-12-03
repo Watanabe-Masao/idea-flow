@@ -752,6 +752,15 @@ for (const k of kinds) {
     await pg.locator('#rsv [data-rmode="overview"]').click();
     assert.match(await pg.locator('#rsv [data-rbr="bk-2"]').innerText(), /見立て：有力/);
     assert.match(await pg.locator('#rsv [data-rbr="bk-3"]').innerText(), /見立て：追加調査/);
+    // 重みは左の帯の太さで：枝ごと受け継ぐ（照り返しの下の検証も太い）。見方は1行で
+    assert.equal(await pg.locator('#rsv [data-rbr="bk-2"]').getAttribute('data-w'), 'strong');
+    assert.equal(await pg.locator('#rsv [data-rbr="bk-3"]').getAttribute('data-w'), 'more');
+    await pg.locator('#rsv [data-rbr="bk-2"]').click();
+    assert.equal(await pg.locator('#rsv .rs-map button.rs-node[data-rsel="bk-10"]').getAttribute('data-w'), 'strong', '枝の下は受け継ぐ');
+    const bw = await pg.locator('#rsv [data-rbr="bk-2"]').evaluate((el) => parseFloat(getComputedStyle(el).borderLeftWidth));
+    const bw2 = await pg.locator('#rsv [data-rbr="bk-3"]').evaluate((el) => parseFloat(getComputedStyle(el).borderLeftWidth));
+    assert.ok(bw > bw2, `有力の帯（${bw}px）は追加調査（${bw2}px）より太い`);
+    assert.match(await pg.locator('#rsv .rs-wkey').innerText(), /帯の太さ\s*有力\s*検討\s*追加調査\s*根拠不足\s*まだ見ていない/);
     assert.deepEqual(errs, []);
     await pg.close();
   });
