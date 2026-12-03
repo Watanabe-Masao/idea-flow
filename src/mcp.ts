@@ -1,7 +1,7 @@
 // Claude のコネクタ（MCP、Streamable HTTP）。工程表を読む・自分の状態を書くための入口。合言葉は URL の /mcp/<MCP_TOKEN>。
 // 道具は idea_flow ひとつ（action と args）。会話は始めた時点の道具の一覧を使い続けるので、入口の形は変えず、action を足す・替える。
 import type { Env } from './types.ts';
-import { safeEqual } from './util.ts';
+import { denied, resolveToken } from './auth.ts';
 import { applyProposal, impact, propose, proposalStates, type Change } from './propose.ts';
 import { addRef, branch, cardText, CARD_KINDS, createCompare, createDecision, createMap, getCard, listMaps, readCardRev, readMap, setStance, setState, STANCES, updateCard, VERDICTS, WORKS } from './research.ts';
 import { REPO_RE } from './gh.ts';
@@ -110,6 +110,8 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
   const repo = String(a.repo ?? DEFAULT_REPO);
   if (!REPO_RE.test(repo)) return text('repo は owner/name', true);
   const as = String(a.as ?? '');
+  const no = denied(env.AUTH, action, as, repo);
+  if (no) return text(no, true);
   const note = a.note ? fit(String(a.note), 'note', 'note') : undefined;
   switch (action) {
     case 'help':
@@ -332,7 +334,7 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       return text(rows.map(r => {
         const b = r.before ? JSON.parse(r.before) : null, f = r.after ? JSON.parse(r.after) : null;
         const ch = b && f && typeof b === 'object' && typeof f === 'object' && r.target.startsWith('item:') ? Object.keys({ ...b, ...f }).filter(k => JSON.stringify(b[k]) !== JSON.stringify(f[k])).map(k => `${k}: ${JSON.stringify(b[k]) ?? '—'} → ${JSON.stringify(f[k]) ?? '—'}`).join('、') : b ? '書き換え' : '新しく';
-        return `${r.at.slice(0, 16).replace('T', ' ')} UTC ${r.by} ${r.target}：${ch}${r.note ? `（${r.note}）` : ''}`;
+        return `${r.at.slice(0, 16).replace('T', ' ')} UTC ${r.by}${r.actor && r.actor !== '共有の合言葉' ? `［${r.actor}］` : ''} ${r.target}：${ch}${r.note ? `（${r.note}）` : ''}`;
       }).join('\n'));
     }
     case 'sync': {
@@ -367,8 +369,11 @@ async function handle(env: Env, m: Rpc) {
   }
 }
 
-export async function handleMcp(req: Request, env: Env, token: string): Promise<Response> {
-  if (!env.MCP_TOKEN || !safeEqual(token, env.MCP_TOKEN)) return new Response('Not found', { status: 404 });
+export async function handleMcp(req: Request, env0: Env, token: string): Promise<Response> {
+  // 合言葉から身元を決める（as は名乗り。許可はこの身元で決まる）
+  const who = await resolveToken(env0, token);
+  if (!who) return new Response('Not found', { status: 404 });
+  const env: Env = { ...env0, AUTH: who };
   if (req.method === 'GET') return new Response('Method Not Allowed', { status: 405, headers: { allow: 'POST' } });
   if (req.method === 'DELETE') return new Response(null, { status: 204 });
   if (req.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });

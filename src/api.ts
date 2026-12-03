@@ -1,5 +1,6 @@
 // 画面の API。合言葉（ADMIN_TOKEN）が要る。書くのは基本コネクタから、画面からは差し込みと答えだけ。
 import type { Env } from './types.ts';
+import { issueToken, listTokens, revokeToken, ROLES } from './auth.ts';
 import { errorJson, json, safeEqual } from './util.ts';
 import { addComment, answer, AnswerConflict, Blocked, pinProject, TooLong, closeThread, confirmRequest, DEFAULT_REPO, history, holdQuestion, interrupt, listTalkSeen, markTalkSeen, planView, reopenThread, syncGh } from './plan.ts';
 import { proposalStates } from './propose.ts';
@@ -11,13 +12,18 @@ const isAdmin = (req: Request, env: Env) => {
   return !!env.ADMIN_TOKEN && h.startsWith('Bearer ') && safeEqual(h.slice(7), env.ADMIN_TOKEN);
 };
 
-export async function handleApi(req: Request, env: Env): Promise<Response> {
+export async function handleApi(req: Request, env0: Env): Promise<Response> {
   const url = new URL(req.url);
   const p = url.pathname;
-  if (!isAdmin(req, env)) return errorJson('合言葉が必要です', 401);
+  if (!isAdmin(req, env0)) return errorJson('合言葉が必要です', 401);
+  const env: Env = { ...env0, AUTH: { label: '画面（管理の合言葉）', role: 'main', repos: null } };
   const repo = url.searchParams.get('repo') || DEFAULT_REPO;
   if (!REPO_RE.test(repo)) return errorJson('repo は owner/name', 400);
   try {
+    // コネクタの合言葉（rel-2）：役割つきで出す・一覧・取り消す。出したときだけ合言葉そのものを返す
+    if (req.method === 'GET' && p === '/api/tokens') return json({ tokens: await listTokens(env), roles: ROLES, legacy: !!env.MCP_TOKEN });
+    if (req.method === 'POST' && p === '/api/tokens') { try { return json(await issueToken(env, '渡辺さん（画面）', await req.json().catch(() => ({})) as never)); } catch (e) { return errorJson((e as Error).message, 400); } }
+    if (req.method === 'POST' && p === '/api/tokens/revoke') { try { return json(await revokeToken(env, String(((await req.json().catch(() => ({}))) as { id?: unknown }).id ?? ''))); } catch (e) { return errorJson((e as Error).message, 400); } }
     if (req.method === 'GET' && p === '/api/repos') return json((await env.DB.prepare('SELECT DISTINCT repo FROM plan_projects ORDER BY repo').all<{ repo: string }>()).results.map(r => r.repo));
     // 研究マップ（段階1）：読む・枝を立てる・根拠と工程へのリンク。書く人は「渡辺さん（画面）」
     if (req.method === 'GET' && p === '/api/research') return json({ maps: await listMaps(env, repo) });

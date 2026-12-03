@@ -1000,4 +1000,24 @@ for (const k of kinds) {
     assert.deepEqual(errs, []);
     await pg.close();
   });
+
+  test(`${k}：コネクタの合言葉（rel-2）：品質のタブで出すと、コネクタの URL を一度だけ見せる。一覧に合言葉は出ない。取り消せる`, async () => {
+    const { pg, errs } = await open(b!, 390);
+    await pg.click('#t-qa');
+    await pg.waitForSelector('#tokens #tkForm');
+    await pg.fill('#tkLabel', `作業 ${k}`); await pg.selectOption('#tkRole', 'worker');
+    await pg.click('#tkForm button');
+    await pg.waitForSelector('#tkUrl');
+    const url = await pg.locator('#tkUrl').innerText();
+    assert.match(url, /\/mcp\/[A-Za-z0-9_-]{43}$/);
+    const tok = url.split('/mcp/')[1];
+    assert.match(await pg.locator('#tokens .list').innerText(), new RegExp(`作業 ${k}[\\s\\S]*作業スレッド[\\s\\S]*まだ使っていない`));
+    assert.ok(!(await pg.locator('#tokens .list').innerText()).includes(tok), '一覧に合言葉は出ない');
+    pg.once('dialog', d => d.accept());
+    await pg.locator('#tokens .list .item', { hasText: `作業 ${k}` }).locator('[data-revoke]').click();
+    await pg.waitForFunction((l) => !document.querySelector('#tokens .list')!.textContent!.includes(l), `作業 ${k}`);
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
 }
