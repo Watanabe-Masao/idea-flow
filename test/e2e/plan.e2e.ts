@@ -557,6 +557,58 @@ for (const k of kinds) {
     await pg.close();
   });
 
+  test(`${k}：1行でアイデアマップを始め、種類を選ばずに3案を並べ、1枝だけに問いを立てる。目的に効くかを元の目的と並べる`, async () => {
+    const { pg, errs } = await open(b!, 390);
+    await pg.click('#t-link');
+    const line = `雨の予報が変わったとき、青果の発注判断をしやすくしたい ${Date.now()}`;
+    await pg.fill('#rsLine', line);
+    await pg.selectOption('#rsProj', 'moon');
+    await pg.click('#rsStart');
+    await pg.waitForSelector('#rsv .rs-map');
+    assert.match(await pg.locator('#rsv .rh').innerText(), /アイデア：雨の予報が変わったとき/);
+    assert.match(await pg.locator('#rsv .rs-root').innerText(), /起点の案（アイデア）/);
+    const root = await pg.locator('#rsv .rs-root').getAttribute('data-rsel');
+    await pg.locator('#rsv .rs-root').click();
+    await pg.locator(`#rsv .rs-selp [data-rc="${root}"]`).click();
+    for (const t of ['前日14時の予報と現在を比較', '降り始めがずれたら通知', '前年の似た日を出す']) {
+      await pg.locator('#rsv [data-rform="branch"]').click();
+      assert.equal(await pg.locator('#rsKind').inputValue(), 'idea', '画面では「案」を最初から選んでいる');
+      await pg.fill('#rsTitle', t); await pg.click('#rsSend');
+      await pg.waitForFunction((x) => document.querySelector('#rsv .rs-card h2')?.textContent === x, t);
+      await pg.click('#rsBack');
+      await pg.waitForFunction((x) => document.querySelector('#rsv .rs-card h2')?.textContent === x, line);
+    }
+    // 1 枝（前日14時の比較）だけに問いを立てる。分かれた理由・目的へのつながりは任意
+    await pg.locator('#rsv .rs-list [data-rc]').filter({ hasText: '前日14時の予報と現在を比較' }).click();
+    await pg.locator('#rsv [data-rform="branch"]').click();
+    await pg.selectOption('#rsKind', 'question');
+    await pg.fill('#rsTitle', '受信遅れと予報の変更をどう見分ける？');
+    await pg.locator('#rsv .rs-opt summary').click();
+    await pg.fill('#rsF_fork', '予報の受信遅れも調べる');
+    await pg.fill('#rsF_aim', '予報の変更を誤認しないための前提');
+    await pg.click('#rsSend');
+    await pg.waitForFunction(() => document.querySelector('#rsv .rs-card h2')?.textContent === '受信遅れと予報の変更をどう見分ける？');
+    const t = await pg.locator('#rsv').innerText();
+    assert.match(t, /分かれた理由\s*予報の受信遅れも調べる/);
+    assert.match(t, /目的に効くか\s*元の目的\s*雨の予報が変わったとき[^\n]*\s*このカードのつながり\s*予報の変更を誤認しないための前提/);
+    // 全体図：起点から3案、問いは1枝の下だけ
+    await pg.locator('#rsv [data-rmap]').click();
+    await pg.waitForSelector('#rsv .rs-map');
+    assert.equal(await pg.locator('#rsv .rs-map > ul > li').count(), 3);
+    assert.match(await pg.locator('#rsv .rs-br.open').innerText(), /前日14時の予報と現在を比較[\s\S]*受信遅れと予報の変更をどう見分ける？/);
+    assert.equal(await pg.locator('#rsv .rs-map [data-rsel]').filter({ hasText: 'どう見分ける' }).count(), 1);
+    // つながりの一覧と、プロジェクトのカードの「＋ アイデア」
+    await pg.click('#rsBack');
+    assert.match(await pg.locator('#rsEntry').innerText(), new RegExp(`${line}\\s*アイデア・工程グループ`));
+    // プロジェクトのカードの「＋ アイデア」：そのプロジェクトを選んだ1行の入力へ
+    await pg.click('#t-time');
+    await pg.locator('[data-rs-new="moon"]:visible').first().click();
+    assert.equal(await pg.locator('#rsProj').inputValue(), 'moon');
+    assert.equal(await pg.evaluate(() => document.activeElement?.id), 'rsLine');
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
   test(`${k}：本番の形（18 枚）：深い枝から元の問いと枝分かれ元へ別々に1操作。共有 URL でも同じ道筋、全体図に戻ると枝・選択・焦点。ここから再開`, async () => {
     const { pg, errs } = await open(b!, 390);
     await pg.click('#t-link');
@@ -571,10 +623,10 @@ for (const k of kinds) {
     assert.match(await pg.locator('#rsv .rs-path').innerText(), path);
     const h2 = () => pg.locator('#rsv .rs-card h2').textContent();
     // 元の問いへ1操作、「‹」で今のカードへ。枝分かれ元へ1操作、「‹」で今のカードへ
-    await pg.locator('#rsv [data-rjump="bk-1"]').click();
+    await pg.locator('#rsv .rs-jump [data-rjump="bk-1"]').click();
     assert.equal(await h2(), '高い太陽の下で、なぜ黒球温度を高めに推定する？');
     await pg.click('#rsBack'); assert.equal(await h2(), 'R3 の減りは別のずれの肩代わり');
-    await pg.locator('#rsv [data-rjump="bk-11"]').click();
+    await pg.locator('#rsv .rs-jump [data-rjump="bk-11"]').click();
     assert.equal(await h2(), '2026年4〜10月で C0 と R3 を1回だけ比べる');
     await pg.click('#rsBack'); assert.equal(await h2(), 'R3 の減りは別のずれの肩代わり');
     assert.equal(await pg.evaluate(() => document.activeElement?.id), 'rsH', '開いたカードの見出しに焦点');

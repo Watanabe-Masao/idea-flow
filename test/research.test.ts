@@ -121,3 +121,26 @@ test('本番の黒球温度と同じ形（18 枚・関係 31 本）を起こせ�
   const roles = m.refs.reduce((o: Record<string, number>, r) => ({ ...o, [r.role]: (o[r.role] ?? 0) + 1 }), {});
   assert.deepEqual(roles, { support: 1, reserve: 11, plan: 4, source: 15 });
 });
+
+test('アイデアから始める：起点は「案」。1行が原文として版 1 に残る。旧来の研究（問い）の再送の照合は変わらない', async () => {
+  const env = await setup();
+  const line = '雨の予報が変わったとき、青果の発注判断をしやすくしたい';
+  const a = await createMap(env, REPO, '渡辺さん（画面）', { project: 'moon', title: line, root: { title: line, kind: 'idea' }, request_id: 'n1', id: 'hz' });
+  assert.deepEqual(a, { map: 'hz', card: 'hz-1', rev: 1, replayed: false });
+  assert.equal((await getCard(env, REPO, 'hz-1'))!.kind, 'idea');
+  assert.equal((await createMap(env, REPO, '渡辺さん（画面）', { project: 'moon', title: line, root: { title: line, kind: 'idea' }, request_id: 'n1' })).replayed, true);
+  await assert.rejects(createMap(env, REPO, 'メイン', { project: 'moon', title: 'x', root: { title: 'x', kind: 'fact' }, request_id: 'n2' }), /起点の種類は/);
+  assert.equal((await listMaps(env, REPO)).find(m => m.id === 'hz')!.root_kind, 'idea');
+  // 3 案を並べ、1 枝だけに問いを立てる。案には分かれた理由・目的へのつながりを任意で
+  for (const [t, r] of [['前日14時の予報と現在を比較', 'i1'], ['降り始めがずれたら通知', 'i2'], ['前年の似た日を出す', 'i3']]) await branch(env, REPO, 'メイン', { parent: 'hz-1', kind: 'idea', title: t, request_id: r });
+  await branch(env, REPO, 'メイン', { parent: 'hz-2', kind: 'question', title: '受信遅れと予報の変更をどう見分ける？', fork: '予報の受信遅れも調べる', aim: '予報の変更を誤認しないための前提', request_id: 'q1' });
+  const m = await readMap(env, REPO, 'hz');
+  assert.deepEqual(m.cards.filter(c => c.parent === 'hz-1').map(c => c.kind), ['idea', 'idea', 'idea']);
+  const t = cardText(m, 'hz-5');
+  assert.match(t, /分かれた理由：予報の受信遅れも調べる/);
+  assert.match(t, /元の目的：\[hz-1\] 雨の予報が変わったとき[\s\S]*目的へのつながり：予報の変更を誤認しないための前提/);
+  assert.match(cardText(m, 'hz-3'), /目的へのつながり：（まだ書いていない）/, '書いていなければ、自動で貢献を決めない');
+  // 旧来の研究（起点が問い）は今までどおり
+  const b = await createMap(env, REPO, 'メイン', { project: 'moon', title: '黒球温度', root: ROOT, request_id: 'm1', id: 'bg' });
+  assert.equal((await getCard(env, REPO, b.card))!.kind, 'question');
+});

@@ -6,9 +6,10 @@ import { fit, getItem, isMain, isOwner, loadPlan, logStmt } from './plan.ts';
 import { nowIso, sha256 } from './util.ts';
 
 /** カードの種類（作るときに明示し、あとから変えない。調査から仮説が生まれたら子カードを足す）。比較・判断は段階2 */
-export const CARD_KINDS: Record<string, string> = { question: '問い', fact: '観測・事実', hypothesis: '仮説', survey: '調査', verify: '検証' };
+export const CARD_KINDS: Record<string, string> = { idea: '案', question: '問い', fact: '観測・事実', hypothesis: '仮説', survey: '調査', verify: '検証' };
 /** 種類ごとに書く欄（表示の名前）。解釈は事実と分けて書く */
 export const BODY_FIELDS: Record<string, [string, string][]> = {
+  idea: [['desc', '中身']],
   question: [['q', '問い'], ['scope', '調べる範囲']],
   fact: [['value', '確認できた値・記述'], ['target', '対象'], ['cond', '条件'], ['unit', '単位'], ['source', '出典'], ['interp', '解釈（事実とは分ける）']],
   hypothesis: [['claim', '説明'], ['support_if', 'どうなれば支持'], ['refute_if', 'どうなれば反証']],
@@ -31,9 +32,13 @@ export type ResearchMap = { id: string; project: string; title: string; root: st
 /** 同じ request_id で違う中身を送った（上書きしない） */
 export class RequestConflict extends Error { constructor(id: string) { super(`request_id「${id}」は別の中身で使われています。上書きしていません。新しい request_id で送り直してください`); } }
 
+/** どの種類にも付けられる任意の欄：分かれた理由（話が逸れたとき1行）・目的へのつながり（元の目的にどう効くか。分からなければ「まだ不明」） */
+export const COMMON_FIELDS: [string, string][] = [['fork', '分かれた理由'], ['aim', '目的へのつながり']];
+/** 起点の種類（旧来の研究は問い、新しいマップは案も選べる） */
+export const ROOT_KINDS = ['question', 'idea'];
 function cleanBody(kind: string, b: Record<string, unknown> = {}): CardBody {
   const out: CardBody = {};
-  for (const [k, label] of [...BODY_FIELDS[kind], ['note', 'メモ']]) { const v = b[k]; if (v != null && String(v).trim()) out[k] = fit(String(v).trim(), 'note', label); }
+  for (const [k, label] of [...BODY_FIELDS[kind], ...COMMON_FIELDS, ['note', 'メモ']]) { const v = b[k]; if (v != null && String(v).trim()) out[k] = fit(String(v).trim(), 'note', label); }
   return out;
 }
 const canWrite = (as: string) => isMain(as) || isOwner(as);
@@ -56,13 +61,16 @@ async function nextCardId(env: Env, repo: string, map: string) {
 }
 
 /** 研究を始める：研究・起点のカード・最初の版を一括で保存（研究 ID はまだ無いので、再送の照合は request_id だけで行う） */
-export async function createMap(env: Env, repo: string, as: string, a: { project: string; title: string; root: { title: string; owner?: string } & Record<string, unknown>; request_id?: string; id?: string }) {
-  if (!canWrite(as)) throw new Error('研究を始められるのはメインと渡辺さんです');
-  if (!a.title?.trim() || !a.root?.title?.trim()) throw new Error('title（研究の名前）と root.title（起点の問い）が要ります');
+export async function createMap(env: Env, repo: string, as: string, a: { project: string; title: string; root: { title: string; owner?: string; kind?: string } & Record<string, unknown>; request_id?: string; id?: string }) {
+  if (!canWrite(as)) throw new Error('マップを始められるのはメインと渡辺さんです');
+  if (!a.title?.trim() || !a.root?.title?.trim()) throw new Error('title（マップの名前）と root.title（起点。アイデアでも問いでも1行で）が要ります');
+  const rk = String(a.root.kind ?? 'question');
+  if (!ROOT_KINDS.includes(rk)) throw new Error(`起点の種類は ${ROOT_KINDS.map(k => `${k}＝${CARD_KINDS[k]}`).join('・')}`);
   const p = await loadPlan(env, repo);
   if (!p.projects.some(x => x.id === a.project)) throw new Error(`プロジェクト ${a.project} はありません`);
-  const body = cleanBody('question', a.root);
-  const hash = await reqHash({ op: 'map', project: a.project, title: a.title.trim(), root: a.root.title.trim(), owner: a.root.owner ?? null, body });
+  const body = cleanBody(rk, a.root);
+  // 旧来（起点が問い）の再送の照合は今までと同じ中身で（kind を足さない）
+  const hash = await reqHash({ op: 'map', project: a.project, title: a.title.trim(), root: a.root.title.trim(), owner: a.root.owner ?? null, body, ...(rk === 'question' ? {} : { kind: rk }) });
   const prev = await replay(env, repo, 'research_revisions', a.request_id, hash);
   if (prev) { const c = await getCard(env, repo, String(prev.card)); return { map: c!.map, card: c!.id, rev: Number(prev.rev), replayed: true }; }
   const id = (a.id ?? `r${Date.now().toString(36)}`).replace(/[^\w-]/g, '').slice(0, 40);
@@ -71,9 +79,9 @@ export async function createMap(env: Env, repo: string, as: string, a: { project
   try {
     await env.DB.batch([
       env.DB.prepare('INSERT INTO research_maps (repo, id, project, title, root, created_at, created_by) VALUES (?,?,?,?,?,?,?)').bind(repo, id, a.project, fit(a.title.trim(), 'note', '研究の名前'), root, at, as),
-      env.DB.prepare('INSERT INTO research_cards (repo, id, map, parent, kind, title, owner, work, verdict, rev, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(repo, root, id, null, 'question', fit(a.root.title.trim(), 'note', '起点の問い'), a.root.owner ?? null, 'doing', 'none', 1, at, at),
-      env.DB.prepare('INSERT INTO research_revisions (repo, card, rev, body, reason, by, at, request_id, req_hash) VALUES (?,?,?,?,?,?,?,?,?)').bind(repo, root, 1, JSON.stringify(body), '研究を始めた', as, at, a.request_id ?? null, hash),
-      logStmt(env, repo, as, 'research:' + id, null, { title: a.title, root: a.root.title }, '研究を始めた'),
+      env.DB.prepare('INSERT INTO research_cards (repo, id, map, parent, kind, title, owner, work, verdict, rev, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(repo, root, id, null, rk, fit(a.root.title.trim(), 'note', '起点'), a.root.owner ?? null, 'doing', 'none', 1, at, at),
+      env.DB.prepare('INSERT INTO research_revisions (repo, card, rev, body, reason, by, at, request_id, req_hash) VALUES (?,?,?,?,?,?,?,?,?)').bind(repo, root, 1, JSON.stringify(body), rk === 'idea' ? 'マップを始めた' : '研究を始めた', as, at, a.request_id ?? null, hash),
+      logStmt(env, repo, as, 'research:' + id, null, { title: a.title, root: a.root.title, kind: rk }, rk === 'idea' ? 'マップを始めた' : '研究を始めた'),
     ]);
   } catch (e) {
     // 同時に同じ request_id が届いたら、先に入った方を返す
@@ -159,7 +167,7 @@ export async function getCard(env: Env, repo: string, id: string): Promise<Card 
 }
 
 export async function listMaps(env: Env, repo: string, project?: string) {
-  const ms = (await env.DB.prepare(`SELECT m.*, (SELECT COUNT(*) FROM research_cards c WHERE c.repo = m.repo AND c.map = m.id) AS cards FROM research_maps m WHERE m.repo = ?${project ? ' AND m.project = ?' : ''} ORDER BY m.created_at DESC`).bind(...(project ? [repo, project] : [repo])).all<ResearchMap & { cards: number }>()).results;
+  const ms = (await env.DB.prepare(`SELECT m.*, (SELECT COUNT(*) FROM research_cards c WHERE c.repo = m.repo AND c.map = m.id) AS cards, (SELECT kind FROM research_cards c WHERE c.repo = m.repo AND c.id = m.root) AS root_kind FROM research_maps m WHERE m.repo = ?${project ? ' AND m.project = ?' : ''} ORDER BY m.created_at DESC`).bind(...(project ? [repo, project] : [repo])).all<ResearchMap & { cards: number }>()).results;
   return ms;
 }
 
@@ -189,12 +197,16 @@ export function cardText(m: Awaited<ReturnType<typeof readMap>>, id: string) {
   const { path, children, siblings } = pathOf(m.cards, id);
   const st = (x: Card) => `${CARD_KINDS[x.kind]}・${WORKS[x.work]}・${VERDICTS[x.verdict]}`;
   const refs = m.refs.filter(r => r.card === id);
+  const root = m.cards.find(x => x.id === m.map.root);
   return [
     `研究「${m.map.title}」（${m.map.id}・工程グループ ${m.map.project}）`,
     `道筋：${path.map(x => `[${x.id}] ${x.title}`).join(' → ')}`,
     '',
     `[${c.id}] ${c.title}（${st(c)}・版 ${c.rev}${c.owner ? `・担当 ${c.owner}` : ''}）`,
     ...BODY_FIELDS[c.kind].map(([k, label]) => `${label}：${c.body[k] ?? (['observed', 'found', 'value'].includes(k) ? 'まだない（未確認）' : '（書いていない）')}`),
+    c.body.fork ? `分かれた理由：${c.body.fork}` : '',
+    // 目的に効くか：元の目的（起点）と並べる。書いていなければ「まだ書いていない」（自動で貢献を決めない）
+    c.parent && root ? `元の目的：[${root.id}] ${root.title}\n目的へのつながり：${c.body.aim ?? '（まだ書いていない）'}` : '',
     c.body.note ? `メモ：${c.body.note}` : '',
     refs.length ? `関係（このカードから）：\n${refs.map(r => `  - ${REF_ROLES[r.role]}：${r.target}${r.target_rev ? `（版 ${r.target_rev}）` : ''}${r.note ? `（${r.note}）` : ''}`).join('\n')}` : '関係（このカードから）：まだない',
     m.refs.some(r => r.target === id && CARD_ROLES.includes(r.role)) ? `このカードを根拠にしている：\n${m.refs.filter(r => r.target === id && CARD_ROLES.includes(r.role)).map(r => `  - [${r.card}] ${m.cards.find(x => x.id === r.card)?.title ?? ''}（${REF_ROLES[r.role]}）`).join('\n')}` : '',
