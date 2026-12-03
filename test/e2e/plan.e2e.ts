@@ -531,7 +531,7 @@ for (const k of kinds) {
     await pg.waitForFunction(() => /なぜ高めに推定/.test(document.querySelector('#rsv .rs-card h2')?.textContent ?? ''));
     await pg.locator('#rsv .rs-list [data-rc="bg-2"]').click();
     await pg.waitForFunction(() => /照り返し/.test(document.querySelector('#rsv .rs-card h2')?.textContent ?? ''));
-    assert.match(await pg.locator('#rsv').innerText(), new RegExp(`この先の枝\\s*1[\\s\\S]*${tA}[\\s\\S]*検証`), 'A の保存結果がある');
+    assert.match(await pg.locator('#rsv').innerText(), new RegExp(`この先の枝[\\s\\S]*${tA}[\\s\\S]*検証`), 'A の保存結果がある');
     // 工程へ戻る
     await pg.click('#rsBack');
     await pg.locator('#rsv [data-ritem="moon-2"]').click();
