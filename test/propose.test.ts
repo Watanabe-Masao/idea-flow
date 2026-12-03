@@ -130,3 +130,22 @@ test('反映の途中で断られたら「反映に失敗」と理由・何件�
   const st = (await proposalStates(env, REPO)).find(x => x.id === r.id)!;
   assert.equal(st.state, 'failed'); assert.match(String(st.note), /1 件を書いたところ/);
 });
+
+test('段階はプロジェクトでなく項目に：プロジェクトを消す（drop_project）は、項目と after が残っていれば断り、消した中身は履歴に残る', async () => {
+  const env = await setup();
+  await setProject(env, REPO, 'メイン', 'p0', { name: 'P0', goals: [['a', 'done']] });
+  await setProject(env, REPO, 'メイン', 'p1', { name: 'P1', goals: [['b', 'done']], after: ['p0'] });
+  await addItem(env, REPO, 'メイン', 'p1', { id: 'x', t: 'P1 の項目' });
+  await assert.rejects(impact(env, REPO, [{ op: 'drop_project', id: 'p1', why: 'x' }]), /まだ項目があります/);
+  await assert.rejects(impact(env, REPO, [{ op: 'drop_project', id: 'p0', why: 'x' }]), /P1 の after に無いプロジェクト p0/);
+  await assert.rejects(impact(env, REPO, [{ op: 'set', id: 'x', patch: { project: 'p0' } }, { op: 'drop_project', id: 'p1', why: '' }]), /why/);
+  const ch = [{ op: 'set' as const, id: 'x', patch: { project: 'p0' } }, { op: 'drop_project' as const, id: 'p1', why: '渡辺さん 12/3「そちらでお願いします」' }];
+  const im = await impact(env, REPO, ch);
+  assert.match(im.text, /プロジェクトを消す：P1（p1）/); assert.match(im.text, /− プロジェクトがなくなる：P1/);
+  const r = await propose(env, REPO, 'メイン', 'まとめる', ch);
+  await applyProposal(env, REPO, 'メイン', r.id, 'チャットで OK');
+  const v = await planView(env, REPO, { sync: false });
+  assert.ok(!v.projects.some(p => p.id === 'p1')); assert.equal(v.items.find(x => x.id === 'x')!.project, 'p0');
+  const h = await history(env, REPO, 'project:p1');
+  assert.match(String(h[0].note), /消した：渡辺さん 12\/3/); assert.ok(h[0].before);
+});

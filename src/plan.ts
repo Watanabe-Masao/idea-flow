@@ -413,6 +413,23 @@ export async function pinProject(env: Env, repo: string, by: string, id: string,
   return next;
 }
 
+/** プロジェクトを消す（渡辺さんが個別に決めたときだけ。CLAUDE.md）。中に項目が残っている・ほかのプロジェクトの after に入っているときは断る。
+ *  消す前の中身は履歴に残す（戻せるように） */
+export async function removeProject(env: Env, repo: string, as: string, id: string, why: string) {
+  if (!isMain(as)) throw new Error('プロジェクトを消せるのはメインだけです（渡辺さんが決めたとき）');
+  if (!why?.trim()) throw new Error('消す理由（渡辺さんがいつ決めたか）が要ります');
+  if (id === INBOX) throw new Error('差し込みは消せません');
+  const r = await env.DB.prepare('SELECT ord, data FROM plan_projects WHERE repo = ? AND id = ?').bind(repo, id).first<{ ord: number; data: string }>();
+  if (!r) throw new Error(`プロジェクト ${id} はありません`);
+  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM plan_items WHERE repo = ? AND project = ?').bind(repo, id).first<{ n: number }>();
+  if (n?.n) throw new Error(`プロジェクト ${id} にはまだ項目が ${n.n} 件あります（先に移す）`);
+  const others = (await env.DB.prepare('SELECT id, data FROM plan_projects WHERE repo = ? AND id != ?').bind(repo, id).all<{ id: string; data: string }>()).results;
+  const refs = others.filter(o => (JSON.parse(o.data).after ?? []).includes(id)).map(o => o.id);
+  if (refs.length) throw new Error(`プロジェクト ${refs.join('・')} の after に ${id} が入っています（先に外す）`);
+  await env.DB.prepare('DELETE FROM plan_projects WHERE repo = ? AND id = ?').bind(repo, id).run();
+  await log(env, repo, as, 'project:' + id, { ...JSON.parse(r.data), ord: r.ord }, null, `消した：${why.trim()}`);
+}
+
 export async function setProject(env: Env, repo: string, as: string, id: string, patch: Record<string, unknown>, note?: string) {
   if (!isMain(as)) throw new Error('プロジェクトを書けるのはメインだけです');
   if ('pin' in patch || 'pin_why' in patch) throw new Error('ピンは action="pin" で（主要は1つだけ、のため）');
