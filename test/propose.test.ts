@@ -149,3 +149,33 @@ test('段階はプロジェクトでなく項目に：プロジェクトを消�
   const h = await history(env, REPO, 'project:p1');
   assert.match(String(h[0].note), /消した：渡辺さん 12\/3/); assert.ok(h[0].before);
 });
+
+test('プロジェクトを消すのと履歴は一緒に：履歴が書けなければ消さない', async () => {
+  const env = await setup();
+  await setProject(env, REPO, 'メイン', 'p9', { name: 'P9', goals: [['a', 'done']] });
+  const { removeProject } = await import('../src/plan.ts');
+  await env.DB.prepare('ALTER TABLE plan_log RENAME TO plan_log_x').run();
+  await assert.rejects(removeProject(env, REPO, 'メイン', 'p9', '試験'));
+  await env.DB.prepare('ALTER TABLE plan_log_x RENAME TO plan_log').run();
+  assert.ok((await planView(env, REPO, { sync: false })).projects.some(p => p.id === 'p9'), '履歴が書けなかったので消えていない');
+  await removeProject(env, REPO, 'メイン', 'p9', '試験');
+  assert.ok(!(await planView(env, REPO, { sync: false })).projects.some(p => p.id === 'p9'));
+  assert.match(String((await history(env, REPO, 'project:p9'))[0].note), /消した：試験/);
+});
+
+test('未解決の提案は、済んだ提案が 30 件を超えても質問の一覧と提案の状態から落ちない', async () => {
+  const env = await setup();
+  await setProject(env, REPO, 'メイン', 'moon', { entry: [['予算', 'todo']] });
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'a', t: '素材' });
+  const bad = await propose(env, REPO, 'メイン', '失敗する', [{ op: 'set', id: 'a', patch: { prio: 'high' } }, { op: 'set', id: 'a', patch: { s: 'doing' } }]);
+  await answer(env, REPO, bad.id, '承認する');
+  await assert.rejects(applyProposal(env, REPO, 'メイン', bad.id));
+  for (let i = 0; i < 31; i++) {
+    const r = await propose(env, REPO, 'メイン', `済む ${i}`, [{ op: 'set', id: 'a', patch: { note: `メモ ${i}` } }]);
+    await applyProposal(env, REPO, 'メイン', r.id, 'OK');
+  }
+  const st = await proposalStates(env, REPO);
+  assert.equal(st.find(x => x.id === bad.id)?.state, 'failed', '失敗した提案は残る');
+  assert.equal(st.filter(x => x.state === 'applied').length, 30, '済んだものは 30 件まで');
+  assert.ok((await listQuestions(env, REPO)).some(q => q.id === bad.id), '質問の一覧にも残る（ホームが拾う）');
+});

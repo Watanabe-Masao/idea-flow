@@ -153,7 +153,8 @@ export async function propose(env: Env, repo: string, as: string, t: string, cha
  *  画面とコネクタが同じものを使う。差は承認したときの形（見出しと行）のまま返し、画面で計算し直さない */
 export type ProposalState = { id: number; state: 'wait' | 'approved' | 'applied' | 'declined' | 'stale' | 'failed'; note?: string; diff: [string, string[]][] };
 export async function proposalStates(env: Env, repo: string): Promise<ProposalState[]> {
-  const rows = (await env.DB.prepare('SELECT id, answer, answered_at, applied_at, apply_error, change FROM plan_questions WHERE repo = ? AND change IS NOT NULL ORDER BY id DESC LIMIT 30').bind(repo).all<Record<string, string | null>>()).results;
+  // 30 件の上限は済んだもの（反映済み・承認されなかった）だけに。答え待ち・承認済みで未反映（反映待ち・再提示・失敗）は全部
+  const rows = (await env.DB.prepare("SELECT id, answer, answered_at, applied_at, apply_error, change FROM plan_questions WHERE repo = ? AND change IS NOT NULL AND ((applied_at IS NULL AND (answered_at IS NULL OR answer LIKE '承認%')) OR id IN (SELECT id FROM plan_questions WHERE repo = ? AND change IS NOT NULL AND (applied_at IS NOT NULL OR (answered_at IS NOT NULL AND answer NOT LIKE '承認%')) ORDER BY id DESC LIMIT 30)) ORDER BY id DESC").bind(repo, repo).all<Record<string, string | null>>()).results;
   const norm = (x: unknown) => JSON.stringify(x).replace(/（(あと \d+ 日|今日|過ぎている)）/g, '');
   const out: ProposalState[] = [];
   for (const r of rows) {

@@ -186,3 +186,18 @@ test('MCP：impact は書かずに差、propose は承認依頼、today に承�
     assert.match((await call(env, 'read', { id: 'a' })).text, /優先度：高/);
   } finally { undo(); }
 });
+
+test('MCP：today と mine（渡辺さん）に「着手に必要な判断」', async () => {
+  const undo = fakeGitHub();
+  try {
+    const env = fakeEnv();
+    await call(env, 'import', { as: 'メイン', ...SEED });
+    const d = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+    await call(env, 'add', { as: 'メイン', project: 'moon', item: { id: 'p', t: '前の工程' } });
+    await call(env, 'add', { as: 'メイン', project: 'moon', item: { id: 'q', t: '今日始める工程', deps: ['p'], from: d } });
+    await call(env, 'set', { as: 'メイン', id: 'p', s: 'stop' });
+    const t = (await call(env, 'today')).text;
+    assert.match(t, /着手に必要な判断（渡辺さん）（1）\n- \[q\] 今日始める工程[\s\S]*渡辺さんの判断：前工程 \[p\]「前の工程」が中止された（判断が要る） → 中止された前工程の代わりを決める/);
+    assert.match((await call(env, 'mine', { as: '渡辺さん' })).text, /\[q\]/);
+  } finally { undo(); }
+});

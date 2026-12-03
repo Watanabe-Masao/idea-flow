@@ -24,6 +24,11 @@ export async function start(port = 8788): Promise<Server> {
   await setProject(env, REPO, 'メイン', 'wpe1', { name: 'WPE Phase 1', goals: [['土台', 'doing']], after: ['wpe0'], entry: [['素材がそろう', 'todo']] });
   // 着手候補（v3-c）：始められる予定（優先度あり）と、着手条件で止まっている予定
   await addItem(env, REPO, 'メイン', 'wpe0', { id: 'cand-1', t: '候補になる項目', prio: 'high' });
+  // 着手に必要な判断：今日始める予定の前工程が中止された（ホームの「あなたの番」に出る）
+  await setProject(env, REPO, 'メイン', 'dec', { name: '判断の試験', goals: [['決める', 'todo']] });
+  await addItem(env, REPO, 'メイン', 'dec', { id: 'dec-p', t: '中止になる前工程' });
+  await addItem(env, REPO, 'メイン', 'dec', { id: 'dec-q', t: '前工程が中止された予定', deps: ['dec-p'], from: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10) });
+  await setItem(env, REPO, 'メイン', 'dec-p', { s: 'stop' });
   await addItem(env, REPO, 'メイン', 'wpe1', { id: 'cand-2', t: '条件待ちの項目', from: '2026-01-05' });
   // 完了条件が 0 件の工程（時系列で「条件未設定」になり、済みにならないこと）
   await setProject(env, REPO, 'メイン', 'empty', { name: '条件の無い工程', goals: [] });

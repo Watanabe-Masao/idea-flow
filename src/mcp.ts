@@ -66,7 +66,7 @@ const md = (d?: string) => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
 const when = (x: VItem) => x.mile ? md(x.mile) : x.from ? (x.to && x.to !== x.from ? `${md(x.from)}〜${md(x.to)}` : md(x.from)) : x.later ? '来年・未定' : '時期なし';
 const st = (x: VItem) => `${STATES[x.eff] ?? x.eff}${x.eff !== x.s ? `（自動：${x.why}。手の状態は ${STATES[x.s]}）` : ''}`;
 const qline = (q: View['questions'][number]) => `- ${q.kind === 'approve' ? '承認 ' : ''}Q${q.id}${q.item ? ` [${q.item}]` : ''} ${q.q}${q.options.length ? `（${q.options.join('／')}${q.rec ? `・勧め ${q.rec}` : ''}）` : ''}${q.hold_until && !q.answer ? `［保留・再確認 ${q.hold_until}］` : ''}${q.proposal ? (q.applied_at ? '［提案・反映済み］' : q.answer && /^承認/.test(q.answer) ? '［提案・承認済み・未反映 → action="apply"］' : '［提案］') : ''}　聞いた ${q.asked_by}・${q.asked_at.slice(5, 16).replace('T', ' ')} UTC${q.answer ? `\n    答え：${q.answer}（${q.answered_at!.slice(5, 16).replace('T', ' ')} UTC）` : ''}`;
-const line = (x: VItem) => `- [${x.id}] ${x.t}　${st(x)}・${when(x)}${x.kind ? `・${KINDS[x.kind]}` : ''}${x.owner ? `・担当 ${x.owner}` : ''}${x.ref ? `・${x.ref}` : ''}${x.wait && x.eff !== 'done' ? `\n    待っている：${WAITS[x.wait[0]]}（${x.wait[1]}）` : ''}${x.ask && x.eff !== 'done' ? `\n    お願い：${x.ask}` : ''}${x.merged?.length ? `\n    PR #${x.merged.join('・#')} がマージされた（項目を書いたあと）` : ''}${['plan', 'wait', 'judge'].includes(x.eff) && x.blockers?.some(b => b.kind === 'dep' || b.kind === 'dep_stop') ? `\n    始められない：${x.blockers.filter(b => b.kind === 'dep' || b.kind === 'dep_stop').map(blockerText).join('、')}` : ''}${x.paused ? `\n    中断：${x.paused.why ?? ''}${x.paused.for ? `（[${x.paused.for}]）` : ''}` : ''}`;
+const line = (x: VItem) => `- [${x.id}] ${x.t}　${st(x)}・${when(x)}${x.kind ? `・${KINDS[x.kind]}` : ''}${x.owner ? `・担当 ${x.owner}` : ''}${x.ref ? `・${x.ref}` : ''}${x.wait && x.eff !== 'done' ? `\n    待っている：${WAITS[x.wait[0]]}（${x.wait[1]}）` : ''}${x.ask && x.eff !== 'done' ? `\n    お願い：${x.ask}` : ''}${x.merged?.length ? `\n    PR #${x.merged.join('・#')} がマージされた（項目を書いたあと）` : ''}${x.eff === 'plan' && x.actor?.who === 'me' && x.blockers?.length ? `\n    渡辺さんの判断：${x.blockers.filter(b => b.next.who === 'me').map(b => `${b.why} → ${b.next.how}`).join('、')}` : ''}${['plan', 'wait', 'judge'].includes(x.eff) && x.blockers?.some(b => b.kind === 'dep' || b.kind === 'dep_stop') ? `\n    始められない：${x.blockers.filter(b => b.kind === 'dep' || b.kind === 'dep_stop').map(blockerText).join('、')}` : ''}${x.paused ? `\n    中断：${x.paused.why ?? ''}${x.paused.for ? `（[${x.paused.for}]）` : ''}` : ''}`;
 
 function detail(v: View, x: VItem) {
   const p = v.projects.find(q => q.id === x.project);
@@ -151,6 +151,8 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       const soon = (d?: string) => !!d && d <= new Date(Date.parse(v.today) + 3 * 864e5).toISOString().slice(0, 10);
       const groups: [string, VItem[]][] = [
         ['判断待ち（人）', live.filter(x => x.eff === 'judge' || x.wait?.[0] === 'human')],
+        // 始める日が来たのに、渡辺さんにしか外せない理由（中止された前工程・止めるピン）で止まっている予定。理由と次の対応はサーバーの判定のまま
+        ['着手に必要な判断（渡辺さん）', live.filter(x => x.eff === 'plan' && x.actor.who === 'me' && x.blockers.length)],
         ['レビュー待ち（PR が開いている）', live.filter(x => x.eff === 'review')],
         ['3日以内に日付・期限', live.filter(x => soon(x.mile) || soon(x.due) || (x.to && soon(x.to) && x.eff !== 'plan'))],
         ['前提が動いた（確かめ直し）', live.filter(x => (x.prem ?? []).some(q => q.moved && !q.asked))],
