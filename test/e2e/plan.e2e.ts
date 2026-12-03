@@ -441,4 +441,28 @@ for (const k of kinds) {
     assert.deepEqual(errs, []);
     await ctx.close();
   });
+  test(`${k}：工程詳細の「次の操作」と「この項目を待つ工程」、表紙の前後（W01・H01）`, async () => {
+    const qid = Number(await (await fetch(`${URL0}__test/ask?item=ui-3`)).text());
+    await fetch(`${URL0}__test/ask?appr=1`);
+    const { pg, errs } = await open(b!, 390);
+    // 表紙が2件以上なら前後のボタンで送れる
+    if (await pg.locator('.covers .cover').count() > 1) {
+      await pg.locator('[data-cv="1"]').click();
+      await pg.waitForFunction(() => /^2 \//.test(document.querySelector('#cvNow')?.textContent ?? ''));
+    }
+    // この項目を待つ工程
+    await pg.evaluate(() => (window as unknown as { __open: (id: string) => void }).__open('ui-2'));
+    assert.match(await pg.locator('#sheet').innerText(), /この項目を待つ工程 1[\s\S]*実機で見る：ひと目/);
+    await pg.locator('#sheet .waits [data-open="ui-3"]').click();
+    // 次の操作：この項目に結び付いた質問が 1 件なら、その吹き出しへ
+    const nx = pg.locator('#sheet .nexta [data-next-to]');
+    if (await nx.count()) {
+      assert.equal(await nx.getAttribute('data-next-to'), `q-${qid}`);
+      await nx.click();
+      await pg.waitForSelector('#room:not([hidden])');
+      assert.ok(await pg.locator(`#m-q-${qid}`).evaluate((e) => e.classList.contains('focus')), '次の操作でその質問が示される');
+    } else assert.match(await pg.locator('#sheet .nexta').innerText(), /対応する \d+ 件をスレッドで見る/);
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
 }

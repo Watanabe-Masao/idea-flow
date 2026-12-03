@@ -281,13 +281,7 @@ select{font:inherit;font-size:14px;min-height:44px;padding:0 8px;border:1px soli
  --judge:#F4C98E;--judge-soft:#37291D;--wait:#a2a6d8;--wait-soft:#24263a;--review:#7fabc8;--review-soft:#1c2a33;
  --danger:#e0806f;--danger-soft:#3a201c;--me:#24402f;--me-ink:#e4eae6;
  --sh-1:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.25);--sh-2:0 14px 44px rgba(0,0,0,.5);color-scheme:dark}}
-:root[data-theme="dark"]{
- --bg:#171D19;--card:#1D2420;--ink:#EEEAE0;--mute:#AFB6AA;--rule:#2C3530;--soft:#212924;
- --accent:#B0CDB8;--accent-soft:#25342C;--onfill:#1B352A;--cover:#B0CDB8;--cover-ink:#1B352A;--cover-mute:#35503F;
- --doing:#5fa788;--doing-soft:#1d3028;--done:#5e7268;--done-soft:#1f2925;--plan:#6f7d76;--plan-bar:#33403a;
- --judge:#F4C98E;--judge-soft:#37291D;--wait:#a2a6d8;--wait-soft:#24263a;--review:#7fabc8;--review-soft:#1c2a33;
- --danger:#e0806f;--danger-soft:#3a201c;--me:#24402f;--me-ink:#e4eae6;
- --sh-1:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.25);--sh-2:0 14px 44px rgba(0,0,0,.5);color-scheme:dark}
+/* 暗い配色は上の一か所だけ（手で切り替える仕組みは無いので、二重の写しを消した。P1） */
 
 /* 2) 土台 */
 html{-webkit-text-size-adjust:100%}
@@ -500,6 +494,8 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 #kpis .kpi{background:transparent;border:0;border-radius:0;box-shadow:none;padding:8px 4px;min-height:44px}
 #kpis .kpi b{font-size:22px}
 #kpis .kpi span{font-size:12.5px}
+.cv-nav{display:flex;justify-content:center;align-items:center;gap:6px;margin:-2px 0 6px;color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+.nexta .btn{margin-top:2px}.waits{margin:0;padding-left:18px}.waits li{margin:4px 0}
 .rm-entry-h{margin:2px 0 4px;font-size:12px;color:var(--mute);font-weight:700}.rm-block{color:var(--judge)}
 .rm-goals .g-done{color:var(--mute)}.rm-goals .g-done > span:first-child{color:var(--done)}.rm-goals .g-doing{font-weight:700}.rm-goals .g-doing > span:first-child{color:var(--doing)}
 .rm-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12.5px;margin:4px 0 6px}
@@ -801,6 +797,15 @@ function renderTalk() {
  if (recent.length) h += `<h2 class="hs">最近の動き</h2>` + recent.map(({ m, t, M }) => `<button class="recent" data-act-repo="${esc(M.repo)}" data-act-thread="${t.key}" data-act-item="${m.item || ""}"><small>${esc(short(M.repo))}・${t.name}・${ago(m.at)}</small><span>${m.side === "r" ? "渡辺さん" : m.by}：${clip(m.q ? m.q.q : m.text, 80)}</span></button>`).join("");
  box.innerHTML = h;
  box.querySelectorAll("[data-copy]").forEach((b) => b.onclick = () => copyText(unesc(b.dataset.copy)));
+ // 表紙の前後（横に払うのと同じ。動きを減らす設定では一気に送る）
+ const cvs = box.querySelector("#covers");
+ if (cvs) {
+  const at = () => Math.round(cvs.scrollLeft / Math.max(1, cvs.firstElementChild.getBoundingClientRect().width + 10));
+  const n = cvs.children.length, now = box.querySelector("#cvNow");
+  const go = (i) => { const k = Math.max(0, Math.min(n - 1, i)); cvs.children[k].scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest", inline: "center" }); };
+  box.querySelectorAll("[data-cv]").forEach((b) => b.onclick = () => go(at() + Number(b.dataset.cv)));
+  if (now) cvs.addEventListener("scroll", () => { now.textContent = `${Math.min(n, at() + 1)} / ${n}`; }, { passive: true });
+ }
  box.querySelectorAll(".hsum a[href]").forEach((a) => a.onclick = (e) => { e.preventDefault(); const t = document.getElementById(a.getAttribute("href").slice(1)); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); });
  box.querySelectorAll("[data-app]").forEach((b) => b.onclick = () => { SCROLLS.home = window.scrollY; useRepo(b.dataset.app); TV = "repo"; try { history.pushState({ tv: "repo" }, ""); } catch {} renderTalk(); window.scrollTo(0, 0); });
  // 承認・判断・返事は、質問・依頼の番号でその吹き出しまで直接開く（U01）。リポジトリと組で扱う
@@ -817,7 +822,7 @@ function cover(me) {
   .sort((p, q) => late(p) - late(q) || String(p.due || "9999").localeCompare(String(q.due || "9999")) || K[p.kind] - K[q.kind] || String(p.at).localeCompare(String(q.at)) || String(p.qid || p.req || p.item).localeCompare(String(q.qid || q.req || q.item)))
   .filter((a, i, all) => all.findIndex((b) => b.repo === a.repo && (b.qid || b.req || b.item) === (a.qid || a.req || a.item) && b.kind === a.kind) === i).slice(0, 3);
  if (!xs.length) return `<section class="covers"><div class="cover empty"><p class="cv-k">あなたの番</p><b class="cv-t">いま対応が必要な件はありません</b></div></section>`;
- return `<section class="covers" aria-label="いま見る件（${xs.length}件）">${xs.map((a, i) => `<button class="cover actmain" data-act-repo="${esc(a.repo)}" data-act-thread="${a.thread.key}" data-act-item="${a.item || ""}" data-act-to="${a.qid ? "q-" + a.qid : a.req ? "c-" + a.req : ""}" aria-label="${i + 1}件目／${xs.length}件：${KIND[a.kind]}"><span class="cv-k">あなたの番 ／ ${KIND[a.kind]}${xs.length > 1 ? `<i>${i + 1} / ${xs.length}</i>` : ""}</span><b class="cv-t">${clip(a.title, 90)}</b><small class="cv-s">${esc(short(a.repo))}・${a.thread.name}${a.when ? `・${a.when}` : ""}</small><span class="cv-go">${LINK[a.kind]}<span aria-hidden="true">↗</span></span></button>`).join("")}</section>`;
+ return `<section class="covers" id="covers" aria-label="いま見る件（${xs.length}件）" aria-roledescription="カルーセル">${xs.map((a, i) => `<button class="cover actmain" data-act-repo="${esc(a.repo)}" data-act-thread="${a.thread.key}" data-act-item="${a.item || ""}" data-act-to="${a.qid ? "q-" + a.qid : a.req ? "c-" + a.req : ""}" aria-label="${i + 1}件目／${xs.length}件：${KIND[a.kind]}"><span class="cv-k">あなたの番 ／ ${KIND[a.kind]}${xs.length > 1 ? `<i>${i + 1} / ${xs.length}</i>` : ""}</span><b class="cv-t">${clip(a.title, 90)}</b><small class="cv-s">${esc(short(a.repo))}・${a.thread.name}${a.when ? `・${a.when}` : ""}</small><span class="cv-go">${LINK[a.kind]}<span aria-hidden="true">↗</span></span></button>`).join("")}</section>${xs.length > 1 ? `<div class="cv-nav"><button class="icon" data-cv="-1" aria-label="前の件">‹</button><span id="cvNow" aria-live="polite">1 / ${xs.length}</span><button class="icon" data-cv="1" aria-label="次の件">›</button></div>` : ""}`;
 }
 function renderRepo(box, M) {
  const q = QTEXT.trim().toLowerCase().replace(/^#/, "");
@@ -862,7 +867,7 @@ async function loadLog(repo, key) {
  try { const xs = await api(`/api/log?repo=${encodeURIComponent(repo)}&limit=100`); LOGS[repo + "|" + key] = xs.filter((L) => want.has(L.target)).reverse(); if (ROOM === key && REPO === repo) drawRoom(false); } catch {}
 }
 const curThread = () => MODELS[REPO] && MODELS[REPO].threads.find((y) => y.key === ROOM);
-let FOCUS = null; // 開いたあとに見せる吹き出し（q-番号 / c-番号）
+let FOCUS = null, FOCUSED = null; // 開いたあとに見せる吹き出し（q-番号 / c-番号）と、示している間
 function openRoom(key, push = true, pick = null) {
  const t = MODELS[REPO] && MODELS[REPO].threads.find((y) => y.key === key);
  if (!t) { if (ROOM === key) closeRoom(); return; }
@@ -943,10 +948,12 @@ function drawRoom(scroll) {
  const box = $("#rmMsgs");
  if (FOCUS) {
   const f = FOCUS; FOCUS = null; const el = document.getElementById("m-" + f);
-  if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("focus"); const h = el.querySelector(".qq") || el.querySelector(".bb"); if (h) { h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); } setTimeout(() => el.classList.remove("focus"), 2400); }
+  if (el) { el.scrollIntoView({ block: "center" }); FOCUSED = { id: f, until: Date.now() + 2400 }; el.classList.add("focus"); setTimeout(() => { const e = document.getElementById("m-" + f); if (e) e.classList.remove("focus"); }, 2400); const h = el.querySelector(".qq") || el.querySelector(".bb"); if (h) { h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); } }
   else { if (scroll !== false) box.scrollTop = box.scrollHeight; $("#msg").textContent = "この項目は現在の一覧にありません"; }
  } else if (scroll !== false) box.scrollTop = box.scrollHeight;
  else box.scrollTop = prevTop;
+ // 描き直し（履歴が届いたなど）でも、示している吹き出しの枠はしばらく残す
+ if (FOCUSED && FOCUSED.until > Date.now()) { const e = document.getElementById("m-" + FOCUSED.id); if (e) e.classList.add("focus"); } else FOCUSED = null;
  $("#rmBack").onclick = () => history.back();
  if ($("#rmOC")) $("#rmOC").onclick = () => { if (t.closed) act("/api/thread", { thread: t.key, action: "reopen" }, "再開しました"); else { CLOSING = true; drawRoom(false); } };
  if ($("#clNo")) $("#clNo").onclick = () => { CLOSING = false; drawRoom(false); };
@@ -1229,6 +1236,8 @@ function open(id) {
  const q = qaOf(x);
  sin.innerHTML = `<div class="sh-top"><div><small>選択中 ・ ${x.proj.name}${x.owner ? ` ・ 担当 ${x.owner}` : ""}</small><h3>${x.t}${kd(x)}</h3><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span>${x.why ? ` <span class="auto">自動：${x.why}（手の状態は ${S[x.hand] ? S[x.hand][0] : x.hand}）</span>` : ""} <span class="mute" style="font-size:13px">　${when}　${linkify(x.ref)}</span></div><button class="close" aria-label="閉じる">×</button></div>
  ${blockBox(x)}
+ ${nextAct(x)}
+ ${x.blocks.length ? `<div class="box"><h4>この項目を待つ工程 <span class="mute">${x.blocks.length}</span></h4><ul class="waits">${x.blocks.map((d) => `<li><button class="link" data-open="${d.id}">${d.t}</button> <span class="pill ${S[d.s][1]}">${S[d.s][0]}</span></li>`).join("")}</ul>${x.blocks.some((d) => (d.blockers || []).some((b) => b.ref !== x.id)) ? `<p class="mute" style="font-size:12.5px;margin:4px 0 0">ほかにも満たしていない条件がある工程は、この項目が済んでもすぐには始められない</p>` : ""}</div>` : ""}
  ${issBox(issNums((x.ref || "") + " " + (x.wait ? x.wait[1] : "")))}
  ${x.wait && x.s !== "done" ? `<div class="box"><h4>待っている相手</h4>${W[x.wait[0]]}：${x.wait[1]}</div>` : ""}
  ${(x.merged || []).length ? `<div class="box"><h4>見直す</h4>PR ${linkify(x.merged.map((n) => "#" + n).join("・"))} が、この項目を最後に書いたあとにマージされた</div>` : ""}
@@ -1250,6 +1259,18 @@ function blockBox(x) {
  const go = (b) => b.kind === "dep" || b.kind === "dep_stop" ? `<button class="link" data-open="${b.ref}">前工程を開く</button>` : "";
  return `<div class="box blk ${bs.some((b) => b.next && b.next.who === "me") ? "me" : ""}"><h4>${live ? "まだ済んでいない前提" : "着手を止めている理由"}</h4><ul>${bs.map((b) => `<li><b>${b.why}</b><span class="mute">次の対応：${b.next ? `${b.next.label}が${b.next.how}` : "—"}</span>${go(b)}</li>`).join("")}</ul></div>`;
 }
+/* 次の操作 1 つ（W01）：この項目に結び付いた承認・判断・返事が 1 件ならそこへ、複数ならスレッドへ、前工程が理由ならその工程へ */
+function nextAct(x) {
+ const M = MODELS[REPO];
+ const as = M ? M.acts.filter((a) => a.item === x.id && ["appr", "q", "check"].includes(a.kind)) : [];
+ const dep = (x.blockers || []).find((b) => b.kind === "dep" || b.kind === "dep_stop");
+ let btn;
+ if (as.length === 1) { const a = as[0]; btn = `<button class="btn" data-next-room="${a.thread.key}" data-next-to="${a.qid ? "q-" + a.qid : "c-" + a.req}">${{ appr: "承認内容を見る", q: "判断の理由を見る", check: "返事を見る" }[a.kind]}</button>`; }
+ else if (as.length > 1) btn = `<button class="btn" data-talk="${x.id}">対応する ${as.length} 件をスレッドで見る</button>`;
+ else if (dep) btn = `<button class="btn" data-open="${dep.ref}">前工程を開く</button>`;
+ else return "";
+ return `<div class="box nexta"><h4>次の操作</h4>${btn}</div>`;
+}
 /* 工程グループ（プロジェクト）の条件：達成 n / 全 m。済ませた PR はリンク */
 function condBox(p) {
  if (!p) return "";
@@ -1269,6 +1290,7 @@ function openQA(id) {
 function wire() {
  sin.querySelector(".close").onclick = () => { sheet.hidden = true; selected = null; document.querySelectorAll(".gr").forEach((r) => r.classList.remove("sel")); };
  sin.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => open(b.dataset.open));
+ sin.querySelectorAll("[data-next-room]").forEach((b) => b.onclick = () => { sheet.hidden = true; FOCUS = b.dataset.nextTo; openRoom(b.dataset.nextRoom, true, selected); });
  sin.querySelectorAll("[data-qa]").forEach((b) => b.onclick = () => openQA(b.dataset.qa));
  sin.querySelectorAll("[data-talk]").forEach((b) => b.onclick = () => { sheet.hidden = true; const t = MODELS[REPO] && MODELS[REPO].threads.find((y) => y.items.some((z) => z.id === b.dataset.talk)); if (t) openRoom(t.key, true, b.dataset.talk); });
  sin.scrollTop = 0;
