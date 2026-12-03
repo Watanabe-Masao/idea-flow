@@ -1370,6 +1370,11 @@ function swipe(el, { axis, ok, move, end, start }) {
   end: (go, d) => { const g = document.getElementById("gantt"); if (g) { g.style.transition = "transform var(--dur-2) var(--ease)"; g.style.transform = ""; } if (go && window.__gantt) { OFF += d < 0 ? 1 : -1; window.__gantt(); } } });
  // キーボードが出たとき、部屋を見えている高さに合わせる（入力欄がキーボードの下に隠れないように）
  const vv = window.visualViewport;
+ // 下のタブを、見えている画面の下にそろえる（iPhone のホーム画面アプリで、キーボードを閉じたあとなどに
+ // 画面の高さ（innerHeight）が見えている高さとずれたまま残り、下のタブが画面の途中に浮くことがあった 12/3）
+ const nav = document.querySelector(".nav");
+ const placeNav = () => { if (!vv || !nav) return; const d = Math.round(vv.offsetTop + vv.height - innerHeight); nav.style.transform = d ? `translateX(-50%) translateY(${d}px)` : ""; };
+ if (vv) { vv.addEventListener("resize", placeNav); vv.addEventListener("scroll", placeNav); addEventListener("scroll", placeNav, { passive: true }); addEventListener("resize", placeNav); addEventListener("pageshow", placeNav); document.addEventListener("focusout", () => setTimeout(placeNav, 300)); placeNav(); }
  if (vv) { const fit = () => { if (room.hidden) return; room.style.height = vv.height + "px"; room.style.top = vv.offsetTop + "px"; room.style.bottom = "auto"; }; vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); new MutationObserver(fit).observe(room, { attributes: true, attributeFilter: ["hidden"] }); }
 })();
 boot();
