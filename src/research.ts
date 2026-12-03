@@ -29,10 +29,12 @@ export const REF_ROLES: Record<string, string> = {
   source: '出典', support: '支持の根拠', refute: '反証の根拠', reserve: '留保', plan: '工程', continues: '検証の続き',
   // 比較と判断が作る関係（research_compare・research_decide から。research_ref では足さない）
   candidate: '比較の候補', compared: '使った比較', adopt: '採用', hold: '保留', drop: '見送り', supersedes: '前の判断',
+  // 比較・判断が照らした問い（親のカード）。あとで目的を書き直しても、どの版に照らして決めたかを読めるよう版を固定する
+  about: '照らした問い',
 };
 /** カード（その時の版）を指す関係。支持・反証・留保は「どの部分に効くか」（part）を書ける。検証の続きは根拠の強さとは別 */
 const CARD_ROLES = ['support', 'refute', 'reserve'];
-const CARD_TARGET_ROLES = [...CARD_ROLES, 'continues', 'candidate', 'compared', 'adopt', 'hold', 'drop', 'supersedes'];
+const CARD_TARGET_ROLES = [...CARD_ROLES, 'continues', 'candidate', 'compared', 'adopt', 'hold', 'drop', 'supersedes', 'about'];
 /** research_ref で足せる関係 */
 export const ADDABLE_ROLES = ['source', 'support', 'refute', 'reserve', 'plan', 'continues'];
 export const OUTCOMES: Record<string, string> = { adopt: '採用', hold: '保留', drop: '見送り' };
@@ -280,11 +282,11 @@ export async function createCompare(env: Env, repo: string, as: string, a: { par
   }
   const title = (a.title?.trim() ? fit(a.title.trim(), 'note', '比較の名前') : `比較：${parent.title}`).slice(0, 200);
   const body = cleanBody('compare', { criteria, note: a.note });
-  const hash = await reqHash({ op: 'compare', parent: parent.id, title, body, rows });
+  const hash = await reqHash({ op: 'compare', parent: parent.id, parent_rev: parent.rev, title, body, rows });
   const prev = await replay(env, repo, 'research_revisions', a.request_id, hash);
   if (prev) return { card: String(prev.card), map: parent.map, rev: Number(prev.rev), replayed: true };
   return await insertRecord(env, repo, as, parent, 'compare', title, body, hash, a.request_id,
-    rows.map(r => ({ role: 'candidate', target: r.id, rev: r.rev, detail: r.detail })), '比較を残した');
+    [{ role: 'about', target: parent.id, rev: parent.rev, detail: {} }, ...rows.map(r => ({ role: 'candidate', target: r.id, rev: r.rev, detail: r.detail }))], '比較を残した');
 }
 
 /** 判断：問いと比較（の版）を固定し、候補ごとに採用・保留・見送り。複数採用・採用なしも可。
@@ -312,12 +314,15 @@ export async function createDecision(env: Env, repo: string, as: string, a: { pa
     // 採否は、比較で固定した候補の版につける
     rows.push({ role: o.verdict, target: String(o.card), rev: cand.get(String(o.card))!, detail: { reason: fit(reason, 'note', '理由'), ...(revisit ? { revisit: fit(revisit, 'note', '見直しの条件') } : {}) } });
   }
+  // 比較した候補は全部、採用・保留・見送りのどれかにする（選ばなかった案が「未検討」なのか「見送り」なのか曖昧にしない）
+  const missing = [...cand.keys()].filter(k => !seen.has(k));
+  if (missing.length) throw new Error(`比較の候補は全部、採用・保留・見送りのどれかにしてください（まだ：${missing.join('・')}）。見送りや保留にも理由を残す`);
   if (a.supersedes) {
     const p = await getCard(env, repo, String(a.supersedes));
     if (!p || p.kind !== 'decide' || p.map !== parent.map) throw new Error(`前の判断 ${a.supersedes} はこのマップにありません`);
     rows.push({ role: 'supersedes', target: p.id, rev: p.rev, detail: {} });
   }
-  rows.unshift({ role: 'compared', target: cmp.id, rev: cmp.rev, detail: {} });
+  rows.unshift({ role: 'about', target: parent.id, rev: parent.rev, detail: {} }, { role: 'compared', target: cmp.id, rev: cmp.rev, detail: {} });
   const title = (a.title?.trim() ? fit(a.title.trim(), 'note', '判断の名前') : `判断：${parent.title}`).slice(0, 200);
   const body = cleanBody('decide', { why: a.why });
   const hash = await reqHash({ op: 'decide', parent: parent.id, title, body, rows });
@@ -416,7 +421,7 @@ export function cardText(m: Awaited<ReturnType<typeof readMap>>, id: string) {
     refs.length ? `関係（このカードから）：\n${refs.map(r => `  - ${refLine(m, r)}`).join('\n')}` : '関係（このカードから）：まだない',
     // 判断：このカードについての最新の採否（前の判断に置き換えられたものは除く）
     ...(() => { const o = latestOutcome(m, id); return o ? [`判断：${OUTCOMES[o.role]}（[${o.card}]・${o.detail?.reason ?? ''}${o.detail?.revisit ? `・見直しの条件：${o.detail.revisit}` : ''}）`] : []; })(),
-    ...(['question', 'idea'].includes(c.kind) ? (() => { const ds = m.cards.filter(x => x.kind === 'decide' && (!c.parent || x.parent === id)); return ds.length ? [`判断の履歴：\n${ds.map(d => `  - [${d.id}] ${d.title}${superseded(m).has(d.id) ? '（置き換え済み）' : ''}：${m.refs.filter(r => r.card === d.id && OUTCOMES[r.role]).map(r => `${m.cards.find(x => x.id === r.target)?.title ?? r.target}＝${OUTCOMES[r.role]}`).join('・')}`).join('\n')}`] : []; })() : []),
+    ...(['question', 'idea'].includes(c.kind) ? (() => { const ds = m.cards.filter(x => x.kind === 'decide' && (!c.parent || x.parent === id)); return ds.length ? [`判断の履歴：\n${ds.map(d => `  - [${d.id}] ${d.title}${superseded(m).has(d.id) ? '（置き換え済み）' : ''}${(() => { const ab = m.refs.find(r => r.card === d.id && r.role === 'about'); return ab ? `（照らした問い 版 ${ab.target_rev}）` : ''; })()}：${m.refs.filter(r => r.card === d.id && OUTCOMES[r.role]).map(r => `${m.cards.find(x => x.id === r.target)?.title ?? r.target}＝${OUTCOMES[r.role]}`).join('・')}`).join('\n')}`] : []; })() : []),
     m.refs.some(r => r.target === id && CARD_ROLES.includes(r.role)) ? `このカードを根拠にしている：\n${m.refs.filter(r => r.target === id && CARD_ROLES.includes(r.role)).map(r => `  - [${r.card}] ${m.cards.find(x => x.id === r.card)?.title ?? ''}（${REF_ROLES[r.role]}）`).join('\n')}` : '',
     children.length ? `この先の枝：\n${children.map(x => `  - [${x.id}] ${x.title}（${st(x)}）`).join('\n')}` : 'この先の枝：まだない',
     siblings.length ? `並んでいる枝：\n${siblings.map(x => `  - [${x.id}] ${x.title}（${st(x)}）`).join('\n')}` : '',

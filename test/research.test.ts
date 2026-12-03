@@ -210,6 +210,8 @@ test('比較と判断：同じ問いの候補を同じ基準で比べ、採用�
   await assert.rejects(createDecision(env, REPO, 'メイン', { parent: 'hz-1', compare: 'hz-5', outcomes: [{ card: 'hz-3', verdict: 'hold', reason: 'x' }] }), /見直しの条件/);
   await assert.rejects(createDecision(env, REPO, 'メイン', { parent: 'hz-1', compare: 'hz-5', outcomes: [{ card: 'hz-1', verdict: 'adopt', reason: 'x' }] }), /候補ではありません/);
   await assert.rejects(createDecision(env, REPO, '風', { parent: 'hz-1', compare: 'hz-5', outcomes: outs }), /メインと渡辺さん/);
+  // 選ばなかった案を記録から漏らさない：3 案のうち 1 案の採用だけでは保存しない
+  await assert.rejects(createDecision(env, REPO, 'メイン', { parent: 'hz-1', compare: 'hz-5', outcomes: [outs[0]] }), /候補は全部[^（]*（まだ：hz-3・hz-4）/);
   // 判断の前に候補が直されても、採否は比較で固定した版につく
   await updateCard(env, REPO, 'メイン', { card: 'hz-2', expected_rev: 1, desc: '前日14時と今を2列で', reason: '具体に' });
   const d = await createDecision(env, REPO, 'メイン', { parent: 'hz-1', compare: 'hz-5', outcomes: outs, why: '直近の変化を誤認しない', request_id: 'd1' });
@@ -217,15 +219,22 @@ test('比較と判断：同じ問いの候補を同じ基準で比べ、採用�
   let m = await readMap(env, REPO, 'hz');
   assert.equal(m.refs.find(r => r.card === 'hz-6' && r.role === 'adopt')!.target_rev, 1, '当時の版（比較で固定した版）');
   assert.equal(m.refs.find(r => r.card === 'hz-6' && r.role === 'compared')!.target, 'hz-5');
+  // 照らした問いの版も固定する：あとで目的を書き直しても、判断と比較は当時の問いの版を指す
+  assert.deepEqual([m.refs.find(r => r.card === 'hz-6' && r.role === 'about')!.target, m.refs.find(r => r.card === 'hz-6' && r.role === 'about')!.target_rev], ['hz-1', 1]);
+  assert.equal(m.refs.find(r => r.card === 'hz-5' && r.role === 'about')!.target_rev, 1);
+  await updateCard(env, REPO, 'メイン', { card: 'hz-1', expected_rev: 1, aim: '発注の判断を誤らない', reason: '目的を書き足す' });
+  m = await readMap(env, REPO, 'hz');
+  assert.equal(m.refs.find(r => r.card === 'hz-6' && r.role === 'about')!.target_rev, 1, '書き直しても判断は版 1 のまま');
+  assert.match(cardText(m, 'hz-6'), /照らした問い：\[hz-1\] [^（]*（版 1・今は版 2）/);
   assert.equal(latestOutcome(m, 'hz-4')!.role, 'drop');
   const t = cardText(m, 'hz-1');
   assert.match(t, /判断の履歴：\n  - \[hz-6\] 判断：雨の予報[^：]*：14時の予報と現在を並べる＝採用・降り始めがずれたら通知＝保留・前年の似た日を出す＝見送り/);
   assert.match(cardText(m, 'hz-4'), /判断：見送り（\[hz-6\]・直近の変更を知る目的には遠い・見直しの条件：売れ方の比較を別の問いとして扱うとき）/);
   // 結論を変える：前の判断を指す新しい判断。前は消えない
-  await createDecision(env, REPO, 'メイン', { parent: 'hz-1', compare: 'hz-5', outcomes: [{ card: 'hz-3', verdict: 'adopt', reason: '例が集まった' }], supersedes: 'hz-6', request_id: 'd2' });
+  await createDecision(env, REPO, 'メイン', { parent: 'hz-1', compare: 'hz-5', outcomes: [outs[0], { card: 'hz-3', verdict: 'adopt', reason: '例が集まった' }, outs[2]], supersedes: 'hz-6', request_id: 'd2' });
   m = await readMap(env, REPO, 'hz');
   assert.equal(latestOutcome(m, 'hz-3')!.role, 'adopt');
-  assert.equal(latestOutcome(m, 'hz-4'), null, '置き換えた判断の採否は「最新」に数えない');
+  assert.equal(latestOutcome(m, 'hz-4')!.card, 'hz-7', '置き換えた判断の採否は「最新」に数えない（新しい判断の見送り）');
   assert.ok(m.cards.some(c => c.id === 'hz-6'), '前の判断は残る');
   assert.match(cardText(m, 'hz-1'), /\[hz-6\][^\n]*（置き換え済み）/);
   assert.equal(JSON.stringify((await loadPlan(env, REPO)).items), before, '判断を書いても工程は動かない');
