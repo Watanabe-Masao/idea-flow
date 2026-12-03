@@ -170,6 +170,27 @@ test('反映は全件そろうか何もしないか（rel-1）：足した項目
   assert.equal((await applyProposal(env, REPO, 'メイン', r2.id)).replayed, false);
 });
 
+test('工程の版で競合を見つける（rel-1）：影響を確かめてから書き終えるまでに、ほかが工程を書いたら（同じメインでも）反映せず、この反映の分だけ戻す', async () => {
+  const env = await setup();
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'a', t: '素材を集める' });
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'b', t: '絵を描く' });
+  const r = await propose(env, REPO, 'メイン', '二つ', [{ op: 'set', id: 'a', patch: { prio: 'high' } }, { op: 'add', project: 'moon', item: { id: 'c', t: '新しい' } }]);
+  await answer(env, REPO, r.id, '承認する');
+  const DB = (env as { DB: { prepare: (q: string) => { bind: (...a: unknown[]) => { run: () => Promise<unknown> } } } }).DB;
+  const orig = DB.prepare; let hooked = false;
+  DB.prepare = (q: string) => {
+    const st = orig(q);
+    if (!hooked && /INSERT INTO plan_items/.test(q)) { hooked = true; const b0 = st.bind; st.bind = (...a: unknown[]) => { const bs = b0.apply(st, a); const r0 = bs.run; bs.run = async () => { const x = await r0.apply(bs); await setItem(env, REPO, 'メイン', 'b', { prio: 'low' }, '別の話で'); return x; }; return bs; }; }
+    return st;
+  };
+  await assert.rejects(applyProposal(env, REPO, 'メイン', r.id), /反映のあいだに、ほかが工程を書いた（メイン が b）.*書いた 2 件は元に戻した/);
+  DB.prepare = orig;
+  assert.equal((await getItem(env, REPO, 'a'))!.prio, undefined, 'この反映の分は戻す');
+  assert.equal(await getItem(env, REPO, 'c'), null);
+  assert.equal((await getItem(env, REPO, 'b'))!.prio, 'low', '同じメインでも、ほかの書き込みは残す');
+  assert.equal((await proposalStates(env, REPO)).find(x => x.id === r.id)!.state, 'failed');
+});
+
 test('同じ提案を同時に二度反映しない（rel-1）：反映中の印があれば断る。5 分たった印は切れている', async () => {
   const env = await setup();
   await addItem(env, REPO, 'メイン', 'moon', { id: 'a', t: '素材を集める' });
