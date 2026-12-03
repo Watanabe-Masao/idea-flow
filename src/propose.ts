@@ -189,6 +189,8 @@ export async function applyProposal(env: Env, repo: string, as: string, id: numb
   if (!q.answered_at) throw new Error(`Q${id} はまだ承認されていません`);
   if (!/^承認/.test(String(q.answer))) throw new Error(`Q${id} の答えは「${q.answer}」。承認ではないので反映しません`);
   const { changes, diff } = JSON.parse(q.change!) as { changes: Change[]; diff: [string, string[]][] };
+  // 工程の版（工程を書いた履歴の最後の番号）。影響を確かめてから書き終えるまでに、ほかが工程を書いたら反映しない
+  const v0 = await planVersion(env, repo);
   const now = await impact(env, repo, changes);
   // 日が変わって「あと N 日」が動いただけなら同じとみる
   const norm = (x: unknown) => JSON.stringify(x).replace(/（(あと \d+ 日|今日|過ぎている)）/g, '');
@@ -205,7 +207,7 @@ export async function applyProposal(env: Env, repo: string, as: string, id: numb
   }
   // 全件そろって書くか、何も書かないか：書く前の工程を控え、途中で失敗したら、この反映で書いた分を元に戻す
   const snap = await planSnapshot(env, repo);
-  let done = 0;
+  let done = 0, raced = false;
   try {
     for (const c of changes) {
       if (c.op === 'set') await setItem(env, repo, as, c.id, c.patch, note);
@@ -214,9 +216,11 @@ export async function applyProposal(env: Env, repo: string, as: string, id: numb
       else await setProject(env, repo, as, c.id, c.patch, note);
       done++;
     }
+    const moved = await foreignWrites(env, repo, v0, note);
+    if (moved.length) { raced = true; throw new Error(`反映のあいだに、ほかが工程を書いた（${moved.slice(0, 3).join('・')}${moved.length > 3 ? ` ほか ${moved.length - 3} 件` : ''}）。承認したときの影響と変わるかもしれないので反映しない。今の工程で出し直してください`); }
   } catch (e) {
-    const undone = await restorePlan(env, repo, as, snap, start, changes);
-    const why = `${changes.length} 件のうち ${done + 1} 件目で止まった：${(e as Error).message}。書いた ${done} 件は元に戻した（${undone} 行）。工程は反映の前のまま`;
+    const undone = await restorePlan(env, repo, snap, v0, note);
+    const why = raced ? `${(e as Error).message}。書いた ${done} 件は元に戻した（${undone} 行。ほかが書いた行には触れていない）` : `${changes.length} 件のうち ${done + 1} 件目で止まった：${(e as Error).message}。書いた ${done} 件は元に戻した（${undone} 行）。工程は反映の前のまま`;
     await env.DB.batch([
       env.DB.prepare('UPDATE plan_questions SET apply_error = ?, applying_at = NULL WHERE repo = ? AND id = ?').bind(why.slice(0, 2000), repo, id),
       logStmt(env, repo, as, 'question:' + id, null, { applied: false, undone }, `反映をやめて元に戻した：${(e as Error).message}`.slice(0, 500)),
@@ -230,6 +234,17 @@ export async function applyProposal(env: Env, repo: string, as: string, id: numb
   return { changes: changes.length, replayed: false };
 }
 
+/** 工程（項目・プロジェクト）を書いた履歴の最後の番号＝工程の版 */
+async function planVersion(env: Env, repo: string) {
+  const r = await env.DB.prepare("SELECT MAX(id) AS v FROM plan_log WHERE repo = ? AND (target LIKE 'item:%' OR target LIKE 'project:%')").bind(repo).first<{ v: number | null }>();
+  return r?.v ?? 0;
+}
+/** 版 v0 のあとに、この反映（note）以外が工程を書いた履歴（誰が・何を） */
+async function foreignWrites(env: Env, repo: string, v0: number, note: string) {
+  const rs = (await env.DB.prepare("SELECT by, target FROM plan_log WHERE repo = ? AND id > ? AND (target LIKE 'item:%' OR target LIKE 'project:%') AND (note IS NULL OR instr(note, ?) = 0) ORDER BY id").bind(repo, v0, note).all<{ by: string; target: string }>()).results;
+  return rs.map(r => `${r.by} が ${r.target.replace(/^(item|project):/, '')}`);
+}
+
 type Row = Record<string, unknown>;
 /** 工程（プロジェクトと項目）の行をそのまま控える */
 async function planSnapshot(env: Env, repo: string) {
@@ -237,21 +252,23 @@ async function planSnapshot(env: Env, repo: string) {
   const projects = (await env.DB.prepare('SELECT * FROM plan_projects WHERE repo = ?').bind(repo).all<Row>()).results;
   return { items: new Map(items.map(r => [String(r.id), r])), projects: new Map(projects.map(r => [String(r.id), r])) };
 }
-/** この反映で書いた行だけを、控えた状態に戻す（一括）。ほかの人が同じ間に書いた行には触れない：
- *  変わった行のうち、この反映の書き手（as）が反映を始めてから書いたもの。この反映で消したプロジェクトは戻す。新しくできた行は消す */
-async function restorePlan(env: Env, repo: string, as: string, snap: Awaited<ReturnType<typeof planSnapshot>>, start: string, changes: Change[]) {
+/** この反映で書いた行だけを、控えた状態に戻す（一括）。どの行がこの反映のものかは履歴で決める：
+ *  版 v0 のあと、その行を最後に書いたのがこの反映（note）なら戻す。ほかが書いた行・あとからほかが書き重ねた行には触れない */
+async function restorePlan(env: Env, repo: string, snap: Awaited<ReturnType<typeof planSnapshot>>, v0: number, note: string) {
   const now = await planSnapshot(env, repo);
-  const ours = (r: Row) => String(r.updated_by) === as && String(r.updated_at) >= start;
-  const dropped = new Set(changes.filter(c => c.op === 'drop_project').map(c => (c as { id: string }).id));
+  const last = new Map<string, boolean>();
+  for (const r of (await env.DB.prepare("SELECT target, note FROM plan_log WHERE repo = ? AND id > ? AND (target LIKE 'item:%' OR target LIKE 'project:%') ORDER BY id").bind(repo, v0).all<{ target: string; note: string | null }>()).results)
+    last.set(r.target, !!r.note?.includes(note));
   const stmts: D1PreparedStatement[] = [];
   const upsert = (table: string, r: Row) => { const ks = Object.keys(r); return env.DB.prepare(`INSERT INTO ${table} (${ks.join(', ')}) VALUES (${ks.map(() => '?').join(',')}) ON CONFLICT(repo, id) DO UPDATE SET ${ks.filter(k => k !== 'repo' && k !== 'id').map(k => `${k}=excluded.${k}`).join(', ')}`).bind(...ks.map(k => r[k] as never)); };
-  for (const [table, before, after] of [['plan_items', snap.items, now.items], ['plan_projects', snap.projects, now.projects]] as const) {
+  for (const [table, pre, before, after] of [['plan_items', 'item:', snap.items, now.items], ['plan_projects', 'project:', snap.projects, now.projects]] as const) {
+    const ours = (id: string) => last.get(pre + id) === true;
     for (const [id, r] of after) {
       const was = before.get(id);
-      if (!was) { if (ours(r)) stmts.push(env.DB.prepare(`DELETE FROM ${table} WHERE repo = ? AND id = ?`).bind(repo, id)); }
-      else if (JSON.stringify(was) !== JSON.stringify(r) && ours(r)) stmts.push(upsert(table, was));
+      if (!was) { if (ours(id)) stmts.push(env.DB.prepare(`DELETE FROM ${table} WHERE repo = ? AND id = ?`).bind(repo, id)); }
+      else if (JSON.stringify(was) !== JSON.stringify(r) && ours(id)) stmts.push(upsert(table, was));
     }
-    for (const [id, r] of before) if (!after.has(id) && (table === 'plan_items' || dropped.has(id))) stmts.push(upsert(table, r));
+    for (const [id, r] of before) if (!after.has(id) && ours(id)) stmts.push(upsert(table, r));
   }
   if (stmts.length) await env.DB.batch(stmts);
   return stmts.length;
