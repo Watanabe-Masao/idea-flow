@@ -12,6 +12,16 @@ before(async () => { srv = await start(PORT); });
 after(() => srv.close());
 
 // noSW：送信を止めて確かめるテスト用。WebKit では、サービスワーカーのついたページの送信を page.route で止められない
+/** 共有 URL（#research/…）から開く：履歴も保存状態もない新しいページ */
+async function openAt(b: Browser, hash: string) {
+  const pg = await b.newPage({ viewport: { width: 390, height: 844 } }), errs: string[] = [];
+  pg.on('pageerror', e => errs.push(String(e)));
+  await pg.goto(URL0 + hash);
+  await pg.waitForSelector('#gate:not([hidden])');
+  await pg.fill('#tok', 'adm'); await pg.click('#saveTok');
+  await pg.waitForSelector('#rsv .rs-path');
+  return { pg, errs };
+}
 async function open(b: Browser, width: number, noSW = false) {
   const pg = await b.newPage({ viewport: { width, height: 844 }, ...(noSW ? { serviceWorkers: 'block' as const } : {}) }), errs: string[] = [];
   pg.on('pageerror', e => errs.push(String(e)));
@@ -555,6 +565,99 @@ for (const k of kinds) {
     assert.ok(await pg.locator('#sheet').isVisible());
     assert.deepEqual(errs, []);
     await pg.close();
+  });
+
+  test(`${k}：比較と判断：3案を同じ基準で比べ、採用・保留・見送りを理由つきで残す。見送りは畳む。直すと版が増え、判断は当時の版を開ける。版のずれは上書きしない`, async () => {
+    const { pg, errs } = await openAt(b!, '#research/hz/hz-1');
+    const run = Date.now();
+    const h2 = () => pg.locator('#rsv .rs-card h2').textContent();
+    // 2 回目の実行（同じサーバー）でも同じ流れになるよう、判断の数は差で見る
+    const decs0 = await pg.locator('#rsv .rs-decs > ul > li').count();
+    // 比べる
+    await pg.locator('#rsv .rs-decs [data-rform="compare"]').click();
+    await pg.fill('#rsCrit', `発注時点からの変化が一目で分かる ${run}`);
+    for (const id of ['hz-2', 'hz-3', 'hz-4']) await pg.check(`#rsC_${id}`);
+    await pg.locator('#rsv .rs-cand details summary').first().click();
+    await pg.fill('#rsCf_hz-2', '14時の予報は保存している');
+    await pg.click('#rsSend');
+    await pg.waitForFunction(() => /比較を残しました/.test(document.querySelector('#msg')?.textContent ?? ''));
+    assert.match(await pg.locator('#rsv').innerText(), /候補（比較した時の版）[\s\S]*14時の予報と現在を並べる[\s\S]*事実：14時の予報は保存している/);
+    await pg.click('#rsBack'); assert.equal(await h2(), '雨の予報が変わったとき、青果の発注判断をしやすくしたい');
+    // 判断する：保留に見直しの条件が無ければ断る
+    await pg.locator('#rsv .rs-decs [data-rform="decide"]').click();
+    await pg.selectOption('#rsO_hz-2', 'adopt'); await pg.fill('#rsOr_hz-2', '発注時点からどこが変わったか一目で確認できる');
+    await pg.selectOption('#rsO_hz-3', 'hold'); await pg.fill('#rsOr_hz-3', '通知の条件が未確認');
+    await pg.selectOption('#rsO_hz-4', 'drop'); await pg.fill('#rsOr_hz-4', '直近の変更を知る目的には遠い'); await pg.fill('#rsOv_hz-4', '売れ方の比較を別の問いとして扱うとき');
+    await pg.click('#rsSend');
+    await pg.waitForFunction(() => /見直しの条件/.test(document.querySelector('#msg')?.textContent ?? ''));
+    await pg.fill('#rsOv_hz-3', 'ずれが実際に発注判断を変えた例が集まったら');
+    await pg.click('#rsSend');
+    await pg.waitForFunction(() => /判断を残しました.*工程は動かしていません/.test(document.querySelector('#msg')?.textContent ?? ''));
+    assert.match(await pg.locator('#rsv').innerText(), /採否[\s\S]*採用\s*14時の予報と現在を並べる[\s\S]*保留\s*降り始めがずれたら通知[\s\S]*見直しの条件：ずれが実際に[\s\S]*見送り\s*前年の似た日を出す[\s\S]*工程に反映するときは、影響評価と承認/);
+    await pg.click('#rsBack');
+    assert.equal(await pg.locator('#rsv .rs-decs > ul > li').count(), decs0 + 1, '起点から判断の履歴が読める');
+    // 全体図：見送りは薄く、理由の要約。判断・比較は最初の枝に混ぜない
+    await pg.locator('#rsv [data-rmap]').click(); await pg.waitForSelector('#rsv .rs-map');
+    assert.equal(await pg.locator('#rsv .rs-map > ul > li').count(), 3);
+    assert.match(await pg.locator('#rsv [data-rbr="hz-4"]').innerText(), /見送り：直近の変更を知る目的には遠い/);
+    assert.ok(await pg.locator('#rsv [data-rbr="hz-4"].drop').count());
+    // 採用した案を直す（版 2）。判断は当時の版（版 1）を開ける
+    await pg.locator('#rsv [data-rbr="hz-2"]').click(); await pg.locator('#rsv .rs-selp [data-rc="hz-2"]').click();
+    const rev0 = Number((await pg.locator('#rsv .rs-k').first().innerText()).match(/版 (\d+)/)![1]);
+    await pg.locator('#rsv [data-rform="edit"]').click();
+    await pg.fill('#rsF_desc', `前日14時と今を2列で ${run}`); await pg.fill('#rsReason', '具体に');
+    await pg.click('#rsSend');
+    await pg.waitForFunction((r) => new RegExp(`版 ${r} を足しました`).test(document.querySelector('#msg')?.textContent ?? ''), rev0 + 1);
+    assert.match(await pg.locator('#rsv').innerText(), new RegExp(`中身\\s*前日14時と今を2列で ${run}`));
+    assert.match(await pg.locator('#rsv .rs-out').innerText(), /判断：採用/);
+    // ほかで直されたあと、古い版から直そうとすると上書きしない。今の版を元にし直せる
+    await pg.locator('#rsv [data-rform="edit"]').click();
+    await pg.fill('#rsF_desc', `古い版からの書き換え ${run}`); await pg.fill('#rsReason', '古い版から');
+    // ほかの端末で先に直された（画面の post で、今の版を期待して書く）
+    await pg.evaluate(async (rev) => {
+      const res = await fetch('/api/research/update?repo=' + encodeURIComponent(localStorage.getItem('idea-flow-repo') || ''), { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + localStorage.getItem('idea-flow-token') }, body: JSON.stringify({ card: 'hz-2', expected_rev: rev, desc: 'ほかで直した', reason: '同時の書き換え' }) });
+      if (!res.ok) throw new Error(await res.text());
+    }, rev0 + 1);
+    await pg.click('#rsSend');
+    await pg.waitForFunction(() => /上書きしていません/.test(document.querySelector('#msg')?.textContent ?? ''));
+    assert.match(await pg.locator('#rsv .rs-warn').innerText(), /この下書きは版 \d+ を元にしています/);
+    assert.equal(await pg.locator('#rsF_desc').inputValue(), `古い版からの書き換え ${run}`, '書いた中身は残る');
+    await pg.click('#rsCancel');
+    // 判断のカードから、当時の版（採用した案の版）を開く
+    await pg.locator('#rsv .rs-out [data-rc]').click();
+    await pg.locator('#rsv [data-rver^="hz-2:"]').first().click();
+    assert.match(await pg.locator('#rsv .rs-verb').innerText(), /版 \d+（今は版 \d+）・読むだけ/);
+    await pg.click('#rsBack');
+    assert.match(await h2() ?? '', /判断：/);
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
+  test(`${k}：関係：人が確かめた出典（誰が・いつ・何を）と、留保の効く部分・検証の続き。作業の状態は版を増やさない`, async () => {
+    const { pg, errs } = await openAt(b!, '#research/bk/bk-17');
+    await pg.locator('#rsv [data-rform="ref"]').click();
+    await pg.selectOption('#rsRole', 'source_human');
+    await pg.fill('#rsSeenWho', '渡辺さん'); await pg.fill('#rsSeenDate', '2026-12-03'); await pg.fill('#rsSeenWhat', 'Google アースの航空写真で露場'); await pg.fill('#rsSeenLimits', '黒球の正確な位置は見えない');
+    await pg.click('#rsSend');
+    await pg.waitForFunction(() => /つなぎました/.test(document.querySelector('#msg')?.textContent ?? ''));
+    assert.match(await pg.locator('#rsv').innerText(), /出典（人の確認）\s*渡辺さん・2026-12-03：Google アースの航空写真で露場[\s\S]*限界：黒球の正確な位置は見えない/);
+    const rev = (await pg.locator('#rsv .rs-k').first().innerText()).match(/版 (\d+)/)![1];
+    await pg.locator('#rsv [data-rform="state"]').click();
+    await pg.selectOption('#rsWork', 'result');
+    await pg.click('#rsSend');
+    await pg.waitForFunction(() => /変えました|変わりません/.test(document.querySelector('#msg')?.textContent ?? ''));
+    assert.match(await pg.locator('#rsv .rs-k').first().innerText(), new RegExp(`結果あり[\\s\\S]*版 ${rev}`), '状態を変えても版は増えない');
+    // 検証の続き（2026年の比較 → 調整の期間の試作）
+    await pg.close();
+    const { pg: pg3 } = await openAt(b!, '#research/bk/bk-11');
+    await pg3.locator('#rsv [data-rform="ref"]').click();
+    await pg3.selectOption('#rsRole', 'continues');
+    await pg3.fill('#rsTarget', 'bk-10');
+    await pg3.click('#rsSend');
+    await pg3.waitForFunction(() => /つなぎました/.test(document.querySelector('#msg')?.textContent ?? ''));
+    assert.match(await pg3.locator('#rsv').innerText(), /検証の続き\s*日射の項の試作 R1・R2・R3（調整の期間）\s*版 1/);
+    assert.deepEqual(errs, []);
+    await pg3.close();
   });
 
   test(`${k}：1行でアイデアマップを始め、種類を選ばずに3案を並べ、1枝だけに問いを立てる。目的に効くかを元の目的と並べる`, async () => {

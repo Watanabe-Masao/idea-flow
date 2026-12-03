@@ -72,7 +72,7 @@ test('根拠と工程へのリンク：URL・#番号・工程の項目。再送�
   await assert.rejects(addRef(env, REPO, 'メイン', { card: 'bg-2', role: 'reserve', target: 'nope' }), /根拠のカード nope/);
   const t = cardText(await readMap(env, REPO, 'bg'), 'bg-2');
   assert.match(t, /道筋：\[bg-1\] 高い太陽[^\n]* → \[bg-2\] 照り返し/);
-  assert.match(t, /説明：照り返しを一定とする仮定/); assert.match(t, /どうなれば支持：（書いていない）/); assert.match(t, /出典：#725（R3 の比較）/); assert.match(t, /支持の根拠：bg-3（版 1）（高い太陽の帯は改善）/);
+  assert.match(t, /説明：照り返しを一定とする仮定/); assert.match(t, /どうなれば支持：（書いていない）/); assert.match(t, /出典：#725（R3 の比較）/); assert.match(t, /支持の根拠：\[bg-3\] 高い太陽の帯の偏り（版 1）（高い太陽の帯は改善）/);
   assert.match(cardText(await readMap(env, REPO, 'bg'), 'bg-3'), /確認できた値・記述：0.522 K 改善[\s\S]*このカードを根拠にしている：\n  - \[bg-2\] 照り返し（支持の根拠）/);
   assert.match(cardText(await readMap(env, REPO, 'bg'), 'bg-1'), /工程：moon-2/);
   const notes = (await history(env, REPO, 'research:bg')).map(h => String(h.note));
@@ -143,4 +143,92 @@ test('アイデアから始める：起点は「案」。1行が原文として�
   // 旧来の研究（起点が問い）は今までどおり
   const b = await createMap(env, REPO, 'メイン', { project: 'moon', title: '黒球温度', root: ROOT, request_id: 'm1', id: 'bg' });
   assert.equal((await getCard(env, REPO, b.card))!.kind, 'question');
+});
+
+test('版の更新：期待する版が違えば上書きしない。初版は残り、当時の題名と中身で開ける。送り直しは同じ版', async () => {
+  const { updateCard, readCardRev, RevConflict } = await import('../src/research.ts');
+  const env = await setup();
+  await createMap(env, REPO, 'メイン', { project: 'moon', title: '黒球温度', root: ROOT, request_id: 'm1', id: 'bg' });
+  await branch(env, REPO, 'メイン', { parent: 'bg-1', kind: 'fact', title: '露場は芝', value: '芝、まわりに建物と木', request_id: 'b1' });
+  await assert.rejects(updateCard(env, REPO, 'メイン', { card: 'bg-2', value: 'x', reason: '直す' }), /expected_rev/);
+  await assert.rejects(updateCard(env, REPO, 'メイン', { card: 'bg-2', expected_rev: 1, value: 'x' }), /reason/);
+  await assert.rejects(updateCard(env, REPO, '風', { card: 'bg-2', expected_rev: 1, value: 'x', reason: 'r' }), /メイン・渡辺さん・そのカードの担当/);
+  const a = await updateCard(env, REPO, 'メイン', { card: 'bg-2', expected_rev: 1, title: '露場は芝（航空写真で見えたもの）', value: '芝、まわりに建物と木', interp: '黒球の正確な設置位置は未確認', reason: '見えたものと未確認を分ける', request_id: 'u1' });
+  assert.deepEqual(a, { card: 'bg-2', rev: 2, replayed: false });
+  assert.deepEqual(await updateCard(env, REPO, 'メイン', { card: 'bg-2', expected_rev: 1, title: '露場は芝（航空写真で見えたもの）', value: '芝、まわりに建物と木', interp: '黒球の正確な設置位置は未確認', reason: '見えたものと未確認を分ける', request_id: 'u1' }), { card: 'bg-2', rev: 2, replayed: true });
+  // 版 1 を読んだまま直そうとした（同時に直された）：上書きしない
+  await assert.rejects(updateCard(env, REPO, 'メイン', { card: 'bg-2', expected_rev: 1, value: '別の値', reason: '古い版から', request_id: 'u2' }), (e: unknown) => e instanceof RevConflict && (e as InstanceType<typeof RevConflict>).current === 2);
+  const v1 = await readCardRev(env, REPO, 'bg-2', 1), v2 = await readCardRev(env, REPO, 'bg-2', 2);
+  assert.equal(v1.title, '露場は芝'); assert.equal(v1.body.interp, undefined, '訂正前の記録が残る');
+  assert.equal(v2.title, '露場は芝（航空写真で見えたもの）'); assert.equal(v2.body.interp, '黒球の正確な設置位置は未確認');
+  assert.equal(v2.reason, '見えたものと未確認を分ける');
+  // 空文字で欄を消す。変えるところが無ければ断る
+  await updateCard(env, REPO, 'メイン', { card: 'bg-2', expected_rev: 2, interp: '', reason: '消す' });
+  assert.equal((await getCard(env, REPO, 'bg-2'))!.body.interp, undefined);
+  await assert.rejects(updateCard(env, REPO, 'メイン', { card: 'bg-2', expected_rev: 3, value: '芝、まわりに建物と木', reason: '同じ' }), /変えるところがありません/);
+});
+
+test('作業の状態と判定は版とは別。判定を変えるには理由。人が確かめた出典・留保の効く部分・検証の続き', async () => {
+  const { setState } = await import('../src/research.ts');
+  const env = await setup();
+  await createMap(env, REPO, 'メイン', { project: 'moon', title: '黒球温度', root: ROOT, request_id: 'm1', id: 'bg' });
+  await branch(env, REPO, 'メイン', { parent: 'bg-1', kind: 'hypothesis', title: '照り返し', request_id: 'b1' });
+  await branch(env, REPO, 'メイン', { parent: 'bg-2', kind: 'verify', title: 'R1・R2・R3', request_id: 'b2' });
+  await branch(env, REPO, 'メイン', { parent: 'bg-2', kind: 'verify', title: '2026年で R3', request_id: 'b3' });
+  assert.deepEqual(await setState(env, REPO, 'メイン', { card: 'bg-3', work: 'result' }), { card: 'bg-3', work: 'result', verdict: 'none', changed: true });
+  await assert.rejects(setState(env, REPO, 'メイン', { card: 'bg-2', verdict: 'partial' }), /理由/);
+  await setState(env, REPO, 'メイン', { card: 'bg-2', verdict: 'partial', reason: '55°以上は縮んだが肩代わりの疑い' });
+  assert.equal((await getCard(env, REPO, 'bg-2'))!.rev, 1, '状態を変えても版は増えない');
+  // 人が確かめた出典（URL なし）
+  await assert.rejects(addRef(env, REPO, 'メイン', { card: 'bg-1', role: 'source', target: 'human', seen: { who: '渡辺さん' } }), /seen\.date/);
+  await addRef(env, REPO, 'メイン', { card: 'bg-1', role: 'source', target: 'human', seen: { who: '渡辺さん', date: '2026-12-03', what: 'Google アースの航空写真で露場', limits: '黒球の正確な位置は見えない' }, request_id: 'h1' });
+  // 留保の効く部分、検証の続き
+  await addRef(env, REPO, 'メイン', { card: 'bg-2', role: 'reserve', target: 'bg-4', part: '照り返しの項だけで説明できるか', request_id: 'p1' });
+  await addRef(env, REPO, 'メイン', { card: 'bg-4', role: 'continues', target: 'bg-3', request_id: 'c1' });
+  await assert.rejects(addRef(env, REPO, 'メイン', { card: 'bg-4', role: 'adopt', target: 'bg-3' }), /比較・判断から作ります/);
+  const m = await readMap(env, REPO, 'bg');
+  assert.match(cardText(m, 'bg-1'), /出典（人の確認）：渡辺さん・2026-12-03：Google アースの航空写真で露場（限界：黒球の正確な位置は見えない）/);
+  assert.match(cardText(m, 'bg-2'), /留保：\[bg-4\] 2026年で R3（版 1）（効く部分：照り返しの項だけで説明できるか）/);
+  assert.match(cardText(m, 'bg-4'), /検証の続き：\[bg-3\] R1・R2・R3（版 1）/);
+});
+
+test('比較と判断：同じ問いの候補を同じ基準で比べ、採用・保留・見送りを理由と見直しの条件つきで残す。版は当時のまま、前の判断は消さない、工程は動かない', async () => {
+  const { createCompare, createDecision, updateCard, latestOutcome } = await import('../src/research.ts');
+  const { loadPlan } = await import('../src/plan.ts');
+  const env = await setup();
+  const before = JSON.stringify((await loadPlan(env, REPO)).items);
+  await createMap(env, REPO, 'メイン', { project: 'moon', title: '雨予報と発注', root: { title: '雨の予報が変わったとき、青果の発注判断をしやすくしたい', kind: 'idea' }, request_id: 'm1', id: 'hz' });
+  for (const [t, r] of [['14時の予報と現在を並べる', 'a'], ['降り始めがずれたら通知', 'b'], ['前年の似た日を出す', 'c']]) await branch(env, REPO, 'メイン', { parent: 'hz-1', kind: 'idea', title: t, request_id: r });
+  await assert.rejects(createCompare(env, REPO, 'メイン', { parent: 'hz-1', criteria: '発注時点からの変化が一目で分かる', candidates: [{ card: 'hz-2' }] }), /2 つ以上/);
+  const cmp = await createCompare(env, REPO, 'メイン', { parent: 'hz-1', criteria: '発注時点からの変化が一目で分かる', candidates: [{ card: 'hz-2', fact: '14時の予報は保存している' }, { card: 'hz-3', view: '役立つ可能性', unknown: '通知を出す条件' }, { card: 'hz-4' }], request_id: 'cmp' });
+  assert.equal(cmp.card, 'hz-5');
+  const outs = [
+    { card: 'hz-2', verdict: 'adopt', reason: '発注時点からどこが変わったか一目で確認できる' },
+    { card: 'hz-3', verdict: 'hold', reason: '通知の条件が未確認', revisit: 'ずれが実際に発注判断を変えた例が集まったら' },
+    { card: 'hz-4', verdict: 'drop', reason: '直近の変更を知る目的には遠い', revisit: '売れ方の比較を別の問いとして扱うとき' },
+  ];
+  await assert.rejects(createDecision(env, REPO, 'メイン', { parent: 'hz-1', compare: 'hz-5', outcomes: [{ card: 'hz-3', verdict: 'hold', reason: 'x' }] }), /見直しの条件/);
+  await assert.rejects(createDecision(env, REPO, 'メイン', { parent: 'hz-1', compare: 'hz-5', outcomes: [{ card: 'hz-1', verdict: 'adopt', reason: 'x' }] }), /候補ではありません/);
+  await assert.rejects(createDecision(env, REPO, '風', { parent: 'hz-1', compare: 'hz-5', outcomes: outs }), /メインと渡辺さん/);
+  // 判断の前に候補が直されても、採否は比較で固定した版につく
+  await updateCard(env, REPO, 'メイン', { card: 'hz-2', expected_rev: 1, desc: '前日14時と今を2列で', reason: '具体に' });
+  const d = await createDecision(env, REPO, 'メイン', { parent: 'hz-1', compare: 'hz-5', outcomes: outs, why: '直近の変化を誤認しない', request_id: 'd1' });
+  assert.equal(d.card, 'hz-6');
+  let m = await readMap(env, REPO, 'hz');
+  assert.equal(m.refs.find(r => r.card === 'hz-6' && r.role === 'adopt')!.target_rev, 1, '当時の版（比較で固定した版）');
+  assert.equal(m.refs.find(r => r.card === 'hz-6' && r.role === 'compared')!.target, 'hz-5');
+  assert.equal(latestOutcome(m, 'hz-4')!.role, 'drop');
+  const t = cardText(m, 'hz-1');
+  assert.match(t, /判断の履歴：\n  - \[hz-6\] 判断：雨の予報[^：]*：14時の予報と現在を並べる＝採用・降り始めがずれたら通知＝保留・前年の似た日を出す＝見送り/);
+  assert.match(cardText(m, 'hz-4'), /判断：見送り（\[hz-6\]・直近の変更を知る目的には遠い・見直しの条件：売れ方の比較を別の問いとして扱うとき）/);
+  // 結論を変える：前の判断を指す新しい判断。前は消えない
+  await createDecision(env, REPO, 'メイン', { parent: 'hz-1', compare: 'hz-5', outcomes: [{ card: 'hz-3', verdict: 'adopt', reason: '例が集まった' }], supersedes: 'hz-6', request_id: 'd2' });
+  m = await readMap(env, REPO, 'hz');
+  assert.equal(latestOutcome(m, 'hz-3')!.role, 'adopt');
+  assert.equal(latestOutcome(m, 'hz-4'), null, '置き換えた判断の採否は「最新」に数えない');
+  assert.ok(m.cards.some(c => c.id === 'hz-6'), '前の判断は残る');
+  assert.match(cardText(m, 'hz-1'), /\[hz-6\][^\n]*（置き換え済み）/);
+  assert.equal(JSON.stringify((await loadPlan(env, REPO)).items), before, '判断を書いても工程は動かない');
+  // 比較・判断は枝を立てるだけでは作らない
+  await assert.rejects(branch(env, REPO, 'メイン', { parent: 'hz-1', kind: 'decide', title: 'x' }), /ひとまとまりで作ります/);
 });

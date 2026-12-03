@@ -46,6 +46,9 @@ export async function start(port = 8788): Promise<Server> {
   await addRef(env, REPO, 'メイン', { card: 'bg-7', role: 'reserve', target: 'bg-6', request_id: 'seed-f4' });
   // 本番の黒球温度と同じ形（18 枚・31 本）
   await seedBlackGlobe(env, REPO, 'moon', 'bk', ['moon-1', 'moon-2', 'moon-3', 'ui-1']);
+  // 青果発注の例（アイデアマップ）：起点の案から 3 案
+  await createMap(env, REPO, 'メイン', { project: 'moon', id: 'hz', title: '雨予報と発注', root: { title: '雨の予報が変わったとき、青果の発注判断をしやすくしたい', kind: 'idea' }, request_id: 'seed-hz' });
+  for (const [t, r] of [['14時の予報と現在を並べる', 'hz-a'], ['降り始めがずれたら通知', 'hz-b'], ['前年の似た日を出す', 'hz-c']]) await branch(env, REPO, 'メイン', { parent: 'hz-1', kind: 'idea', title: t, desc: t, request_id: r });
   await addItem(env, REPO, 'メイン', 'wpe1', { id: 'cand-2', t: '条件待ちの項目', from: '2026-01-05' });
   // 完了条件が 0 件の工程（時系列で「条件未設定」になり、済みにならないこと）
   await setProject(env, REPO, 'メイン', 'empty', { name: '条件の無い工程', goals: [] });
