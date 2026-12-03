@@ -44,6 +44,8 @@ export async function start(port = 8788): Promise<Server> {
   await branch(env, REPO, 'メイン', { parent: 'bg-6', kind: 'hypothesis', title: 'R3 の改善は肩代わり', claim: '別のずれを照り返しの項が肩代わりした', request_id: 'seed-6' });
   await addRef(env, REPO, 'メイン', { card: 'bg-2', role: 'support', target: 'bg-6', note: '55° 以上で縮んだ', request_id: 'seed-f3' });
   await addRef(env, REPO, 'メイン', { card: 'bg-7', role: 'reserve', target: 'bg-6', request_id: 'seed-f4' });
+  // 同じ2枚のあいだに関係が2本（支持と留保）：全体図で片方が消えないこと
+  await addRef(env, REPO, 'メイン', { card: 'bg-2', role: 'reserve', target: 'bg-6', part: '照り返しの項だけで説明できるか', request_id: 'seed-f5' });
   // 本番の黒球温度と同じ形（18 枚・31 本）
   await seedBlackGlobe(env, REPO, 'moon', 'bk', ['moon-1', 'moon-2', 'moon-3', 'ui-1']);
   // 青果発注の例（アイデアマップ）：起点の案から 3 案
