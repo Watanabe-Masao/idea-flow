@@ -184,7 +184,13 @@ export function derive<T extends Item & { eff: string }>(ps: Project[], its: T[]
     : { who: 'ai', label: 'メイン', how: `先のプロジェクトを済ませる` };
   const withWhy = (bs: Blocker[]) => bs.map(b => ({ ...b, why: blockerText(b), next: nextOf(b) }));
   const projects = ps.map(x => ({ ...x, blockers: withWhy(projectBlockers(x, ps, its)), done: projectDone(x, its), state: projectState(x, its) }));
-  const items = its.map(x => ({ ...x, blockers: withWhy(itemBlockers(x, ps, its)), actor: actors.get(x.id)! }));
+  // 始める日が来た予定が、渡辺さんにしか外せない理由（中止された前工程・止めるピン）で止まっていれば、次に動くのは渡辺さん（ホーム・mine・today が拾う）
+  const items = its.map(x => {
+    const blockers = withWhy(itemBlockers(x, ps, its));
+    const due = x.eff === 'plan' && x.project !== INBOX && ((x.from && x.from <= today) || (x.mile && x.mile <= today));
+    const mine = due ? blockers.find(b => b.next.who === 'me') : undefined;
+    return { ...x, blockers, actor: mine ? { who: 'me' as const, label: '渡辺さん', how: mine.next.how } : actors.get(x.id)! };
+  });
   return { projects, items, candidates: candidates(ps, items, today) };
 }
 
@@ -267,8 +273,10 @@ export async function syncGh(env: Env, repo: string, force = false) {
 
 // ---- 書く（すべて履歴に残す） ----
 
+export const logStmt = (env: Env, repo: string, by: string, target: string, before: unknown, after: unknown, note?: string) =>
+  env.DB.prepare('INSERT INTO plan_log (repo, at, by, target, before, after, note) VALUES (?,?,?,?,?,?,?)').bind(repo, nowIso(), by, target, before == null ? null : JSON.stringify(before), after == null ? null : JSON.stringify(after), note ?? null);
 export async function log(env: Env, repo: string, by: string, target: string, before: unknown, after: unknown, note?: string) {
-  await env.DB.prepare('INSERT INTO plan_log (repo, at, by, target, before, after, note) VALUES (?,?,?,?,?,?,?)').bind(repo, nowIso(), by, target, before == null ? null : JSON.stringify(before), after == null ? null : JSON.stringify(after), note ?? null).run();
+  await logStmt(env, repo, by, target, before, after, note).run();
 }
 
 const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ''));
@@ -426,8 +434,11 @@ export async function removeProject(env: Env, repo: string, as: string, id: stri
   const others = (await env.DB.prepare('SELECT id, data FROM plan_projects WHERE repo = ? AND id != ?').bind(repo, id).all<{ id: string; data: string }>()).results;
   const refs = others.filter(o => (JSON.parse(o.data).after ?? []).includes(id)).map(o => o.id);
   if (refs.length) throw new Error(`プロジェクト ${refs.join('・')} の after に ${id} が入っています（先に外す）`);
-  await env.DB.prepare('DELETE FROM plan_projects WHERE repo = ? AND id = ?').bind(repo, id).run();
-  await log(env, repo, as, 'project:' + id, { ...JSON.parse(r.data), ord: r.ord }, null, `消した：${why.trim()}`);
+  // 消すことと、戻すための履歴は一緒に（どちらかが失敗したら両方とも取り消す。D1 の batch は一つのトランザクション）
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM plan_projects WHERE repo = ? AND id = ?').bind(repo, id),
+    logStmt(env, repo, as, 'project:' + id, { ...JSON.parse(r.data), ord: r.ord }, null, `消した：${why.trim()}`),
+  ]);
 }
 
 export async function setProject(env: Env, repo: string, as: string, id: string, patch: Record<string, unknown>, note?: string) {
@@ -601,7 +612,8 @@ export async function answer(env: Env, repo: string, id: number, text: string, b
 
 /** 答え待ちと、答えたもの（新しい順に30） */
 export async function listQuestions(env: Env, repo: string): Promise<Question[]> {
-  const rows = (await env.DB.prepare('SELECT * FROM plan_questions WHERE repo = ? AND (answered_at IS NULL OR id IN (SELECT id FROM plan_questions WHERE repo = ? AND answered_at IS NOT NULL ORDER BY answered_at DESC LIMIT 30)) ORDER BY id DESC').bind(repo, repo).all<Record<string, unknown>>()).results;
+  // 30 件の上限は済んだものだけに。承認済みで反映していない提案（反映待ち・再提示・失敗）は、古くても落とさない
+  const rows = (await env.DB.prepare("SELECT * FROM plan_questions WHERE repo = ? AND (answered_at IS NULL OR (change IS NOT NULL AND applied_at IS NULL AND answer LIKE '承認%') OR id IN (SELECT id FROM plan_questions WHERE repo = ? AND answered_at IS NOT NULL ORDER BY answered_at DESC LIMIT 30)) ORDER BY id DESC").bind(repo, repo).all<Record<string, unknown>>()).results;
   // 提案（change）の中身は返さない（反映はメインが apply で読む）。提案かどうかと反映した時刻だけ
   return rows.map(r => { const { change, ...q } = r; return { ...q, proposal: !!change, options: JSON.parse(String(r.options ?? '[]')), opt_notes: r.opt_notes ? JSON.parse(String(r.opt_notes)) : [] }; }) as Question[];
 }

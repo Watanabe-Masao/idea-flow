@@ -758,6 +758,8 @@ function model(v) {
  const acts = [];
  (v.questions || []).filter((q) => !q.answered_at).forEach((q) => { const it = owner(q); const t = it ? tOf(it) : threads[0]; acts.push({ kind: q.kind === "approve" ? "appr" : "q", repo, thread: t, item: it, qid: q.id, hold: q.hold_until || null, title: q.q, who: "渡辺さん", mine: true, at: q.hold_until || q.asked_at, when: q.hold_until ? `保留・再確認 ${md(q.hold_until)}` : "聞いた " + ago(q.asked_at) }); });
  reqs.filter((r) => r.st !== "done" && byId[r.c.item]).forEach((r) => acts.push(r.st === "wait" ? { kind: r.c.picked_at ? "reply" : "new", repo, thread: tOf(r.c.item), item: r.c.item, title: r.c.text, who: "メイン", mine: false, at: r.c.at, when: r.c.picked_at ? `メインが読んだ ${ago(r.c.picked_at)}` : "書いた " + ago(r.c.at), req: r.c.id } : { kind: "check", repo, thread: tOf(r.c.item), item: r.c.item, req: r.c.id, title: r.c.text, who: "渡辺さん", mine: true, at: r.c.at, when: "返事あり" }));
+ // 着手に必要な判断：始める日が来た予定が、渡辺さんにしか外せない理由で止まっている（サーバーの actor・blockers のまま）
+ items.filter((x) => x.project !== "inbox" && x.s === "plan" && x.actor && x.actor.who === "me" && (x.blockers || []).length).forEach((x) => { const b = x.blockers.find((y) => y.next && y.next.who === "me") || x.blockers[0]; acts.push({ kind: "decide", repo, thread: tOf(x.id), item: x.id, due: x.due || null, title: x.t, who: "渡辺さん", mine: true, at: x.from || x.mile || "", when: `${b.why}・${b.next.how}` }); });
  items.filter((x) => x.project !== "inbox" && x.s === "judge").forEach((x) => acts.push({ kind: "judge", repo, thread: tOf(x.id), item: x.id, due: x.due || null, title: x.t, who: x.owner || "", mine: x.owner === "渡辺さん" || !!x.ball || (x.wait && x.wait[0] === "human"), at: x.mile || x.due || x.from || "", when: x.mile ? md(x.mile) : x.due ? "期限 " + md(x.due) : whenOf(x) }));
  // 待っている相手（工程の状態）：渡辺さん・端末なら「あなたの番」、ほかの作業・日付・データなら「待っていれば進む」
  (v.proposals || []).filter((p) => ["approved", "stale", "failed"].includes(p.state)).forEach((p) => { const q = (v.questions || []).find((y) => y.id === p.id); if (!q) return; const it = owner(q); acts.push({ kind: "prop", repo, thread: it ? tOf(it) : threads[0], item: it, qid: q.id, title: q.q.replace(/^\[[^\]]*\]\s*/, ""), who: "メイン", mine: false, at: q.answered_at || q.at, when: { approved: "承認済み・反映待ち", stale: "再提示が必要", failed: "反映に失敗" }[p.state] }); });
@@ -765,7 +767,7 @@ function model(v) {
  items.filter((x) => x.project !== "inbox" && x.ball && !isDone(x) && x.s !== "judge").forEach((x) => acts.push({ kind: "ball", repo, thread: tOf(x.id), item: x.id, ballKind: x.ball, due: x.due || null, title: x.ask || x.t, who: "渡辺さん", mine: true, at: x.due || x.mile || x.from || "", when: [BALL[x.ball], x.due ? "期限 " + md(x.due) : ""].filter(Boolean).join("・") }));
  return { repo, v, threads, acts, byId };
 }
-const AK = { prop: ["工程の変更", "t-reply"], q: ["判断待ち", "t-q"], appr: ["承認待ち", "t-appr"], new: ["保存済み・メイン未確認", "t-new"], reply: ["メインが確認・返事待ち", "t-reply"], check: ["返事あり・要確認", "t-check"], mewait: ["確認待ち（工程）", "t-ball"], wait: ["待ち（工程）", "t-done"], judge: ["判断待ち（工程）", "t-judge"], ball: ["渡辺さんの番（工程）", "t-ball"] };
+const AK = { decide: ["着手の判断", "t-q"], prop: ["工程の変更", "t-reply"], q: ["判断待ち", "t-q"], appr: ["承認待ち", "t-appr"], new: ["保存済み・メイン未確認", "t-new"], reply: ["メインが確認・返事待ち", "t-reply"], check: ["返事あり・要確認", "t-check"], mewait: ["確認待ち（工程）", "t-ball"], wait: ["待ち（工程）", "t-done"], judge: ["判断待ち（工程）", "t-judge"], ball: ["渡辺さんの番（工程）", "t-ball"] };
 const tags = (t) => [t.open ? `<span class="tg t-q">未回答 ${t.open}</span>` : "", t.check && t.check.length ? `<span class="tg t-check">要確認 ${t.check.length}</span>` : "", t.waiting.length ? `<span class="tg t-reply">返事待ち ${t.waiting.length}</span>` : "", t.judge.length ? `<span class="tg t-judge">判断待ち ${t.judge.length}</span>` : "", t.ball.length ? `<span class="tg t-ball">渡辺さんの番 ${t.ball.length}</span>` : ""].join("");
 // メインに送る一言（項目 ID と依頼の番号つき）。iPhone でコピーして、メインのスレッドに貼る
 const copyLine = (repo, item, ids) => `【idea-flow】${short(repo)} の [${item}] に依頼 ${ids.join("・")} を書きました。today を読んで返事をお願いします。`;
@@ -783,14 +785,14 @@ function renderTalk() {
  if (TV === "repo" && MODELS[REPO]) { renderRepo(box, MODELS[REPO]); return; }
  // ホーム：開いたら「自分の番」と「待っていれば進む」。その下にプロジェクト（アプリ）と最近の動き
  const acts = Ms.flatMap((M) => M.acts);
- const ME = ["appr", "q", "check", "judge", "ball", "mewait"], WT = ["new", "reply", "wait", "prop"];
+ const ME = ["appr", "q", "decide", "check", "judge", "ball", "mewait"], WT = ["new", "reply", "wait", "prop"];
  const me = acts.filter((a) => ME.includes(a.kind)), wt = acts.filter((a) => WT.includes(a.kind));
  const d0 = new Date(TODAY + "T00:00:00");
  let h = `<header class="hhead"><p class="hdate">${d0.getMonth() + 1}月${d0.getDate()}日（${"日月火水木金土"[d0.getDay()]}）</p><h1 class="htitle">今日の進行</h1>
  <p class="hsum"><a href="#h-me">あなたの番 <b>${me.length}</b></a><a href="#h-wt">待っていれば進む <b>${wt.length}</b></a><span>未読 <b>${total}</b></span></p></header>` + cover(me);
  const row = (a) => `<div class="act"><button class="actmain" data-act-repo="${esc(a.repo)}" data-act-thread="${a.thread.key}" data-act-item="${a.item || ""}" data-act-to="${a.qid ? "q-" + a.qid : a.req ? "c-" + a.req : ""}"><span class="tg ${AK[a.kind][1]}">${AK[a.kind][0]}</span><b>${clip(a.title, 120)}</b><small>${esc(short(a.repo))}・${a.thread.name}${a.item ? `・${a.item}` : ""}${a.who ? `・${a.who}` : ""}${a.when ? `・${a.when}` : ""}</small></button>${a.kind === "new" ? `<button class="copyb" data-copy="${esc(copyLine(a.repo, a.item, [a.req]))}">メインへの一言をコピー</button>` : ""}</div>`;
  const block = (id, title, note, xs, groups) => { let o = `<h2 class="hs" id="${id}">${title}<span class="mute">${note}</span></h2>`; if (!xs.length) return o + `<p class="mute none">ありません</p>`; for (const [gt, ks] of groups) { const ys = xs.filter((a) => ks.includes(a.kind)).sort((p, q) => String(p.at).localeCompare(String(q.at))); if (ys.length) o += `<h3 class="ah">${gt}</h3>` + ys.map(row).join(""); } return o; };
- h += block("h-me", "あなたの番", "　答える・確かめる・決める", me, [["承認", ["appr"]], ["判断・確認", ["q", "check"]], ["工程", ["judge", "ball", "mewait"]]]);
+ h += block("h-me", "あなたの番", "　答える・確かめる・決める", me, [["承認", ["appr"]], ["判断・確認", ["q", "decide", "check"]], ["工程", ["judge", "ball", "mewait"]]]);
  h += `<h2 class="hs">プロジェクト</h2>` + (Ms.map((M) => {
   const ts = M.threads, un = ts.reduce((k, t) => k + t.unread, 0);
   const last = ts.filter((t) => t.last).sort((a, b) => b.last.at.localeCompare(a.last.at))[0];
@@ -820,9 +822,9 @@ function renderTalk() {
 /* 表紙（H01）：いま本人が動ける件を最大3件。並び：期限切れ・再確認日が来た → 期限の近さ → 承認 → 判断・質問 → 返事の確認 → 工程 → 古い順。
    「ほかの作業のあと」「日付が来たら」のボールは表紙に出さない（下の一覧で見る） */
 function cover(me) {
- const K = { appr: 0, q: 1, check: 2, judge: 3, ball: 3, mewait: 3 };
- const LINK = { appr: "承認内容を見る", q: "判断の理由を見る", check: "返事を見る", judge: "工程詳細を見る", ball: "工程詳細を見る", mewait: "工程詳細を見る" };
- const KIND = { appr: "承認", q: "判断・質問", check: "返事の確認", judge: "判断待ちの工程", ball: "お願い", mewait: "確かめる" };
+ const K = { appr: 0, q: 1, decide: 1, check: 2, judge: 3, ball: 3, mewait: 3 };
+ const LINK = { decide: "工程詳細を見る", appr: "承認内容を見る", q: "判断の理由を見る", check: "返事を見る", judge: "工程詳細を見る", ball: "工程詳細を見る", mewait: "工程詳細を見る" };
+ const KIND = { decide: "着手の判断", appr: "承認", q: "判断・質問", check: "返事の確認", judge: "判断待ちの工程", ball: "お願い", mewait: "確かめる" };
  const late = (a) => (a.hold && a.hold <= TODAY) || (a.due && a.due < TODAY) ? 0 : 1;
  const xs = me.filter((a) => !(a.kind === "ball" && ["after", "date"].includes(a.ballKind)) && !(a.hold && a.hold > TODAY))
   .sort((p, q) => late(p) - late(q) || String(p.due || "9999").localeCompare(String(q.due || "9999")) || K[p.kind] - K[q.kind] || String(p.at).localeCompare(String(q.at)) || String(p.qid || p.req || p.item).localeCompare(String(q.qid || q.req || q.item)))
@@ -990,13 +992,19 @@ async function send(o, btn, lk) {
  const k = lk || (o.answer ? "answer" : t.kind === "group" ? "comment" : "inbox"), n = tlen(o.text);
  if (n > LIM[k]) { const m = `長すぎます（${n.toLocaleString("ja-JP")}字・上限 ${LIM[k].toLocaleString("ja-JP")}字）。送っていません。分けて送ってください`; $("#msg").textContent = m; alertRoom(m); return; }
  if (btn) btn.disabled = true;
+ // 送った時の部屋・項目・本文を控える（返事を待つ間に別の部屋へ移っても、そちらの下書きを消さない）
+ const sent = { repo: REPO, room: ROOM, key: draftKey(), pick: PICK, text: o.text };
  try {
   if (o.answer) await post("/api/answer", { id: +o.answer, answer: o.text });
-  else if (t.kind === "group") { if (!PICK) throw new Error("送り先の項目を選んでください"); await post("/api/comment", { item: PICK, text: o.text }); }
+  else if (t.kind === "group") { if (!sent.pick) throw new Error("送り先の項目を選んでください"); await post("/api/comment", { item: sent.pick, text: o.text }); }
   else await post("/api/inbox", t.kind === "main" ? { t: o.text, note: MAINNOTE } : { t: o.text });
-  const ta = document.getElementById("rmT"); if (ta && o.typed) { ta.value = ""; draftSet(""); }
-  MODE = null;
-  await refreshAfterSave(o.answer ? `Q${o.answer} に答えました` : t.kind === "group" ? `${PICK} に書き込みました（保存済み・メイン未確認）。「一言をコピー」でメインに送ると、読んで返事します` : "差し込みに残しました（メインが振り分けます）");
+  if (o.typed) {
+   // 送った部屋の下書きが送った本文のままなら消す。変わっていれば（続けて書いた）残す
+   try { if ((localStorage.getItem(sent.key) || "") === sent.text) localStorage.removeItem(sent.key); } catch {}
+   const ta = document.getElementById("rmT"); if (ta && REPO === sent.repo && ROOM === sent.room && ta.value === sent.text) ta.value = "";
+  }
+  if (REPO === sent.repo && ROOM === sent.room) MODE = null;
+  await refreshAfterSave(o.answer ? `Q${o.answer} に答えました` : t.kind === "group" ? `${sent.pick} に書き込みました（保存済み・メイン未確認）。「一言をコピー」でメインに送ると、読んで返事します` : "差し込みに残しました（メインが振り分けます）");
   if (ROOM) { markSeen(REPO, ROOM); rebuild(REPO); drawRoom(); }
  } catch (e) { $("#msg").textContent = String(e.message || e); alertRoom(String(e.message || e)); }
  finally { if (btn && document.body.contains(btn)) btn.disabled = false; }

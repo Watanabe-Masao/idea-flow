@@ -189,7 +189,7 @@ for (const k of kinds) {
     const steps = await pg.locator('#steps').innerText();
     assert.ok(!/undefined/.test(steps), 'undefined が出ない');
     assert.match(await pg.locator('.rm-i', { hasText: '条件の無い工程' }).innerText(), /条件未設定/);
-    assert.match(await pg.locator('.rm-head').innerText(), /1\s*\/\s*5/);
+    assert.match(await pg.locator('.rm-head').innerText(), /1\s*\/\s*6/);
     // 系統：つながりのあるもの（Phase 0 → Phase 1）だけ一本の線。ほかは切り離す
     const lane = pg.locator('.lane:not(.solo)');
     assert.equal(await lane.count(), 1);
@@ -472,6 +472,27 @@ for (const k of kinds) {
       await pg.waitForSelector('#room:not([hidden])');
       assert.ok(await pg.locator(`#m-q-${qid}`).evaluate((e) => e.classList.contains('focus')), '次の操作でその質問が示される');
     } else assert.match(await pg.locator('#sheet .nexta').innerText(), /対応する \d+ 件をスレッドで見る/);
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+  test(`${k}：送った部屋の下書きだけを消す（返事を待つ間に別の部屋で書いた文は残る）・着手に必要な判断はホームに出る`, async () => {
+    const { pg, errs } = await open(b!, 390);
+    assert.match(await pg.locator('#h-me').locator('..').innerText().catch(() => pg.locator('body').innerText()), /前工程が中止された予定[\s\S]*前工程 \[dec-p\]「中止になる前工程」が中止された（判断が要る）/);
+    await pg.locator('[data-app]').first().click(); await pg.click('[data-room="ui"]');
+    await pg.selectOption('#rmItem', 'ui-2');
+    const tA = `A の書き込み ${Date.now()}`, tB = `B で書きかけ ${Date.now()}`;
+    await pg.fill('#rmT', tA);
+    let release!: () => void; const gate = new Promise<void>((r) => (release = r));
+    await pg.route('**/api/comment*', async (r) => { await gate; await r.continue(); });
+    await pg.click('#rmGo');
+    await pg.click('#rmBack'); await pg.click('[data-room="moon"]');
+    await pg.fill('#rmT', tB);
+    release();
+    await pg.waitForFunction(() => /ui-2 に書き込みました/.test(document.querySelector('#msg')?.textContent ?? ''));
+    await pg.unroute('**/api/comment*');
+    assert.equal(await pg.locator('#rmT').inputValue(), tB, 'B の書きかけは消えない');
+    const kept = await pg.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('idea-flow-draft|')).map((k) => localStorage.getItem(k)));
+    assert.ok(kept.includes(tB), 'B の下書きは残る'); assert.ok(!kept.includes(tA), 'A の下書きは消える');
     assert.deepEqual(errs, []);
     await pg.close();
   });

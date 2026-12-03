@@ -414,3 +414,16 @@ test('前工程が中止なら止めたまま「判断が要る」、理由ご�
   const e = w.items.find(x => x.id === 'q')!.blockers.find(x => x.kind === 'entry')!;
   assert.equal(e.next.label, 'メイン'); assert.match(e.next.how, /着手条件を満たし/);
 });
+
+test('始める日が来た予定が、中止された前工程で止まっていれば、次に動くのは渡辺さん（ホーム・mine・today）', async () => {
+  const env = await setup();
+  const d = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'p', t: '前の工程' });
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'q', t: '今日始める工程', deps: ['p'], from: d });
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'r', t: 'まだ先の工程', deps: ['p'], from: '2099-01-01' });
+  await setItem(env, REPO, 'メイン', 'p', { s: 'stop' });
+  const v = await planView(env, REPO, { sync: false });
+  const q = v.items.find(x => x.id === 'q')!, r = v.items.find(x => x.id === 'r')!;
+  assert.equal(q.actor.who, 'me'); assert.match(q.actor.how, /中止された前工程の代わりを決める/);
+  assert.notEqual(r.actor.who, 'me', '始める日がまだなら渡辺さんの番にしない');
+});
