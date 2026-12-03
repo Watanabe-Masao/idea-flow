@@ -85,10 +85,15 @@ for (const k of kinds) {
     await pg.click('#tvBack');
     await pg.waitForSelector('#h-me');
     const home = await pg.locator('#talk').innerText();
-    assert.match(home, /あなたの番[\s\S]*判断・確認[\s\S]*工程[\s\S]*待っていれば進む[\s\S]*プロジェクト/);
+    assert.match(home, /あなたの番[\s\S]*判断・確認[\s\S]*工程[\s\S]*プロジェクト[\s\S]*待っていれば進む/);
     assert.match(home, /渡辺さんの番（工程）/);
     assert.doesNotMatch(home.split('判断・確認')[0].split('承認')[1] ?? '', /複雑さの測り方/, '承認の欄に判断は入らない');
-    assert.match(await pg.locator('.tile.me').innerText(), /\d+\s*あなたの番/);
+    assert.match(await pg.locator('.hsum').innerText(), /あなたの番 \d+/);
+    // 表紙（H01）：見出しは「今日の進行」、いま見る件を最大3件、押すとその件へ
+    assert.match(await pg.locator('.hhead').innerText(), /\d+月\d+日（.）\s*今日の進行/);
+    const cv = pg.locator('.covers .cover');
+    assert.ok(await cv.count() >= 1 && await cv.count() <= 3, '表紙は1〜3件');
+    assert.match(await cv.first().innerText(), /あなたの番 ／ [\s\S]*(承認内容を見る|判断の理由を見る|返事を見る|工程詳細を見る)/);
     await pg.locator('#h-me ~ .act [data-act-thread="ui"]').first().click();
     assert.ok(await pg.locator('#room').isVisible(), '対応からスレッドへ');
     assert.match(await pg.locator('#room .pin').innerText(), /スクリーンショット/);
@@ -387,7 +392,7 @@ for (const k of kinds) {
     const a2 = Number(await (await fetch(`${URL0}__test/ask?appr=1`)).text());
     await fetch(`${URL0}__test/ask?card=1`);
     const { pg, errs } = await open(b!, 390);
-    await pg.locator(`[data-act-to="q-${a1}"]`).click();
+    await pg.locator(`.act [data-act-to="q-${a1}"]`).click();
     await pg.waitForSelector('#room:not([hidden])');
     const el = pg.locator(`#m-q-${a1}`);
     await el.waitFor();
