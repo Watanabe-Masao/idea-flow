@@ -466,7 +466,7 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .rm-goals{list-style:none;padding:0;margin:0 0 8px;border-left:2px solid var(--rule);margin-left:8px}
 .rm-goals li{display:flex;gap:8px;padding:4px 0 4px 12px;font-size:13.5px;line-height:1.5;position:relative}
 .rm-goals li > span:first-child{flex:none;width:16px;text-align:center;color:var(--mute)}
-.cand h3{margin:0 0 4px;font-size:15px}.cand-l{list-style:none;padding:0;margin:8px 0 0;counter-reset:c}.cand-l li{counter-increment:c;position:relative}.cand-l .item small{display:block;margin-top:2px}.p-high{background:var(--judge);color:#fff}.p-mid{background:var(--doing);color:#fff}.p-low,.p-none{background:transparent;border:1px solid var(--rule);color:var(--mute)}.cand-b{margin-top:8px}.cand-b summary{cursor:pointer;font-size:13px;color:var(--mute)}.cand-b .item small{display:block}
+.cand h3{margin:0 0 4px;font-size:15px}.cand-l{list-style:none;padding:0;margin:8px 0 0;counter-reset:c}.cand-l li{counter-increment:c;position:relative}.cand-l .item small{display:block;margin-top:2px}.p-high{background:var(--judge-soft);color:var(--judge);font-weight:700}.p-mid{background:var(--doing-soft);color:var(--doing);font-weight:700}.p-low,.p-none{background:transparent;border:1px solid var(--rule);color:var(--mute)}.cand-b{margin-top:8px}.cand-b summary{cursor:pointer;font-size:13px;color:var(--mute)}.cand-b .item small{display:block}
 .pin{margin-left:6px;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:var(--r-pill);vertical-align:middle}.pin-main{background:var(--accent);color:#fff}.pin-stop{background:var(--rule);color:var(--mute)}.rm-pin{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin-top:6px;font-size:13px}.pin-f{display:flex;gap:6px;width:100%}.pin-f input{flex:1;min-width:0}
 .qdiff{white-space:pre-line;font-size:13px;line-height:1.55;max-height:50vh;overflow:auto}
 .rm-goals .g-t{flex:1}.g-ref{font-size:12px;white-space:nowrap}.g-ref .gl{margin-right:4px}
@@ -490,6 +490,16 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .act .actmain{padding:12px 2px}.act .actmain b{font-size:15px;font-weight:600}
 .ah{font-size:12.5px;color:var(--mute);margin:14px 2px 2px;font-weight:700}
 @media (prefers-reduced-motion:reduce){.covers{scroll-behavior:auto}}
+/* 共通の罫線の部品（P1）：止まり・つながり・品質もホームと同じ一覧の形に */
+.h1-app{display:block;font-size:12.5px;font-weight:600;color:var(--mute);letter-spacing:0}
+#v-stop .grp h2,#v-link .grp h2,#v-qa .grp h2{font-size:20px;border-bottom:1px solid var(--ink);padding-bottom:6px;margin-bottom:6px}
+#v-stop .list .item,#v-link .list .item,#v-qa .list .item{background:transparent;border:0;border-bottom:1px solid var(--rule);border-radius:0;margin:0;padding:12px 2px;box-shadow:none}
+#v-link .cand-l{list-style:none;padding:0;margin:8px 0 0}
+.empty{color:var(--mute);font-size:14px;padding:12px 2px;margin:0}
+#kpis{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);margin:4px 0 8px}
+#kpis .kpi{background:transparent;border:0;border-radius:0;box-shadow:none;padding:8px 4px;min-height:44px}
+#kpis .kpi b{font-size:22px}
+#kpis .kpi span{font-size:12.5px}
 .rm-entry-h{margin:2px 0 4px;font-size:12px;color:var(--mute);font-weight:700}.rm-block{color:var(--judge)}
 .rm-goals .g-done{color:var(--mute)}.rm-goals .g-done > span:first-child{color:var(--done)}.rm-goals .g-doing{font-weight:700}.rm-goals .g-doing > span:first-child{color:var(--doing)}
 .rm-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12.5px;margin:4px 0 6px}
@@ -1012,7 +1022,7 @@ document.getElementById("nb-stop").hidden = !judge.length; document.getElementBy
 /* tabs */
 const views = ["talk", "time", "stop", "link", "qa"];
 const TITLES = { talk: "Idea Flow", time: "時系列", stop: "止まり", link: "つながり", qa: "品質項目" };
-function show(v) { const cur = views.find((x) => !document.getElementById("v-" + x).hidden); if (cur) SCROLLS[cur] = window.scrollY; views.forEach((x) => { document.getElementById("v-" + x).hidden = x !== v; document.getElementById("t-" + x).setAttribute("aria-selected", x === v); }); $("#h1").textContent = TITLES[v]; try { localStorage.setItem("kotei-tab", v); } catch {} if (cur && cur !== v) { const y = SCROLLS[v] || 0; window.scrollTo(0, y); requestAnimationFrame(() => window.scrollTo(0, y)); } }
+function show(v) { const cur = views.find((x) => !document.getElementById("v-" + x).hidden); if (cur) SCROLLS[cur] = window.scrollY; views.forEach((x) => { document.getElementById("v-" + x).hidden = x !== v; document.getElementById("t-" + x).setAttribute("aria-selected", x === v); }); $("#h1").innerHTML = v === "talk" ? TITLES[v] : `${TITLES[v]}<small class="h1-app">${esc(short(REPO))}</small>`; try { localStorage.setItem("kotei-tab", v); } catch {} if (cur && cur !== v) { const y = SCROLLS[v] || 0; window.scrollTo(0, y); requestAnimationFrame(() => window.scrollTo(0, y)); } }
 views.forEach((v) => document.getElementById("t-" + v).onclick = () => show(v));
 document.querySelectorAll("[data-go]").forEach((b) => b.onclick = () => show(b.dataset.go));
 
@@ -1159,16 +1169,17 @@ function stop() {
  const blocked = ALL.filter((x) => !["done", "stop"].includes(x.s) && x.project !== "inbox" && (x.wait || x.s === "judge" || x.s === "hold"));
  // 着手の妨げ（いまの待ちとは別）：始める日が来た予定で、サーバーの blockers があるもの。予定日が来ていないものは「予定前」で出さない
  const hindered = ALL.filter((x) => x.s === "plan" && x.project !== "inbox" && (x.blockers || []).length && ((x.from && x.from <= TODAY) || (x.mile && x.mile <= TODAY)));
- const since = (x) => { if (!x.updated_at) return ""; const d = Math.round((Date.now() - Date.parse(x.updated_at)) / 864e5); return d <= 0 ? "今日から" : `${d}日前から`; };
+ // 待ちが始まった時刻の根拠は持っていないので、「何日前から」とは言わず最後に書いた日を出す（B01）
+ const since = (x) => x.updated_at ? `最後の更新 ${md(new Date(Date.parse(x.updated_at) + 9 * 3600e3).toISOString().slice(0, 10))}` : "";
  const why = (x) => x.s === "judge" ? `判断待ち${x.wait ? `：${x.wait[1]}` : ""}` : x.s === "hold" ? `中断：${x.paused && x.paused.why ? x.paused.why : "差し込みのため"}` : x.wait ? `${W[x.wait[0]]}：${x.wait[1]}` : `前の工程：${depWait(x).map((d) => d.t).join("、")}`;
- const unblock = (x, a) => { const dw = depWait(x); const parts = []; if (x.ask && a.who === "me") parts.push(x.ask); else parts.push(`${a.label}が${a.how}`); if (dw.length && !x.wait) parts.push(`前の工程が済む（${dw.map((d) => d.id).join("・")}）`); return parts.join("／"); };
+ const unblock = (x, a) => { const parts = []; if (x.ask && a.who === "me") parts.push(x.ask); else parts.push(`${a.label}が${a.how}`); (x.blockers || []).forEach((b) => parts.push(b.why)); return parts.join("／"); };
  const card = (x) => { const a = actorOf(x); return `<button class="item stopc" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div>
   <dl class="sdl"><dt>止まっている理由</dt><dd>${why(x)}</dd><dt>解除条件</dt><dd>${unblock(x, a)}</dd><dt>次の対応者</dt><dd>${a.label}${a.who === "me" ? "" : `<span class="mute">（渡辺さんの対応は不要）</span>`}</dd></dl>
   <small>${[x.proj.name, since(x), x.blocks.length ? `後ろで ${x.blocks.length} 件が待っている` : "", x.due ? `期限 ${md(x.due)}` : ""].filter(Boolean).join("・")}</small></button>`; };
  const order = (xs) => xs.sort((p, q) => q.blocks.length - p.blocks.length || String(p.due || p.mile || p.to || "").localeCompare(String(q.due || q.mile || q.to || "")));
  const me = order(blocked.filter((x) => actorOf(x).who === "me")), wt = order(blocked.filter((x) => actorOf(x).who !== "me"));
- let h = `<div class="grp"><h2><span class="pill p-judge">あなたが動けば進む</span> <span class="mute" style="font-size:14px">${me.length}</span></h2><p>決める・実機で確かめる・お願いされていること。後ろで待っている工程が多い順。</p><div class="list">${me.map(card).join("") || `<p class="mute">ありません</p>`}</div></div>`;
- h += `<div class="grp"><h2><span class="pill p-wait">待っていれば進む</span> <span class="mute" style="font-size:14px">${wt.length}</span></h2><p>メイン・ほかのスレッド・CI の作業、日付、データを待っているもの。渡辺さんの対応は不要。</p><div class="list">${wt.map(card).join("") || `<p class="mute">ありません</p>`}</div></div>`;
+ let h = `<div class="grp"><h2><span class="pill p-judge">自分の対応</span> <span class="mute" style="font-size:14px">${me.length}</span></h2><p>決める・実機で確かめる・お願いされていること。後ろで待っている工程が多い順。</p><div class="list">${me.map(card).join("") || `<p class="mute">ありません</p>`}</div></div>`;
+ h += `<div class="grp"><h2><span class="pill p-wait">外部の待ち</span> <span class="mute" style="font-size:14px">${wt.length}</span></h2><p>メイン・ほかのスレッド・CI の作業、日付、データを待っているもの。渡辺さんの対応は不要。</p><div class="list">${wt.map(card).join("") || `<p class="mute">ありません</p>`}</div></div>`;
  h += `<div class="grp"><h2><span class="pill p-plan">着手の妨げ</span> <span class="mute" style="font-size:14px">${hindered.length}</span></h2><p>始める日が来たのに始められない予定。理由と次の対応はサーバーの判定（工程詳細・つながりと同じ）。</p><div class="list">${hindered.map((x) => `<button class="item stopc" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div><dl class="sdl">${x.blockers.map((b) => `<dt>理由</dt><dd>${b.why}</dd><dt>次の対応</dt><dd>${b.next ? `${b.next.label}が${b.next.how}` : "—"}</dd>`).join("")}</dl><small>${[x.proj.name, x.from ? `始める日 ${md(x.from)}` : "", x.blocks.length ? `後ろで ${x.blocks.length} 件が待っている` : ""].filter(Boolean).join("・")}</small></button>`).join("") || `<p class="mute">ありません</p>`}</div></div>`;
  // 見直しの合図（止まっているかどうかとは別）
  const grp = (title, pill, desc, xs, sub) => xs.length ? `<div class="grp"><h2><span class="pill ${pill}">${title}</span> <span class="mute" style="font-size:14px">${xs.length}</span></h2><p>${desc}</p><div class="list">${xs.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div><small>${sub(x)}</small></button>`).join("")}</div></div>` : "";
@@ -1185,18 +1196,22 @@ function link() {
  const cands = CANDS.filter((c) => byId[c.id]);
  const blocked = ALL.filter((x) => x.s === "plan" && x.project !== "inbox" && (x.blockers || []).length);
  // 着手候補（v3-c）：サーバーが根拠つきで並べたものをそのまま出す。優先度の無いものは「未評価」
- const candH = `<div class="card cand"><h3>着手候補 <span class="mute">${cands.length}</span></h3><p class="mute">始められる予定の項目。並び：割り込み（過ぎた期限・3日以内の決まった日）→ 優先度 → 期限の近さ → 済むと動く数 → 計画の順</p>
- ${cands.length ? `<ol class="cand-l">${cands.map((c) => { const x = byId[c.id]; return `<li><button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${c.prio ? "p-" + c.prio : "p-none"}">${c.prio ? { high: "優先 高", mid: "優先 中", low: "優先 低" }[c.prio] : "未評価"}</span></div><small class="mute">${x.proj.name}・${c.why.filter((w) => !w.startsWith("優先度")).join("・") || "根拠：計画の順"}</small></button></li>`; }).join("")}</ol>` : `<p class="mute">いま始められる予定の項目はありません。</p>`}
- ${blocked.length ? `<details class="cand-b"><summary>まだ始められない予定 ${blocked.length}</summary>${blocked.map((x) => `<button class="item" data-id="${x.id}"><b>${x.t}</b><small class="mute">⛔ ${x.blockers.map((b) => b.why).join("、")}</small></button>`).join("")}</details>` : ""}</div>`;
- document.getElementById("v-link").innerHTML = candH + `<div class="card"><p class="mute" style="margin:0">工程どうしのつながり（何を待っているか・何を止めているか）。</p></div>
- <div class="list">${xs.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div>
+ const prio = (c) => `<span class="pill ${c.prio ? "p-" + c.prio : "p-none"}">${c.prio ? { high: "優先 高", mid: "優先 中", low: "優先 低" }[c.prio] : "未評価"}</span>`;
+ // L01：着手候補 → まだ始められない → 前工程・後続。並びと根拠はサーバーのまま（割り込み・主要・優先度などを行で説明）
+ let h = `<div class="grp cand"><h2>着手候補 <span class="mute">${cands.length}</span></h2><p>始められる予定。並び：割り込み（過ぎた期限・3日以内の決まった日）→ 主要 → 優先度 → 期限の近さ → 済むと動く数 → 計画の順</p>`;
+ h += cands.length ? `<ol class="list cand-l">${cands.map((c) => { const x = byId[c.id]; return `<li><button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b>${prio(c)}</div><small class="mute">${x.proj.name}・${c.why.filter((w) => !w.startsWith("優先度")).join("・") || "根拠：計画の順"}</small></button></li>`; }).join("")}</ol>`
+  : `<p class="empty">いま始められる予定はありません。${blocked.length ? `下の「まだ始められない予定」に ${blocked.length} 件` : ""}${ALL.some((x) => x.wait || x.s === "judge") ? `・<button class="link" data-go="stop">止まりを見る</button>` : ""}</p>`;
+ h += `</div><div class="grp cand-b"><h2>まだ始められない予定 <span class="mute">${blocked.length}</span></h2><p>着手を止めている理由と次の対応（工程詳細・止まりと同じ判定）。</p><div class="list">${blocked.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill p-plan">予定</span></div><small class="mute">${x.blockers.map((b) => `⛔ ${b.why}`).join("　")}</small></button>`).join("") || `<p class="empty">ありません</p>`}</div></div>`;
+ h += `<div class="grp"><h2>前工程・後続 <span class="mute">${xs.length}</span></h2><p>何を待っているか・何を止めているか（手で書いたつながり）。</p><div class="list">${xs.map((x) => `<button class="item" data-id="${x.id}"><div class="row"><b>${x.t}</b><span class="pill ${S[x.s][1]}">${S[x.s][0]}</span></div>
  ${x.deps.length ? `<div class="edge">← 待っている：${x.deps.map((d) => `${d.t}（${S[d.s][0]}）`).join("、")}</div>` : ""}
- ${x.blocks.length ? `<div class="edge">→ これが済むと動く：${x.blocks.map((d) => d.t).join("、")}</div>` : ""}</button>`).join("")}</div>`;
+ ${x.blocks.length ? `<div class="edge">→ これが済むと動く：${x.blocks.map((d) => d.t).join("、")}</div>` : ""}</button>`).join("") || `<p class="empty">つながりはまだありません</p>`}</div></div>`;
+ const v = document.getElementById("v-link"); v.innerHTML = h;
+ v.querySelectorAll("[data-go]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); show(b.dataset.go); });
 }
 
 /* 品質項目 */
 function qaList() {
- const row = (id, q) => { const used = ALL.filter((x) => qaOf(x).some((r) => r[0] === id)); const ok = used.filter((x) => qaOf(x).some((r) => r[0] === id && r[1] === "合格")).length; return `<button class="item" data-qa="${id}"><div class="row"><span><span class="mute" style="font-size:12px">${id}・v${q.v}</span><br><b>${q.name}</b></span><span class="pill ${ok === used.length && used.length ? "p-done" : "p-doing"}">${ok} / ${used.length} 合格</span></div><small>効く範囲：${q.scope}</small></button>`; };
+ const row = (id, q) => { const used = ALL.filter((x) => qaOf(x).some((r) => r[0] === id)); const ok = used.filter((x) => qaOf(x).some((r) => r[0] === id && r[1] === "合格")).length; return `<button class="item" data-qa="${id}"><div class="row"><span><span class="mute" style="font-size:12px">${id}・v${q.v}</span><br><b>${q.name}</b></span>${used.length ? `<span class="pill ${ok === used.length ? "p-done" : "p-doing"}">合格 ${ok} / 適用 ${used.length}</span>` : `<span class="pill p-plan">適用先なし</span>`}</div><small>効く範囲：${q.scope}</small></button>`; };
  document.getElementById("v-qa").innerHTML = `<div class="card"><p class="mute" style="margin:0">品質項目は階層で持つ。上の層（全体）はすべての作業に効き、下の層はその範囲の中だけで効く。工程には、その工程の領域の層と、上の層の項目が掛かる。項目は文書の棚卸しの下書きで、数字と言葉はまだ決まりではない。</p></div>
  ${LAYERS.map((L, i) => { const ids = Object.entries(QA).filter(([, q]) => q.layer === L.id); return `<div class="grp"><h2><span class="pill p-plan">${i === 0 ? "第0層" : "第1層"}</span>${L.name}</h2><p>効く範囲：${L.scope}${i === 0 ? "（下のすべての層が受け継ぐ）" : "（全体の項目も掛かる）"}</p><div class="list">${ids.map(([id, q]) => row(id, q)).join("") || "<p class='mute'>まだ無い</p>"}</div></div>`; }).join("")}
  <div class="note">次の層（作品ごと・機能ごと）は、たとえば「コールドムーン」「予報の当たり方」のように第1層の下に置き、そこだけの基準（ページごとの秒など）を持たせる想定。上の層と食い違うときは、上の層を直してから下の層を作る。</div>`;

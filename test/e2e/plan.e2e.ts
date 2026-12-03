@@ -199,7 +199,6 @@ for (const k of kinds) {
     await pg.click('#t-link');
     const cand = await pg.locator('.cand').innerText();
     assert.match(cand, /着手候補[\s\S]*候補になる項目[\s\S]*優先 高/); assert.doesNotMatch(cand.split('まだ始められない')[0], /条件待ちの項目/);
-    await pg.locator('.cand-b summary').click();
     assert.match(await pg.locator('.cand-b').innerText(), /条件待ちの項目[\s\S]*⛔ 着手条件「素材がそろう」/);
     // 工程詳細（W01）：着手を止めている理由・次の対応・工程グループの条件（サーバーの判定のまま）
     await pg.locator('.cand-b [data-id="cand-2"]').click();
@@ -367,8 +366,10 @@ for (const k of kinds) {
     await pg.click('#t-stop'); assert.match(await pg.locator('#kpis').innerText(), /レビュー待ち/);
     // 止まり：理由・解除条件・次の対応者。自分が動けば進むものと、待っていれば進むものを分ける
     const sb = await pg.locator('#stop-body').innerText();
-    assert.match(sb, /あなたが動けば進む[\s\S]*実機で見る：ひと目[\s\S]*止まっている理由[\s\S]*実機での確認[\s\S]*解除条件[\s\S]*気になる所をスクリーンショットで[\s\S]*次の対応者[\s\S]*渡辺さん[\s\S]*待っていれば進む/);
-    const wtSec = sb.split('待っていれば進む')[1];
+    assert.match(sb, /自分の対応[\s\S]*実機で見る：ひと目[\s\S]*止まっている理由[\s\S]*実機での確認[\s\S]*解除条件[\s\S]*気になる所をスクリーンショットで[\s\S]*次の対応者[\s\S]*渡辺さん[\s\S]*外部の待ち[\s\S]*着手の妨げ/);
+    assert.doesNotMatch(sb, /日前から/, '待ちの始まりの根拠が無いので「何日前から」と言わない');
+    assert.match(await pg.locator('#h1').innerText(), /止まり\s*weather-note-cf/, 'タブの見出しに対象のアプリ');
+    const wtSec = sb.split('外部の待ち')[1];
     assert.match(wtSec, /CI の見直し[\s\S]*渡辺さんの対応は不要/);
     assert.doesNotMatch(wtSec.split('マージされた')[0], /実機で見る：ひと目/, '自分の番は待ちの欄に入らない');
     for (const t of ['stop', 'link', 'qa']) { await pg.click('#t-' + t); assert.ok(await pg.locator('#v-' + t).isVisible()); }
