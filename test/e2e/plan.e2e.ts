@@ -175,7 +175,7 @@ for (const k of kinds) {
     await drag('#rmMsgs', 40, 400, 200, 4);
     await pg.waitForFunction(() => document.querySelector('#room')?.hasAttribute('hidden'), null, { timeout: 3000 });
     // 時系列（1週）：左へ払うと次の週
-    await pg.click('#t-time');
+    await pg.click('#t-time'); await pg.click('[data-tview="gantt"]');
     if (await pg.locator('[data-range="w1"][aria-selected="true"]').count() === 0) await pg.click('[data-range="w1"]');
     const before = await pg.locator('#rlabel').innerText();
     await drag('.tcard', 300, 300, -160, 6);
@@ -184,6 +184,7 @@ for (const k of kinds) {
     await pg.click('#tToday');
     // カード：下へ払うと閉じる
     // 工程の流れ（縦のタイムライン）：undefined が出ない・条件 0 件は条件未設定で済みにしない・進行中の条件だけを示す・差し込みは別
+    await pg.click('[data-tview="flow"]');
     const steps = await pg.locator('#steps').innerText();
     assert.ok(!/undefined/.test(steps), 'undefined が出ない');
     assert.match(await pg.locator('.rm-i', { hasText: '条件の無い工程' }).innerText(), /条件未設定/);
@@ -209,7 +210,7 @@ for (const k of kinds) {
     // 止まり：始める日が来た予定は「着手の妨げ」に、同じ理由で出る
     await pg.click('#t-stop');
     assert.match(await pg.locator('#stop-body').innerText(), /着手の妨げ[\s\S]*条件待ちの項目[\s\S]*着手条件「素材がそろう」/);
-    await pg.click('#t-time');
+    await pg.click('#t-time'); await pg.click('[data-tview="flow"]');
     const ui = await pg.locator('.rm-i', { hasText: '1日の画面' }).innerText();
     assert.match(ui, /進行中[\s\S]*1\/2[\s\S]*◉ 実機の手直し[\s\S]*いま取り組んでいる完了条件/);
     assert.equal(await pg.locator('.rm-i', { hasText: '1日の画面' }).locator('.rm-goals .g-ref a.gl', { hasText: '#645' }).count(), 1, '済ませた PR が完了条件の横にリンクで出る');
@@ -233,7 +234,7 @@ for (const k of kinds) {
     await pg.locator('[data-rmp="moon"]').click();
     assert.equal(await moonBody(), b0, 'もう一度押すと戻る');
     assert.equal(await pg.locator('.rm .rm-name', { hasText: '差し込み' }).count(), 0, '差し込みは流れに混ぜない');
-    await pg.click('.gr[data-id="moon-1"]');
+    await pg.click('[data-tview="gantt"]'); await pg.click('.gr[data-id="moon-1"]');
     assert.ok(await pg.locator('#sheet').isVisible());
     await drag('#sheet-in', 200, 600, 2, 180);
     await pg.waitForFunction(() => document.querySelector('#sheet')?.hasAttribute('hidden'), null, { timeout: 3000 });
@@ -341,6 +342,10 @@ for (const k of kinds) {
   for (const width of [390, 1024]) test(`${k}・${width}：時系列 → 行を押すとカード（自動の状態・種類・つながり）→ 止まり・つながり・品質項目`, async () => {
     const { pg, errs } = await open(b!, width);
     await pg.click('#t-time');
+    // 見方（C01）：スマホは「流れ」が先、PC は「日程」。押すと切り替わる
+    assert.equal(await pg.locator('#tFlow').isVisible(), width < 760, 'スマホは流れが先');
+    await pg.click('[data-tview="gantt"]');
+    assert.ok(await pg.locator('#gantt').isVisible() && !(await pg.locator('#tFlow').isVisible()));
     assert.ok(await pg.locator('.gr').count() >= 6, '項目が6つ以上（ほかの試験の差し込みが足されることがある）');
     await pg.click('.gr[data-id="moon-1"]');
     const card = await pg.locator('#sheet-in').innerText();
