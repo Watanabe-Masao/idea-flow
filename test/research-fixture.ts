@@ -33,3 +33,22 @@ export async function seedBlackGlobe(env: Env, repo: string, project: string, ma
   for (const c of [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18]) await addRef(env, repo, 'メイン', { card: id(c), role: 'source', target: '#725', request_id: `${map}-s${c}` });
   for (const c of [15, 18]) await addRef(env, repo, 'メイン', { card: id(c), role: 'source', target: '#727', request_id: `${map}-t${c}` });
 }
+
+/** 負荷の確かめ用（段階4）：300 枚。照り返しの下に深さ 20 の一本道（起点から L21）、ほかの枝は幅広く（1 枚の下に 40 枚など） */
+export async function seedBig(env: Env, repo: string, project: string, map: string) {
+  await createMap(env, repo, 'メイン', { project, id: map, title: '負荷の確かめ（300枚）', root: { title: '300 枚・深さ 20 の負荷試験' }, request_id: `${map}-m` });
+  let n = 1; const id = (k: number) => `${map}-${k}`;
+  const add = async (parent: number, kind: string, title: string) => { n++; const r = await branch(env, repo, 'メイン', { parent: id(parent), kind, title, request_id: `${map}-c${n}` }); if (r.card !== id(n)) throw new Error(`番号がずれた ${r.card}`); return n; };
+  const tops: number[] = [];
+  for (let i = 0; i < 6; i++) tops.push(await add(1, i % 2 ? 'survey' : 'hypothesis', `枝 ${i + 1}`));
+  // 深さ 20 の一本道（枝 1 の下）
+  let p = tops[0];
+  const deep: number[] = [];
+  for (let d = 0; d < 19; d++) { p = await add(p, ['verify', 'hypothesis', 'survey', 'fact'][d % 4], `深い段 ${d + 3}`); deep.push(p); }
+  // 幅広い枝（枝 2 の下に 40 枚、そのそれぞれの下に数枚）
+  const wide: number[] = [];
+  for (let i = 0; i < 40; i++) wide.push(await add(tops[1], 'idea', `横に並ぶ案 ${i + 1}`));
+  while (n < 300) { const w = wide[(n * 7) % wide.length]; await add(n % 3 ? w : tops[2 + (n % 4)], 'fact', `記録 ${n + 1}`); }
+  for (let k = 2; k <= 40; k += 3) await addRef(env, repo, 'メイン', { card: id(k), role: k % 2 ? 'support' : 'reserve', target: id(k + 50), request_id: `${map}-r${k}` });
+  return { deepest: id(deep[deep.length - 1]), total: n };
+}

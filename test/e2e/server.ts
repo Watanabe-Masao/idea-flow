@@ -7,7 +7,7 @@ import { addComment, addItem, ask, importPlan, setItem, setProject } from '../..
 import { REPO, SEED, fakeGitHub } from '../fixture.ts';
 import { propose } from '../../src/propose.ts';
 import { addRef, branch, createMap } from '../../src/research.ts';
-import { seedBlackGlobe } from '../research-fixture.ts';
+import { seedBig, seedBlackGlobe } from '../research-fixture.ts';
 
 export async function start(port = 8788): Promise<Server> {
   fakeGitHub();
@@ -48,6 +48,8 @@ export async function start(port = 8788): Promise<Server> {
   await addRef(env, REPO, 'メイン', { card: 'bg-2', role: 'reserve', target: 'bg-6', part: '照り返しの項だけで説明できるか', request_id: 'seed-f5' });
   // 本番の黒球温度と同じ形（18 枚・31 本）
   await seedBlackGlobe(env, REPO, 'moon', 'bk', ['moon-1', 'moon-2', 'moon-3', 'ui-1']);
+  // 負荷の確かめ（段階4）：300 枚・深さ 20
+  await seedBig(env, REPO, 'moon', 'big');
   // 青果発注の例（アイデアマップ）：起点の案から 3 案
   await createMap(env, REPO, 'メイン', { project: 'moon', id: 'hz', title: '雨予報と発注', root: { title: '雨の予報が変わったとき、青果の発注判断をしやすくしたい', kind: 'idea' }, request_id: 'seed-hz' });
   for (const [t, r] of [['14時の予報と現在を並べる', 'hz-a'], ['降り始めがずれたら通知', 'hz-b'], ['前年の似た日を出す', 'hz-c']]) await branch(env, REPO, 'メイン', { parent: 'hz-1', kind: 'idea', title: t, desc: t, request_id: r });
