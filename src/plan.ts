@@ -566,10 +566,18 @@ export async function ask(env: Env, repo: string, by: string, q: string, opts: {
   return { id: r!.id, dup: false };
 }
 
-export async function answer(env: Env, repo: string, id: number, text: string, by = '渡辺さん') {
+/** 答え（P2：競合）。もう答えがあるときは、同じ答えなら何もしない（結果が分からず送り直したとき）、違う答えなら断る。
+ *  答えを変えるのは replace を付けたときだけ（画面の「答え直す」・メインが頼まれて） */
+export class AnswerConflict extends Error { current: string; constructor(current: string, msg: string) { super(msg); this.current = current; } }
+export async function answer(env: Env, repo: string, id: number, text: string, by = '渡辺さん', opts: { replace?: boolean } = {}) {
   if (!text.trim()) throw new Error('答えが空です');
   const cur = await env.DB.prepare('SELECT * FROM plan_questions WHERE repo = ? AND id = ?').bind(repo, id).first<Record<string, unknown>>();
   if (!cur) throw new Error(`質問 ${id} はありません`);
+  if (cur.answered_at && !opts.replace) {
+    if (String(cur.answer).trim() === text.trim()) return;
+    throw new AnswerConflict(String(cur.answer), `Q${id} にはもう答えがあります：「${cur.answer}」（${cur.answered_by ?? ''}）。別の端末で答えたかもしれません。読み直して確かめてください`);
+  }
+  if (cur.applied_at) throw new Error(`Q${id} はもう反映しています。答えは変えられません`);
   await env.DB.prepare('UPDATE plan_questions SET answer = ?, answered_at = ?, answered_by = ?, seen_at = NULL WHERE repo = ? AND id = ?').bind(fit(text.trim(), 'answer', '答え'), nowIso(), by, repo, id).run();
   await log(env, repo, by, 'question:' + id, cur.answer ? { answer: cur.answer } : null, { q: cur.q, answer: text.trim() }, '答え');
 }

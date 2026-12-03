@@ -497,6 +497,8 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .cv-nav{display:flex;justify-content:center;align-items:center;gap:6px;margin:-2px 0 6px;color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
 .nexta .btn{margin-top:2px}.waits{margin:0;padding-left:18px}.waits li{margin:4px 0}
 .tview{margin:0 0 12px}
+.pdiff h5{margin:8px 0 2px;font-size:12.5px;color:var(--mute)}.pdiff ul{margin:0;padding-left:18px;font-size:13px;line-height:1.55}.pdiff p{margin:0;font-size:13px}
+.pnote{border-left:3px solid var(--judge);padding-left:8px}.pdet summary{cursor:pointer;font-size:13px;color:var(--mute);margin-top:6px}
 .rm-entry-h{margin:2px 0 4px;font-size:12px;color:var(--mute);font-weight:700}.rm-block{color:var(--judge)}
 .rm-goals .g-done{color:var(--mute)}.rm-goals .g-done > span:first-child{color:var(--done)}.rm-goals .g-doing{font-weight:700}.rm-goals .g-doing > span:first-child{color:var(--doing)}
 .rm-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12.5px;margin:4px 0 6px}
@@ -566,7 +568,7 @@ async function post(path, body) {
  catch { throw new SaveUnknown("保存結果を確認できません（通信が途切れました）。↻ で読み直し、書いたものが出ているかを見てから送り直してください"); }
  if (r.status === 401) { $("#gate").hidden = false; throw new Error("合言葉を入れてください（書いたものは入力欄に残っています）"); }
  let b = {}; try { b = await r.json(); } catch {}
- if (!r.ok) throw new Error(b.error || `保存できませんでした（${r.status}）`);
+ if (!r.ok) { const e = new Error(b.error || `保存できませんでした（${r.status}）`); e.status = r.status; throw e; }
  return b;
 }
 // 保存できたあとの読み直し。失敗しても「保存しました」は変えず、送り直しを促さない
@@ -600,7 +602,7 @@ let LIM = { comment: 20000, answer: 20000, inbox: 20000, question: 4000, memo: 4
 const tlen = (t) => Array.from(t).length;
 // 一覧に出すときだけ短くする（保存した文は切らない。全文は会話にある）
 const clip = (t, n) => { const a = Array.from(unesc(t)); return esc(a.length > n ? a.slice(0, n).join("") + "…" : a.join("")); };
-let CANDS = [];
+let CANDS = [], PROPS = {};
 function applyPlan(v) {
  if (v.limits) LIM = { ...LIM, ...v.limits };
  window.__lim = LIM; // 試験で「画面の確かめがすり抜けた」ときを作るため
@@ -613,6 +615,7 @@ function applyPlan(v) {
  P.forEach((p) => p.items.forEach((it) => { it.proj = p; }));
  ALL = P.flatMap((p) => p.items);
  CANDS = v.candidates || [];
+ PROPS = Object.fromEntries((v.proposals || []).map((p) => [p.id, p]));
  const byId = Object.fromEntries(ALL.map((x) => [x.id, x]));
  ALL.forEach((x) => { x.deps = (x.deps || []).map((id) => byId[id]).filter(Boolean); x.blocks = []; });
  ALL.forEach((x) => x.deps.forEach((d) => d.blocks.push(x)));
@@ -757,11 +760,12 @@ function model(v) {
  reqs.filter((r) => r.st !== "done" && byId[r.c.item]).forEach((r) => acts.push(r.st === "wait" ? { kind: r.c.picked_at ? "reply" : "new", repo, thread: tOf(r.c.item), item: r.c.item, title: r.c.text, who: "メイン", mine: false, at: r.c.at, when: r.c.picked_at ? `メインが読んだ ${ago(r.c.picked_at)}` : "書いた " + ago(r.c.at), req: r.c.id } : { kind: "check", repo, thread: tOf(r.c.item), item: r.c.item, req: r.c.id, title: r.c.text, who: "渡辺さん", mine: true, at: r.c.at, when: "返事あり" }));
  items.filter((x) => x.project !== "inbox" && x.s === "judge").forEach((x) => acts.push({ kind: "judge", repo, thread: tOf(x.id), item: x.id, due: x.due || null, title: x.t, who: x.owner || "", mine: x.owner === "渡辺さん" || !!x.ball || (x.wait && x.wait[0] === "human"), at: x.mile || x.due || x.from || "", when: x.mile ? md(x.mile) : x.due ? "期限 " + md(x.due) : whenOf(x) }));
  // 待っている相手（工程の状態）：渡辺さん・端末なら「あなたの番」、ほかの作業・日付・データなら「待っていれば進む」
+ (v.proposals || []).filter((p) => ["approved", "stale", "failed"].includes(p.state)).forEach((p) => { const q = (v.questions || []).find((y) => y.id === p.id); if (!q) return; const it = owner(q); acts.push({ kind: "prop", repo, thread: it ? tOf(it) : threads[0], item: it, qid: q.id, title: q.q.replace(/^\[[^\]]*\]\s*/, ""), who: "メイン", mine: false, at: q.answered_at || q.at, when: { approved: "承認済み・反映待ち", stale: "再提示が必要", failed: "反映に失敗" }[p.state] }); });
  items.filter((x) => x.project !== "inbox" && x.wait && !isDone(x) && x.s !== "judge" && !x.ball).forEach((x) => { const me = actorOf(x).who === "me"; acts.push({ kind: me ? "mewait" : "wait", repo, thread: tOf(x.id), item: x.id, title: x.t, who: x.wait[1], mine: me, at: x.mile || x.due || x.to || x.from || "", when: `${W[x.wait[0]] || ""}${x.mile ? `・${md(x.mile)}` : ""}` }); });
  items.filter((x) => x.project !== "inbox" && x.ball && !isDone(x) && x.s !== "judge").forEach((x) => acts.push({ kind: "ball", repo, thread: tOf(x.id), item: x.id, ballKind: x.ball, due: x.due || null, title: x.ask || x.t, who: "渡辺さん", mine: true, at: x.due || x.mile || x.from || "", when: [BALL[x.ball], x.due ? "期限 " + md(x.due) : ""].filter(Boolean).join("・") }));
  return { repo, v, threads, acts, byId };
 }
-const AK = { q: ["判断待ち", "t-q"], appr: ["承認待ち", "t-appr"], new: ["保存済み・メイン未確認", "t-new"], reply: ["メインが確認・返事待ち", "t-reply"], check: ["返事あり・要確認", "t-check"], mewait: ["確認待ち（工程）", "t-ball"], wait: ["待ち（工程）", "t-done"], judge: ["判断待ち（工程）", "t-judge"], ball: ["渡辺さんの番（工程）", "t-ball"] };
+const AK = { prop: ["工程の変更", "t-reply"], q: ["判断待ち", "t-q"], appr: ["承認待ち", "t-appr"], new: ["保存済み・メイン未確認", "t-new"], reply: ["メインが確認・返事待ち", "t-reply"], check: ["返事あり・要確認", "t-check"], mewait: ["確認待ち（工程）", "t-ball"], wait: ["待ち（工程）", "t-done"], judge: ["判断待ち（工程）", "t-judge"], ball: ["渡辺さんの番（工程）", "t-ball"] };
 const tags = (t) => [t.open ? `<span class="tg t-q">未回答 ${t.open}</span>` : "", t.check && t.check.length ? `<span class="tg t-check">要確認 ${t.check.length}</span>` : "", t.waiting.length ? `<span class="tg t-reply">返事待ち ${t.waiting.length}</span>` : "", t.judge.length ? `<span class="tg t-judge">判断待ち ${t.judge.length}</span>` : "", t.ball.length ? `<span class="tg t-ball">渡辺さんの番 ${t.ball.length}</span>` : ""].join("");
 // メインに送る一言（項目 ID と依頼の番号つき）。iPhone でコピーして、メインのスレッドに貼る
 const copyLine = (repo, item, ids) => `【idea-flow】${short(repo)} の [${item}] に依頼 ${ids.join("・")} を書きました。today を読んで返事をお願いします。`;
@@ -779,7 +783,7 @@ function renderTalk() {
  if (TV === "repo" && MODELS[REPO]) { renderRepo(box, MODELS[REPO]); return; }
  // ホーム：開いたら「自分の番」と「待っていれば進む」。その下にプロジェクト（アプリ）と最近の動き
  const acts = Ms.flatMap((M) => M.acts);
- const ME = ["appr", "q", "check", "judge", "ball", "mewait"], WT = ["new", "reply", "wait"];
+ const ME = ["appr", "q", "check", "judge", "ball", "mewait"], WT = ["new", "reply", "wait", "prop"];
  const me = acts.filter((a) => ME.includes(a.kind)), wt = acts.filter((a) => WT.includes(a.kind));
  const d0 = new Date(TODAY + "T00:00:00");
  let h = `<header class="hhead"><p class="hdate">${d0.getMonth() + 1}月${d0.getDate()}日（${"日月火水木金土"[d0.getDay()]}）</p><h1 class="htitle">今日の進行</h1>
@@ -794,7 +798,7 @@ function renderTalk() {
   const now = ts.filter((t) => t.kind === "group" && t.active && t.items.some((x) => x.s === "doing"));
   return `<button class="room" data-app="${esc(M.repo)}"><span class="av a-app">${appAv(M.repo)}</span><span class="rm"><b class="rn">${esc(short(M.repo))}</b><span class="rp">${now.length ? `進行中：${now.map((t) => t.name).slice(0, 2).join("／")}` : last ? `${last.name}：${last.last.q ? last.last.q.q : last.last.text}` : `スレッド ${ts.filter((t) => t.kind === "group" && t.active).length}`}</span><span class="tgs">${tags(sum)}</span></span><span class="rt"><small>${last ? ago(last.last.at, last.last.dateOnly) : ""}</small>${un ? `<i class="badge">${un}</i>` : ""}</span></button>`;
  }).join("") || skel(3));
- h += block("h-wt", "待っていれば進む", "　メイン・ほかの作業・日付", wt, [["質問・依頼", ["new", "reply"]], ["工程", ["wait"]]]);
+ h += block("h-wt", "待っていれば進む", "　メイン・ほかの作業・日付", wt, [["質問・依頼", ["new", "reply"]], ["工程の変更（メインの反映）", ["prop"]], ["工程", ["wait"]]]);
  const recent = Ms.flatMap((M) => M.threads.flatMap((t) => t.msgs.filter((m) => !m.dateOnly).map((m) => ({ m, t, M })))).sort((a, b) => b.m.at.localeCompare(a.m.at)).slice(0, 6);
  if (recent.length) h += `<h2 class="hs">最近の動き</h2>` + recent.map(({ m, t, M }) => `<button class="recent" data-act-repo="${esc(M.repo)}" data-act-thread="${t.key}" data-act-item="${m.item || ""}"><small>${esc(short(M.repo))}・${t.name}・${ago(m.at)}</small><span>${m.side === "r" ? "渡辺さん" : m.by}：${clip(m.q ? m.q.q : m.text, 80)}</span></button>`).join("");
  box.innerHTML = h;
@@ -900,7 +904,12 @@ function bubble(m, showTag) {
   const card = !ans ? `${q.why ? `<div class="qsec"><b>判断が必要な理由</b>${linkify(q.why)}</div>` : ""}${opts.length ? `<div class="qopts2" role="radiogroup" aria-label="選択肢">${opts.map((o, i) => `<button class="qopt${sel === o ? " on" : ""}" role="radio" aria-checked="${sel === o}" data-ans="${q.id}" data-v="${o}"><span class="ql">${String.fromCharCode(65 + i)}</span><span class="qt"><b>${o}${q.rec === o ? `<i class="recb">勧め</i>` : ""}</b>${notes[i] ? `<small>${notes[i]}</small>` : ""}</span></button>`).join("")}</div>` : ""}${q.rec_why ? `<div class="qsec"><b>${q.rec === "なし" ? "勧めが無い理由" : "勧めの根拠"}</b>${linkify(q.rec_why)}</div>` : ""}${q.impact ? `<div class="qsec"><b>この判断による影響</b>${linkify(q.impact)}</div>` : ""}<div class="qact">${opts.length ? `<button class="btn" data-ans-go="${q.id}"${sel ? "" : " disabled"}>回答を確定する</button>` : ""}<button class="link" data-free="${q.id}">ことばで答える</button><button class="link" data-hold="${q.id}">${q.hold_until ? "再確認の日を変える" : "保留する"}</button></div>${holdUi}` : "";
   // 承認（マージなど）は判断と分ける：何を承認するか・確かめたこと・承認する／待つ（カードの形は要らない）
   if (q.kind === "approve") {
-   const ab = `<span class="qh appr ${ans ? "done" : ""}">${q.proposal ? "工程の変更の承認" : "承認依頼"} Q${q.id}${ans ? (q.proposal ? (q.applied_at ? "・反映済み" : /^承認/.test(q.answer || "") ? "・承認した・メインの反映待ち" : "・答えた") : "・答えた") : hold}</span><b class="qq">${linkify(q.q)}</b>${!ans ? `${q.why ? `<div class="qsec"><b>${q.proposal ? "なぜ変えるか" : "確かめたこと"}</b>${linkify(q.why)}</div>` : ""}${q.impact ? `<div class="qsec qdiff"><b>${q.proposal ? "変える前 → 後（影響）" : "影響"}</b>${linkify(q.impact)}</div>` : ""}<div class="qact">${opts.map((o, i) => i === 0 ? `<button class="btn" data-appr="${q.id}" data-v="${o}">${o}</button>` : `<button class="seg-b" data-appr="${q.id}" data-v="${o}">${o}</button>`).join("")}<button class="link" data-hold="${q.id}">${q.hold_until ? "再確認の日を変える" : "保留する"}</button></div>${holdUi}` : ""}`;
+   // 提案の状態と差はサーバーのまま（P2）。差は承認したときの形（見出しと行）で、画面では計算し直さない
+   const P = q.proposal ? PROPS[q.id] : null;
+   const pst = P ? { wait: "", approved: "・承認した・メインの反映待ち", applied: `・反映済み${q.applied_at ? " " + ago(q.applied_at) : ""}`, declined: "・答えた", stale: "・再提示が必要", failed: "・反映に失敗" }[P.state] : null;
+   const pnote = P && P.note ? `<div class="qsec pnote ${P.state}"><b>${P.state === "stale" ? "再提示が必要" : "反映に失敗"}</b>${P.note}。メインが今の影響で出し直します</div>` : "";
+   const pdiff = (P && P.diff && P.diff.length) ? `<div class="qsec pdiff"><b>変える前 → 後（影響）</b>${P.diff.map(([h, ls]) => `<h5>${h}</h5>${ls.length ? `<ul>${ls.map((l) => `<li>${linkify(l)}</li>`).join("")}</ul>` : `<p class="mute">変わらない</p>`}`).join("")}</div>` : q.impact ? `<div class="qsec qdiff"><b>${q.proposal ? "変える前 → 後（影響）" : "影響"}</b>${linkify(q.impact)}</div>` : "";
+   const ab = `<span class="qh appr ${ans ? "done" : ""}">${q.proposal ? "工程の変更の承認" : "承認依頼"} Q${q.id}${ans ? (pst ?? "・答えた") : hold}</span><b class="qq">${linkify(q.q)}</b>${ans ? `${pnote}${P ? `<details class="pdet"><summary>変える前 → 後を見る</summary>${pdiff}</details>` : ""}` : ""}${!ans ? `${q.why ? `<div class="qsec"><b>${q.proposal ? "なぜ変えるか" : "確かめたこと"}</b>${linkify(q.why)}</div>` : ""}${pdiff}<div class="qact">${opts.map((o, i) => i === 0 ? `<button class="btn" data-appr="${q.id}" data-v="${o}">${o}</button>` : `<button class="seg-b" data-appr="${q.id}" data-v="${o}">${o}</button>`).join("")}<button class="link" data-hold="${q.id}">${q.hold_until ? "再確認の日を変える" : "保留する"}</button></div>${holdUi}` : ""}`;
    return `<div class="m l" id="m-q-${q.id}"><span class="av small a-main">${ini(m.by)}</span><div class="col2"><span class="who">${m.by}</span>${tag}<div class="bb">${ab}</div></div><small>${time}</small></div>`;
   }
   const body = `<span class="qh ${ans ? "done" : ""}">${opts.length ? "判断依頼" : "質問"} Q${q.id}${ans ? "・答えた" : "・未回答" + hold}</span><b class="qq">${linkify(q.q)}</b>${card}`;
@@ -1000,8 +1009,10 @@ async function act(path, body, ok, after) {
   if (after) after();
   await refreshAfterSave(ok);
   if (ROOM) { rebuild(REPO); drawRoom(false); loadLog(REPO, ROOM); }
- } catch (e) { const m = String(e.message || e); $("#msg").textContent = m; alertRoom(m); }
- finally { INFLIGHT.delete(key); }
+ } catch (e) {
+  const m = String(e.message || e); $("#msg").textContent = m; alertRoom(m);
+  if (e.status === 409) { try { await reload(REPO); if (ROOM) { rebuild(REPO); drawRoom(false); } } catch {} } // 別の端末の答えを見せる
+ } finally { INFLIGHT.delete(key); }
 }
 function alertRoom(t) { const box = document.getElementById("rmMsgs"); if (box) { box.querySelector(".in2").insertAdjacentHTML("beforeend", `<p class="sys" style="color:var(--judge);white-space:pre-line">${esc(t)}</p>`); box.scrollTop = box.scrollHeight; } }
 
