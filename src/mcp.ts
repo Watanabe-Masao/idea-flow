@@ -224,7 +224,7 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
     }
     case 'apply': {
       const r = await applyProposal(env, repo, as, Number(a.id), a.approved ? String(a.approved) : undefined);
-      return text(`反映しました：Q${a.id}（${r.changes} 件）`);
+      return text(r.replayed ? `Q${a.id} はもう反映しています（${String(r.at).slice(0, 16)}）。二重には書いていません` : `反映しました：Q${a.id}（${r.changes} 件。全件そろって書いた）`);
     }
     case 'research': {
       const ms = await listMaps(env, repo, a.project ? String(a.project) : undefined);
