@@ -516,8 +516,12 @@ for (const k of kinds) {
     const tA = `R3 を試す ${Date.now()}`, tB = `地面の種類 ${Date.now()}`;
     await pg.fill('#rsTitle', tA);
     let release!: () => void; const gate = new Promise<void>((r) => (release = r));
-    await pg.route('**/api/research/branch*', async (r) => { await gate; await r.continue(); });
+    let hit!: () => void; const held = new Promise<void>((r) => (hit = r));
+    await pg.route(/\/api\/research\/branch/, async (r) => { hit(); await gate; await r.continue(); });
     await pg.click('#rsSend');
+    // 保存が本当に止まっている（返っていない）ことを確かめてから移る
+    await Promise.race([held, new Promise((_, no) => setTimeout(() => no(new Error('保存の送信を止められなかった')), 10000))]);
+    assert.doesNotMatch(await pg.locator('#msg').textContent() ?? '', /枝を足しました/, 'まだ保存は返っていない');
     const h2 = (re: RegExp, where: string) => pg.waitForFunction((src) => new RegExp(src).test(document.querySelector('#rsv .rs-card h2')?.textContent ?? ''), re.source, { timeout: 10000 })
       .catch(async (e) => { throw new Error(`${where}：${await pg.locator('#rsv .rs-card h2').textContent().catch(() => '?')}・${await pg.evaluate(() => location.hash)}・${await pg.locator('#msg').textContent()}（${e.message}）`); });
     await pg.click('#rsBack');
@@ -529,7 +533,7 @@ for (const k of kinds) {
     await pg.fill('#rsTitle', tB);
     release();
     await pg.waitForFunction(() => /枝を足しました/.test(document.querySelector('#msg')?.textContent ?? ''));
-    await pg.unroute('**/api/research/branch*');
+    await pg.unroute(/\/api\/research\/branch/);
     assert.equal(await pg.locator('#rsTitle').inputValue(), tB, 'B の下書きは消えない');
     await pg.click('#rsBack');
     // 失敗したときに、どのカードにいたかを残す
