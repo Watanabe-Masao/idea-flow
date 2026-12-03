@@ -41,7 +41,7 @@ const ACTIONS: Record<string, string> = {
   research_update: 'カードを直す（版を足す。初版は残る）：expected_rev（直す前に読んだ版）が今の版と違えば上書きせず断る。欄は差分で（空文字で消す）、title も直せる。reason（変更理由）必須。種類と親は変えない。args: as, card, expected_rev, reason, title?, （欄）, request_id, repo?',
   research_state: '作業の状態・判定を変える（版は足さない）：work（todo＝未着手・doing＝調査中・result＝結果あり・closed＝終了）、verdict（none・support・partial・refute・hold）。判定を変えるときは reason 必須。実行の失敗を反証にしない。args: as, card, work?, verdict?, reason?, repo?',
   research_compare: '比較を残す：同じ問い（parent）の下の候補を同じ基準で並べる。候補はその時の版で固定。候補ごとに fact（事実）・view（見立て）・unknown（未確認）を分ける（評価できない欄は空のまま）。args: as, parent, criteria, candidates:[{card, fact?, view?, unknown?}]（2 つ以上）, title?, note?, request_id, repo?',
-  research_decide: '判断を残す（メイン・渡辺さん。記録だけで工程は動かない）：問い（parent）と比較（compare）の版を固定し、候補ごとに adopt（採用）・hold（保留）・drop（見送り）。複数採用・採用なしも可。reason は候補ごとに必須、保留・見送りは revisit（見直しの条件：いつ・何が分かれば）も必須。結論を変えるときは supersedes に前の判断（前は消さない）。args: as, parent, compare, outcomes:[{card, verdict, reason, revisit?}], why?, supersedes?, title?, request_id, repo?',
+  research_decide: '判断を残す（メイン・渡辺さん。記録だけで工程は動かない）：問い（parent）と比較（compare）の版を固定し、候補ごとに adopt（採用）・hold（保留）・drop（見送り）。比較の候補は全部、どれかにする（選ばなかった案を未検討のまま残さない）。問いの版も固定する。複数採用・採用なしも可。reason は候補ごとに必須、保留・見送りは revisit（見直しの条件：いつ・何が分かれば）も必須。結論を変えるときは supersedes に前の判断（前は消さない）。args: as, parent, compare, outcomes:[{card, verdict, reason, revisit?}], why?, supersedes?, title?, request_id, repo?',
   meta: '品質項目（qa）・層（layers）を書き換える（メインだけ）。args: as, key, data, note?, repo?',
   import: '工程をまとめて入れ直す（メインだけ。最初の取り込み用。前のものは履歴に残る）。args: as, projects, qa?, layers?, repo?',
   interrupt: '差し込み（作業の合間に入った話）を残す（メインだけ）。args: as, t, note?, kind?, pause?（止めた項目の id。中断にして、何のために止めたかを残す）, repo?',

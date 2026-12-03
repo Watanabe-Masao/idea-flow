@@ -593,7 +593,7 @@ for (const k of kinds) {
     await pg.fill('#rsOv_hz-3', 'ずれが実際に発注判断を変えた例が集まったら');
     await pg.click('#rsSend');
     await pg.waitForFunction(() => /判断を残しました.*工程は動かしていません/.test(document.querySelector('#msg')?.textContent ?? ''));
-    assert.match(await pg.locator('#rsv').innerText(), /採否[\s\S]*採用\s*14時の予報と現在を並べる[\s\S]*保留\s*降り始めがずれたら通知[\s\S]*見直しの条件：ずれが実際に[\s\S]*見送り\s*前年の似た日を出す[\s\S]*工程に反映するときは、影響評価と承認/);
+    assert.match(await pg.locator('#rsv').innerText(), /採否\s*照らした問い\s*雨の予報が変わったとき[^\n]*\s*版 \d+[^\n]*を開く[\s\S]*採用\s*14時の予報と現在を並べる[\s\S]*保留\s*降り始めがずれたら通知[\s\S]*見直しの条件：ずれが実際に[\s\S]*見送り\s*前年の似た日を出す[\s\S]*工程に反映するときは、影響評価と承認/);
     await pg.click('#rsBack');
     assert.equal(await pg.locator('#rsv .rs-decs > ul > li').count(), decs0 + 1, '起点から判断の履歴が読める');
     // 全体図：見送りは薄く、理由の要約。判断・比較は最初の枝に混ぜない
