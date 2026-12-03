@@ -3,7 +3,7 @@
 import type { Env } from './types.ts';
 import { safeEqual } from './util.ts';
 import { applyProposal, impact, propose, proposalStates, type Change } from './propose.ts';
-import { addRef, branch, cardText, CARD_KINDS, createMap, getCard, listMaps, readMap, VERDICTS, WORKS } from './research.ts';
+import { addRef, branch, cardText, CARD_KINDS, createCompare, createDecision, createMap, getCard, listMaps, readCardRev, readMap, setState, updateCard, VERDICTS, WORKS } from './research.ts';
 import { REPO_RE } from './gh.ts';
 import { addComment, addItem, blockerText, PRIOS, pinProject, checkCard, fit, markPicked, replyIds, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
 
@@ -34,10 +34,14 @@ const ACTIONS: Record<string, string> = {
   propose: '起案（メインだけ）：工程を変える提案を、影響評価をつけて渡辺さんへ承認依頼で出す。差し込みの振り分け・日付や順番の入れ替え・つながりや着手条件の変更など、進行中の工程に響く変更はこれを通す。args: as, t（何を変えるか一言）, changes（impact と同じ）, why?（なぜ変えるか）, item?（もとの差し込みなど）, repo?',
   apply: '反映（メインだけ）：承認された提案を工程に書く。承認のあとに工程が動いて影響が変わっていたら書かずに断る（出し直す）。args: as, id（質問の番号）, approved?（チャットで承認をもらったとき、いつ・どう言われたか。答えの記録と反映を一度に）, repo?\nPR のマージの承認依頼は、PR がマージされると自動で「承認済み」になる（書き戻さなくてよい）',
   research: '研究マップの一覧（工程表とは別。ひとつの問いを枝分かれさせて調べ、根拠をたどる）。args: project?, repo?',
-  research_read: '研究を読む：map（研究 ID）か card（カード ID）を指定。道筋（起点→今のカード）・種類ごとの欄（観測結果・見つかったことが無ければ未確認）・関係（出典・支持/反証の根拠・留保・工程）・このカードを根拠にしているカード・この先の枝・並んでいる枝。曖昧な名前では読まない。args: map? | card?, repo?',
+  research_read: '研究を読む：map（研究 ID）か card（カード ID）を指定。道筋（起点→今のカード）・種類ごとの欄（観測結果・見つかったことが無ければ未確認）・関係（出典・支持/反証の根拠・留保・工程）・このカードを根拠にしているカード・この先の枝・並んでいる枝。曖昧な名前では読まない。当時の版は card と rev で。args: map? | card?, rev?, repo?',
   research_map: 'マップを始める（メイン）：マップ・起点のカード・最初の版を一括で保存。起点は既定で問い（旧来の研究）。アイデアから始めるときは root.kind="idea"（案）。args: as, project（工程グループ）, title, root: {title（起点の1行。原文は版 1 に残る）, kind?（question|idea）, q?・scope?（問いのとき）, desc?（案のとき）, aim?（目的へのつながり）, note?, owner?}, request_id（送り直しの照合。同じ ID・同じ中身は最初の結果、違う中身は断る）, id?, repo?',
   research_branch: '枝を立てる：親のカード ID から子カードを足す。kind は必ず明示（idea＝案・question＝問い・fact＝観測・事実・hypothesis＝仮説・survey＝調査・verify＝検証。あとから変えない。調査から仮説が生まれたら子カードを足す）。欄は種類ごと：idea{desc} question{q,scope} fact{value,target,cond,unit,source,interp} hypothesis{claim,support_if,refute_if} survey{sources,found,unknown} verify{target,steps,data,criteria,observed,run}、どれにも fork（分かれた理由：話が逸れたとき1行）・aim（目的へのつながり。分からなければ「まだ不明」）・note を付けられる。ほかの枝は変わらない。書けるのはメイン・渡辺さん・親の担当。同じ request_id・同じ内容の送り直しは最初のカード ID と版を返し、内容が違えば競合。args: as, parent, kind, title, （欄）, owner?, request_id, repo?',
-  research_ref: '関係をつなぐ（枝分かれの親子とは別）：role=source（出典：URL か #番号。原本を指すだけ）/ support（支持の根拠）・refute（反証の根拠）・reserve（留保）：この研究のカード ID（その時の版を控える）/ plan（工程の項目 ID）。note に出典の箇所やメモ。args: as, card, role?, target, note?, request_id, repo?',
+  research_ref: '関係をつなぐ（枝分かれの親子とは別）：role=source（出典：URL か #番号。人が確かめたことは target="human" と seen:{who, date, what, scope?, limits?}）/ support（支持の根拠）・refute（反証の根拠）・reserve（留保）：この研究のカード ID（その時の版を控える。part に仮説のどの部分に効くか）/ continues（検証の続き：前の検証のカード。根拠の強さとは別）/ plan（工程の項目 ID）。note に出典の箇所やメモ。args: as, card, role?, target, part?, seen?, note?, request_id, repo?',
+  research_update: 'カードを直す（版を足す。初版は残る）：expected_rev（直す前に読んだ版）が今の版と違えば上書きせず断る。欄は差分で（空文字で消す）、title も直せる。reason（変更理由）必須。種類と親は変えない。args: as, card, expected_rev, reason, title?, （欄）, request_id, repo?',
+  research_state: '作業の状態・判定を変える（版は足さない）：work（todo＝未着手・doing＝調査中・result＝結果あり・closed＝終了）、verdict（none・support・partial・refute・hold）。判定を変えるときは reason 必須。実行の失敗を反証にしない。args: as, card, work?, verdict?, reason?, repo?',
+  research_compare: '比較を残す：同じ問い（parent）の下の候補を同じ基準で並べる。候補はその時の版で固定。候補ごとに fact（事実）・view（見立て）・unknown（未確認）を分ける（評価できない欄は空のまま）。args: as, parent, criteria, candidates:[{card, fact?, view?, unknown?}]（2 つ以上）, title?, note?, request_id, repo?',
+  research_decide: '判断を残す（メイン・渡辺さん。記録だけで工程は動かない）：問い（parent）と比較（compare）の版を固定し、候補ごとに adopt（採用）・hold（保留）・drop（見送り）。複数採用・採用なしも可。reason は候補ごとに必須、保留・見送りは revisit（見直しの条件：いつ・何が分かれば）も必須。結論を変えるときは supersedes に前の判断（前は消さない）。args: as, parent, compare, outcomes:[{card, verdict, reason, revisit?}], why?, supersedes?, title?, request_id, repo?',
   meta: '品質項目（qa）・層（layers）を書き換える（メインだけ）。args: as, key, data, note?, repo?',
   import: '工程をまとめて入れ直す（メインだけ。最初の取り込み用。前のものは履歴に残る）。args: as, projects, qa?, layers?, repo?',
   interrupt: '差し込み（作業の合間に入った話）を残す（メインだけ）。args: as, t, note?, kind?, pause?（止めた項目の id。中断にして、何のために止めたかを残す）, repo?',
@@ -230,6 +234,11 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       const mapId = a.map ? String(a.map) : cardId ? (await getCard(env, repo, cardId))?.map : undefined;
       if (!mapId) return text(cardId ? `カード ${cardId} はありません` : 'map か card（ID）を指定してください', true);
       const m = await readMap(env, repo, mapId);
+      if (cardId && a.rev != null) {
+        // 当時の版で読む（判断の根拠は当時の版で開ける）
+        const v = await readCardRev(env, repo, cardId, Number(a.rev));
+        return text([`[${v.id}] ${v.title}（${CARD_KINDS[v.kind]}・版 ${v.rev}${v.rev !== v.current ? `・今は版 ${v.current}` : ''}・${v.by ?? ''} ${v.at.slice(0, 16)}${v.reason ? `・${v.reason}` : ''}）`, ...Object.entries(v.body).map(([k, x]) => `${k}：${x}`)].join('\n'));
+      }
       if (cardId) return text(cardText(m, cardId));
       const tree = (pid: string | null, d: number): string[] => m.cards.filter(c => c.parent === pid).flatMap(c => [`${'  '.repeat(d)}- [${c.id}] ${c.title}（${CARD_KINDS[c.kind]}・${WORKS[c.work]}・${VERDICTS[c.verdict]}${c.owner ? `・担当 ${c.owner}` : ''}）`, ...tree(c.id, d + 1)]);
       return text([`研究「${m.map.title}」（${m.map.id}・工程グループ ${m.map.project}）`, ...tree(null, 0), '', 'カードは action="research_read" の card で（道筋・根拠・工程）'].join('\n'));
@@ -242,8 +251,24 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       const r = await branch(env, repo, as, { ...a, parent: String(a.parent ?? ''), title: String(a.title ?? ''), request_id: a.request_id ? String(a.request_id) : undefined } as never);
       return text(`${r.replayed ? '同じ送り直しなので、最初の枝を返します' : '枝を立てました'}：${r.card}`);
     }
+    case 'research_update': {
+      const r = await updateCard(env, repo, as, a as never);
+      return text(`${r.replayed ? '同じ送り直しなので、最初の結果を返します' : '版を足しました'}：${r.card} 版 ${r.rev}`);
+    }
+    case 'research_state': {
+      const r = await setState(env, repo, as, a as never);
+      return text(r.changed ? `${r.card}：作業 ${WORKS[r.work]}・判定 ${VERDICTS[r.verdict]}` : `${r.card} は変わりません（作業 ${WORKS[r.work]}・判定 ${VERDICTS[r.verdict]}）`);
+    }
+    case 'research_compare': {
+      const r = await createCompare(env, repo, as, a as never);
+      return text(`${r.replayed ? '同じ送り直しなので、最初の比較を返します' : '比較を残しました'}：${r.card}`);
+    }
+    case 'research_decide': {
+      const r = await createDecision(env, repo, as, a as never);
+      return text(`${r.replayed ? '同じ送り直しなので、最初の判断を返します' : '判断を残しました（記録だけ。工程は動かしていません。工程に反映するなら action="propose"）'}：${r.card}`);
+    }
     case 'research_ref': {
-      const r = await addRef(env, repo, as, { card: String(a.card ?? ''), role: a.role ? String(a.role) : undefined, target: String(a.target ?? ''), note: a.note ? String(a.note) : undefined, request_id: a.request_id ? String(a.request_id) : undefined });
+      const r = await addRef(env, repo, as, { card: String(a.card ?? ''), role: a.role ? String(a.role) : undefined, target: String(a.target ?? ''), note: a.note ? String(a.note) : undefined, part: a.part ? String(a.part) : undefined, seen: (a.seen ?? undefined) as never, request_id: a.request_id ? String(a.request_id) : undefined });
       return text(`${r.replayed ? '同じ送り直しなので、最初のリンクを返します' : 'リンクを足しました'}（${r.id}）`);
     }
     case 'meta':
