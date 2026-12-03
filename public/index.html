@@ -535,6 +535,8 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .rs-warn{background:var(--judge-soft);color:var(--judge);border-radius:10px;padding:8px 12px;font-size:13px}
 .rs-cand{border-top:1px solid var(--rule);padding:8px 0}.rs-chk{display:flex!important;gap:8px;align-items:center;font-size:15px!important;color:var(--ink)!important}.rs-chk input{width:auto!important}
 .rs-decs .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.rs-s-strong{background:var(--doing-soft);color:var(--doing)}.rs-s-consider{background:var(--review-soft);color:var(--review)}.rs-s-more{background:var(--wait-soft);color:var(--wait)}.rs-s-weak{background:var(--judge-soft);color:var(--judge)}.rs-s-none{background:var(--soft);color:var(--mute)}
+.rs-stance{border-left:4px solid currentColor}.rs-stance h4,.rs-stance .rs-p,.rs-stance .rs-det{color:var(--ink)}.rs-stance .seg-b{margin-top:6px}
 .rs-modes{display:flex;gap:2px;margin:8px 12px 0;padding:3px;border-radius:12px;background:var(--soft)}.rs-modes button{flex:1;min-width:0;min-height:40px;border:0;border-radius:9px;background:transparent;color:var(--mute);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}.rs-modes [aria-selected=true]{background:var(--card);color:var(--accent);box-shadow:var(--sh-1,0 1px 3px rgba(0,0,0,.12))}
 .rs-loc{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--rule)}.rs-loc>div{flex:1;min-width:0}.rs-loc small{display:block;font-size:11.5px;color:var(--mute)}.rs-loc b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rs-loc .seg-b{flex:none;min-height:40px;padding:0 12px;font-size:12.5px}
 .rs-nw{display:flex;align-items:stretch;gap:0}.rs-nw>.rs-node{flex:1;min-width:0}.rs-nw.tog>.rs-node{border-top-right-radius:0;border-bottom-right-radius:0}
@@ -668,7 +670,9 @@ const tlen = (t) => Array.from(t).length;
 const clip = (t, n) => { const a = Array.from(unesc(t)); return esc(a.length > n ? a.slice(0, n).join("") + "…" : a.join("")); };
 let CANDS = [], PROPS = {};
 /* ---- 研究マップ（段階1）：一覧 → カード → 枝。道筋・いまの問い・根拠と工程・この先の枝を縦に。工程表とは別の表 ---- */
-let RK = {}, RF = {}, RR = {}, RCF = [], RNEWP = null, RADD = [], ROUT = {}; // 種類・種類ごとの欄・関係の種類（サーバーの定義を使う）
+let RK = {}, RF = {}, RR = {}, RCF = [], RNEWP = null, RADD = [], ROUT = {}, RSTN = {}, RSTO = [], RSTK = [];
+// 見立ての短い札（全体図の箱に出す）
+const RSTS = { strong: "有力", consider: "検討（並行）", more: "追加調査", weak: "根拠不足", none: "まだ見ていない" }; // 種類・種類ごとの欄・関係の種類（サーバーの定義を使う）
 const RCARDROLE = ["support", "refute", "reserve"];
 const RW = { todo: "未着手", doing: "調査中", result: "結果あり", closed: "終了" };
 const RV = { none: "未判定", support: "支持", partial: "一部支持", refute: "反証", hold: "保留" };
@@ -712,7 +716,7 @@ function bindNewMap(v) {
 /** 研究のデータだけを読み直す（画面は動かさない） */
 async function loadMap(mapId) {
  const m = escAll(await api(`/api/research/map?repo=${encodeURIComponent(REPO)}&id=${encodeURIComponent(mapId)}`));
- RK = m.kinds || {}; RF = m.fields || {}; RR = m.roles || {}; RCF = m.common || []; RADD = m.addable || Object.keys(RR); ROUT = m.outcomes || {};
+ RK = m.kinds || {}; RF = m.fields || {}; RR = m.roles || {}; RCF = m.common || []; RADD = m.addable || Object.keys(RR); ROUT = m.outcomes || {}; RSTN = m.stances || {}; RSTO = m.stance_order || []; RSTK = m.stance_kinds || [];
  m.ix = rsIndex(m);
  return m;
 }
@@ -809,7 +813,7 @@ function drawMap() {
  const relLabel1 = (o) => o.dir === "to" ? `${RR[o.role]}にしている` : `これを${RR[o.role]}に`;
  const relLabel = (os) => os.map(relLabel1).join("・");
  const relCls = (os) => ` rel rel-${(os.find((o) => o.role === "refute") || os[0]).role}`;
- const outOf = (id) => { const o = rsOutcome(id); return o ? `<small class="rs-oc rs-o-${o.role}">${ROUT[o.role]}${o.detail && (o.role === "adopt" ? o.detail.reason : o.detail.revisit || o.detail.reason) ? `：${o.role === "adopt" ? o.detail.reason : o.role === "hold" ? `${o.detail.revisit}` : o.detail.reason}` : ""}</small>` : ""; };
+ const outOf = (id) => { const o = rsOutcome(id); if (!o) { const x = by[id]; return x && RSTK.includes(x.kind) ? `<small class="rs-oc rs-s-${x.stance || "none"}">見立て：${RSTS[x.stance || "none"]}</small>` : ""; } return `<small class="rs-oc rs-o-${o.role}">${ROUT[o.role]}${o.detail && (o.role === "adopt" ? o.detail.reason : o.detail.revisit || o.detail.reason) ? `：${o.role === "adopt" ? o.detail.reason : o.role === "hold" ? `${o.detail.revisit}` : o.detail.reason}` : ""}</small>`; };
  const dropped = (id) => { const o = rsOutcome(id); return o && o.role === "drop"; };
  const inside = (id, target) => { for (let x = by[target], n = 0; x && n < 999; x = x.parent ? by[x.parent] : null, n++) if (x.id === id) return true; return false; };
  // カードの箱：どのビューでも同じ。本文を押すと選ぶ、右の＋／−は子を開く（縦型ツリーで）
@@ -944,6 +948,11 @@ function drawResearch(top) {
   ${[...(RF[c.kind] || []), ...RCF, ["note", "メモ"]].map(([k, l]) => `<label>${l}<textarea id="rsF_${k}" rows="2">${c.body[k] || ""}</textarea></label>`).join("")}
   <label>変更理由（必須）<input id="rsReason" placeholder="例：見えたものと未確認を分ける"></label>
   <div class="row"><button class="btn" id="rsSend">版を足す</button><button class="link" id="rsCancel">やめる</button></div></div>`; })()
+  : RS.form === "stance" ? `<div class="box rs-form" id="rsForm"><h4>「${c.title}」の今の見立て</h4>
+  <label>見立て<select id="rsStance">${RSTO.map((k) => `<option value="${k}"${k === (c.stance || "none") ? " selected" : ""}>${RSTN[k]}</option>`).join("")}</select></label>
+  <label>なぜそう見るか（「まだ見ていない」以外は必須）<input id="rsSWhy" value="${c.stance_why || ""}" placeholder="例：2026年でも高い太陽の偏りが縮んだ"></label>
+  <label>次に確かめること（任意）<input id="rsSNext" value="${c.stance_next || ""}" placeholder="例：晴れの昼を低く寄せすぎない形を試す"></label>
+  <div class="row"><button class="btn" id="rsSend">見立てを変える</button><button class="link" id="rsCancel">やめる</button></div></div>`
   : RS.form === "state" ? `<div class="box rs-form" id="rsForm"><h4>「${c.title}」の作業の状態・判定</h4>
   <label>作業の状態<select id="rsWork">${Object.keys(RW).map((k) => `<option value="${k}"${k === c.work ? " selected" : ""}>${RW[k]}</option>`).join("")}</select></label>
   <label>判定（実行の失敗は反証にしない）<select id="rsVerdict">${Object.keys(RV).map((k) => `<option value="${k}"${k === c.verdict ? " selected" : ""}>${RV[k]}</option>`).join("")}</select></label>
@@ -967,6 +976,11 @@ function drawResearch(top) {
   ${c.parent ? `<div class="rs-jump">${c.parent !== RMAP.map.root ? `<button class="seg-b" data-rjump="${RMAP.map.root}">↑ 元の問い</button><button class="seg-b" data-rjump="${c.parent}">↑ 枝分かれ元：${by[c.parent].title}</button>` : `<button class="seg-b" data-rjump="${RMAP.map.root}">↑ 元の問い（枝分かれ元）</button>`}</div>` : ""}
   <div class="rs-card"><p class="mute rs-k">${st(c)}　版 ${c.rev}${c.owner ? `・担当 ${c.owner}` : ""}${rsGet("resume") === c.id ? "・▶ 再開の地点" : ""}</p><h2 tabindex="-1" id="rsH">${c.title}</h2></div>
   ${out ? `<div class="rs-out rs-o-${out.role}"><b>判断：${ROUT[out.role]}</b>${out.detail && out.detail.reason ? `　${out.detail.reason}` : ""}${out.detail && out.detail.revisit ? `<small class="rs-det">見直しの条件：${out.detail.revisit}</small>` : ""}<small class="rs-det"><button class="link" data-rc="${out.card}">${by[out.card] ? by[out.card].title : out.card}</button></small></div>` : ""}
+  ${RSTK.includes(c.kind) ? `<div class="box rs-stance rs-s-${c.stance || "none"}"><h4>今の見立て</h4><p class="rs-p"><b>${RSTN[c.stance || "none"]}</b>${c.stance_why ? `　${c.stance_why}` : ""}</p>${c.stance_next ? `<p class="rs-det">次に確かめること：${c.stance_next}</p>` : ""}${c.stance_at ? `<p class="rs-det">${c.stance_by || ""} ${c.stance_at.slice(0, 16).replace("T", " ")}</p>` : ""}${out ? `<p class="rs-det">正式な判断（${ROUT[out.role]}）があるので、全体図では判断を出しています</p>` : ""}<button class="seg-b" data-rform="stance">見立てを変える</button></div>` : ""}
+  ${(() => { const cand = kids.filter((x) => RSTK.includes(x.kind)); if (!cand.length) return "";
+   const openN = (id) => (RMAP.ix.kids.get(id) || []).reduce((n, x) => n + (["survey", "verify"].includes(x.kind) && !["result", "closed"].includes(x.work) ? 1 : 0) + openN(x.id), 0);
+   const rows = cand.map((x) => { const rs = RMAP.ix.refsByCard.get(x.id) || [], o = rsOutcome(x.id); return { x, st: x.stance || "none", o, sup: rs.filter((r) => r.role === "support").length, ref: rs.filter((r) => r.role === "refute").length, res: rs.filter((r) => r.role === "reserve").length, open: openN(x.id) }; }).sort((a, b) => RSTO.indexOf(a.st) - RSTO.indexOf(b.st));
+   return `<div class="box rs-stands"><h4>今の見立て（案ごと、有力が先） <span class="mute">${rows.length}</span></h4><ul class="rs-refs">${rows.map((r) => `<li><span class="pill rs-s-${r.st}">${RSTS[r.st]}</span>${r.o ? ` <span class="pill rs-o-${r.o.role}">判断 ${ROUT[r.o.role]}</span>` : ""} <button class="link" data-rc="${r.x.id}">${r.x.title}</button>${r.x.stance_why ? `<small class="rs-det">${r.x.stance_why}</small>` : ""}${r.x.stance_next ? `<small class="rs-det">次に確かめること：${r.x.stance_next}</small>` : ""}<small class="rs-det">支持 ${r.sup}・反証 ${r.ref}・留保 ${r.res}・済んでいない調べ ${r.open}</small></li>`).join("")}</ul><p class="mute rs-k">見立ては途中の重みづけで、自動では決めません。正式に決めるときは「比べる」「判断する」で</p></div>`; })()}
   ${(RF[c.kind] || []).map(([k, l]) => sec(l, c.body[k], ["observed", "found", "value"].includes(k) ? "まだない（未確認）" : "書いていない")).join("")}
   ${c.kind === "compare" ? `<div class="box"><h4>候補（比較した時の版）</h4><ul class="rs-refs">${aboutOf(c.id)}${RMAP.refs.filter((r) => r.card === c.id && r.role === "candidate").map(ref).join("")}</ul></div>` : ""}
   ${c.kind === "decide" ? `<div class="box"><h4>採否</h4><ul class="rs-refs">${aboutOf(c.id)}${RMAP.refs.filter((r) => r.card === c.id && (ROUT[r.role] || r.role === "compared")).map((r) => r.role === "compared" ? `<li><span class="pill rs-r-source">使った比較</span> <button class="link" data-rc="${r.target}">${by[r.target] ? by[r.target].title : r.target}</button> ${verBtn(r.target, r.target_rev)}</li>` : `<li><span class="pill rs-o-${r.role}">${ROUT[r.role]}</span> <button class="link" data-rc="${r.target}">${by[r.target] ? by[r.target].title : r.target}</button> ${verBtn(r.target, r.target_rev)}${det(r)}</li>`).join("")}</ul>${sup.has(c.id) ? `<p class="rs-det">この判断は、あとの判断に置き換えられています（消してはいません）</p>` : ""}<p class="mute rs-k">判断は記録だけです。工程に反映するときは、影響評価と承認を通します。</p></div>` : ""}
@@ -1022,6 +1036,7 @@ function drawResearch(top) {
       : { card, role: sent.rsRole, target: sent.rsTarget, part: sent.rsPart, note: sent.rsNote, request_id: rid },
      edit: () => ({ card, expected_rev: Number(sent.rsRev), title: sent.rsTitle, ...fl(), reason: sent.rsReason, request_id: rid }),
      state: () => ({ card, work: sent.rsWork, verdict: sent.rsVerdict, reason: sent.rsReason }),
+     stance: () => ({ card, stance: sent.rsStance, why: sent.rsSWhy, next: sent.rsSNext }),
      compare: () => ({ parent: card, criteria: sent.rsCrit, candidates: ids("rsC_").filter((x) => sent["rsC_" + x] === "1").map((x) => ({ card: x, fact: sent["rsCf_" + x], view: sent["rsCv_" + x], unknown: sent["rsCu_" + x] })), request_id: rid }),
      decide: () => ({ parent: card, compare: sent.rsCmp, why: sent.rsWhy, outcomes: ids("rsO_").filter((x) => sent["rsO_" + x]).map((x) => ({ card: x, verdict: sent["rsO_" + x], reason: sent["rsOr_" + x], revisit: sent["rsOv_" + x] })), supersedes: supEl && sent.rsSup === "1" ? supEl.dataset.sup : undefined, request_id: rid }),
     };
@@ -1036,7 +1051,7 @@ function drawResearch(top) {
      else if (!RS.form) drawResearch(false);
     }
     // 知らせは、画面のデータが新しくなってから出す
-    $("#msg").textContent = { branch: `枝を足しました（${r.card}）`, ref: "つなぎました", edit: `版 ${r.rev} を足しました（前の版は残っています）`, state: r.changed === false ? "変わりません" : "変えました", compare: `比較を残しました（${r.card}）`, decide: `判断を残しました（${r.card}）。工程は動かしていません` }[form] + (r.replayed ? "。同じ送り直しなので増やしていません" : "");
+    $("#msg").textContent = { branch: `枝を足しました（${r.card}）`, ref: "つなぎました", edit: `版 ${r.rev} を足しました（前の版は残っています）`, state: r.changed === false ? "変わりません" : "変えました", stance: r.changed === false ? "見立ては変わりません" : "見立てを変えました（履歴に前と後が残ります）", compare: `比較を残しました（${r.card}）`, decide: `判断を残しました（${r.card}）。工程は動かしていません` }[form] + (r.replayed ? "。同じ送り直しなので増やしていません" : "");
    } catch (err) {
     const m = String(err.message || err); $("#msg").textContent = m;
     // 版がずれた（ほかで直された）：読み直して、下書きは残したまま「今の版を元にする」を出す

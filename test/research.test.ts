@@ -251,3 +251,29 @@ test('負荷の確かめ用の 300 枚：深さ 20（L21）の一本道と、幅
   assert.equal(m.cards.length, 300);
   assert.equal(pathOf(m.cards, 'big-26').path.length, 21);
 });
+
+test('今の見立て：案・仮説に5段階（有力・採用を検討・追加調査・根拠不足・まだ見ていない）。理由が要り、履歴に残る。親では有力の順に並び、判断があれば判断も出す', async () => {
+  const { setStance, standings } = await import('../src/research.ts');
+  const env = await setup();
+  await createMap(env, REPO, 'メイン', { project: 'moon', id: 'hz', title: '雨予報と発注', root: { title: '発注判断をしやすく', kind: 'idea' }, request_id: 'm' });
+  for (const [t, r] of [['A 案', 'a'], ['B 案', 'b'], ['C 案', 'c'], ['D 案', 'd']]) await branch(env, REPO, 'メイン', { parent: 'hz-1', kind: 'idea', title: t, request_id: r });
+  await branch(env, REPO, 'メイン', { parent: 'hz-4', kind: 'survey', title: 'C 案の調べ', request_id: 's' });
+  await branch(env, REPO, 'メイン', { parent: 'hz-4', kind: 'fact', title: 'C 案の事実', request_id: 'f' });
+  await assert.rejects(setStance(env, REPO, 'メイン', { card: 'hz-2', stance: 'weak' }), /why/);
+  await assert.rejects(setStance(env, REPO, 'メイン', { card: 'hz-6', stance: 'strong', why: 'x' }), /案と仮説/);
+  await assert.rejects(setStance(env, REPO, 'メイン', { card: 'hz-2', stance: 'best', why: 'x' }), /stance/);
+  await setStance(env, REPO, 'メイン', { card: 'hz-2', stance: 'weak', why: '根拠不足', next: '前年の例を集める' });
+  await setStance(env, REPO, 'メイン', { card: 'hz-4', stance: 'consider', why: '採用を検討', next: '並行して調査' });
+  await setStance(env, REPO, 'メイン', { card: 'hz-3', stance: 'strong', why: '今のところ妥当' });
+  await addRef(env, REPO, 'メイン', { card: 'hz-3', role: 'support', target: 'hz-7', request_id: 'r1' });
+  assert.deepEqual(await setStance(env, REPO, 'メイン', { card: 'hz-3', stance: 'strong', why: '今のところ妥当' }), { card: 'hz-3', stance: 'strong', changed: false });
+  const m = await readMap(env, REPO, 'hz');
+  const ss = standings(m, 'hz-1');
+  assert.deepEqual(ss.map(x => [x.card.id, x.stance]), [['hz-3', 'strong'], ['hz-4', 'consider'], ['hz-2', 'weak'], ['hz-5', 'none']], '有力が先、まだ見ていないは最後');
+  assert.deepEqual([ss[0].support, ss[1].open], [1, 1], '支持の本数・済んでいない調べ');
+  const t = cardText(m, 'hz-1');
+  assert.match(t, /今の見立て（案ごと、有力が先）：\n  - \[hz-3\] B 案：有力（今のところ妥当）・今のところ妥当（支持 1[^\n]*\n  - \[hz-4\] C 案：採用を検討（並行して調査）・採用を検討・次：並行して調査[^\n]*\n  - \[hz-2\] A 案：根拠不足（見送り候補）[^\n]*\n  - \[hz-5\] D 案：まだ見ていない/);
+  assert.match(cardText(m, 'hz-2'), /今の見立て：根拠不足（見送り候補）（根拠不足）\n次に確かめること：前年の例を集める/);
+  assert.equal((await getCard(env, REPO, 'hz-2'))!.rev, 1, '見立てでは版は増えない');
+  assert.ok((await history(env, REPO, 'research:hz')).some(h => /見立て：まだ見ていない → 有力/.test(String(h.note))), '履歴に前と後');
+});

@@ -3,7 +3,7 @@
 import type { Env } from './types.ts';
 import { safeEqual } from './util.ts';
 import { applyProposal, impact, propose, proposalStates, type Change } from './propose.ts';
-import { addRef, branch, cardText, CARD_KINDS, createCompare, createDecision, createMap, getCard, listMaps, readCardRev, readMap, setState, updateCard, VERDICTS, WORKS } from './research.ts';
+import { addRef, branch, cardText, CARD_KINDS, createCompare, createDecision, createMap, getCard, listMaps, readCardRev, readMap, setStance, setState, STANCES, updateCard, VERDICTS, WORKS } from './research.ts';
 import { REPO_RE } from './gh.ts';
 import { addComment, addItem, blockerText, PRIOS, pinProject, checkCard, fit, markPicked, replyIds, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
 
@@ -40,6 +40,7 @@ const ACTIONS: Record<string, string> = {
   research_ref: '関係をつなぐ（枝分かれの親子とは別）：role=source（出典：URL か #番号。人が確かめたことは target="human" と seen:{who, date, what, scope?, limits?}）/ support（支持の根拠）・refute（反証の根拠）・reserve（留保）：この研究のカード ID（その時の版を控える。part に仮説のどの部分に効くか）/ continues（検証の続き：前の検証のカード。根拠の強さとは別）/ plan（工程の項目 ID）。note に出典の箇所やメモ。args: as, card, role?, target, part?, seen?, note?, request_id, repo?',
   research_update: 'カードを直す（版を足す。初版は残る）：expected_rev（直す前に読んだ版）が今の版と違えば上書きせず断る。欄は差分で（空文字で消す）、title も直せる。reason（変更理由）必須。種類と親は変えない。args: as, card, expected_rev, reason, title?, （欄）, request_id, repo?',
   research_state: '作業の状態・判定を変える（版は足さない）：work（todo＝未着手・doing＝調査中・result＝結果あり・closed＝終了）、verdict（none・support・partial・refute・hold）。判定を変えるときは reason 必須。実行の失敗を反証にしない。args: as, card, work?, verdict?, reason?, repo?',
+  research_stance: '案・仮説の「今の見立て」を変える（正式な判断の前の途中の重みづけ。版は足さず、履歴に前と後）：stance＝strong（有力：今のところ妥当）・consider（採用を検討：並行して調査）・more（追加調査が必要）・weak（根拠不足：見送り候補）・none（まだ見ていない）。none 以外は why（なぜそう見るか）必須、next に次に確かめること。親のカードを research_read すると、案ごとの見立てが有力の順に並ぶ。args: as, card, stance, why?, next?, repo?',
   research_compare: '比較を残す：同じ問い（parent）の下の候補を同じ基準で並べる。候補はその時の版で固定。候補ごとに fact（事実）・view（見立て）・unknown（未確認）を分ける（評価できない欄は空のまま）。args: as, parent, criteria, candidates:[{card, fact?, view?, unknown?}]（2 つ以上）, title?, note?, request_id, repo?',
   research_decide: '判断を残す（メイン・渡辺さん。記録だけで工程は動かない）：問い（parent）と比較（compare）の版を固定し、候補ごとに adopt（採用）・hold（保留）・drop（見送り）。比較の候補は全部、どれかにする（選ばなかった案を未検討のまま残さない）。問いの版も固定する。複数採用・採用なしも可。reason は候補ごとに必須、保留・見送りは revisit（見直しの条件：いつ・何が分かれば）も必須。結論を変えるときは supersedes に前の判断（前は消さない）。args: as, parent, compare, outcomes:[{card, verdict, reason, revisit?}], why?, supersedes?, title?, request_id, repo?',
   meta: '品質項目（qa）・層（layers）を書き換える（メインだけ）。args: as, key, data, note?, repo?',
@@ -258,6 +259,10 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
     case 'research_state': {
       const r = await setState(env, repo, as, a as never);
       return text(r.changed ? `${r.card}：作業 ${WORKS[r.work]}・判定 ${VERDICTS[r.verdict]}` : `${r.card} は変わりません（作業 ${WORKS[r.work]}・判定 ${VERDICTS[r.verdict]}）`);
+    }
+    case 'research_stance': {
+      const r = await setStance(env, repo, as, a as never);
+      return text(r.changed ? `${r.card}：今の見立てを「${STANCES[r.stance]}」に（履歴に前と後が残る）` : `${r.card} の見立ては変わりません（${STANCES[r.stance]}）`);
     }
     case 'research_compare': {
       const r = await createCompare(env, repo, as, a as never);

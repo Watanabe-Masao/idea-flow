@@ -724,6 +724,38 @@ for (const k of kinds) {
     await pg.close();
   });
 
+  test(`${k}：今の見立て：案・仮説ごとに5段階をつけ、親では有力の順に並ぶ。全体図の箱にも出る（自動では決めない）`, async () => {
+    const { pg, errs } = await openAt(b!, '#research/bk/bk-3');
+    const setSt = async (st: string, why: string, next = '') => {
+      await pg.locator('#rsv .rs-stance [data-rform="stance"]').click();
+      await pg.selectOption('#rsStance', st); await pg.fill('#rsSWhy', why); await pg.fill('#rsSNext', next);
+      await pg.click('#rsSend');
+      await pg.waitForFunction(() => /見立てを変えました|見立ては変わりません/.test(document.querySelector('#msg')?.textContent ?? ''));
+    };
+    // 風：追加調査が必要（理由が無ければ断る）
+    await pg.locator('#rsv .rs-stance [data-rform="stance"]').click();
+    await pg.selectOption('#rsStance', 'more'); await pg.fill('#rsSWhy', ''); await pg.click('#rsSend');
+    await pg.waitForFunction(() => /why/.test(document.querySelector('#msg')?.textContent ?? ''));
+    await pg.click('#rsCancel');
+    await setSt('more', '強い日射で逆向きのずれ', '風速帯ごとに分ける');
+    assert.match(await pg.locator('#rsv .rs-stance').innerText(), /今の見立て\s*追加調査が必要\s*強い日射で逆向きのずれ[\s\S]*次に確かめること：風速帯ごとに分ける/);
+    // 照り返し：有力
+    await pg.locator('#rsv .rs-jump [data-rjump="bk-1"]').click();
+    await pg.locator('#rsv .rs-list [data-rc="bk-2"]').first().click();
+    await setSt('strong', '2026年でも高い太陽の偏りが縮んだ', '晴れの昼を低く寄せすぎない形');
+    // 起点：案ごとの見立てが有力の順
+    await pg.locator('#rsv .rs-jump [data-rjump="bk-1"]').click();
+    const t = await pg.locator('#rsv .rs-stands').innerText();
+    assert.match(t, /有力\s*照り返し[\s\S]*次に確かめること：晴れの昼を低く寄せすぎない形[\s\S]*支持 1・反証 0・留保 4[\s\S]*追加調査\s*風/);
+    // 全体図の箱にも見立ての札
+    await pg.locator('#rsv [data-rmap]').click(); await pg.waitForSelector('#rsv .rs-body');
+    await pg.locator('#rsv [data-rmode="overview"]').click();
+    assert.match(await pg.locator('#rsv [data-rbr="bk-2"]').innerText(), /見立て：有力/);
+    assert.match(await pg.locator('#rsv [data-rbr="bk-3"]').innerText(), /見立て：追加調査/);
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
   test(`${k}：320px でも 3 つのビューがあふれない`, async () => {
     const { pg, errs } = await openAt(b!, '#research/bk/bk-12');
     await pg.setViewportSize({ width: 320, height: 700 });
