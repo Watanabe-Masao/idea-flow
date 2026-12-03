@@ -587,11 +587,11 @@ export async function ask(env: Env, repo: string, by: string, q: string, opts: {
   const same = await env.DB.prepare('SELECT id FROM plan_questions WHERE repo = ? AND q = ? AND answered_at IS NULL').bind(repo, q.trim()).first<{ id: number }>();
   if (same) return { id: same.id, dup: true };
   const f = (t: string | undefined, label: string) => t?.trim() ? fit(t.trim(), 'note', label) : null;
-  await env.DB.prepare('INSERT INTO plan_questions (repo, item, q, options, asked_by, asked_at, why, opt_notes, rec, rec_why, impact, kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(repo, opts.item ?? null, fit(q.trim(), 'question', '質問'), JSON.stringify(options), by, nowIso(),
+  const ins = await env.DB.prepare('INSERT INTO plan_questions (repo, item, q, options, asked_by, asked_at, why, opt_notes, rec, rec_why, impact, kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(repo, opts.item ?? null, fit(q.trim(), 'question', '質問'), JSON.stringify(options), by, nowIso(),
     f(opts.why, '判断の目的'), opts.notes?.length ? JSON.stringify(opts.notes.slice(0, 4).map(n => fit(String(n), 'note', '選択肢の一言'))) : null, opts.rec?.trim() || null, f(opts.rec_why, '勧めの根拠'), f(opts.impact, '判断による影響'), kind).run();
   { const id = opts.item ?? (q.trim().match(/^\[([\w-]+)\]/) ?? [])[1]; const it = id ? await getItem(env, repo, id) : null; if (it) await reopenIfClosed(env, repo, it.project, by, `新しい質問（[${id}]）`); }
-  const r = await env.DB.prepare('SELECT MAX(id) AS id FROM plan_questions WHERE repo = ?').bind(repo).first<{ id: number }>();
-  return { id: r!.id, dup: false };
+  // 自分が入れた質問の番号（MAX(id) は、同時に聞いた別の質問の番号になりうる）
+  return { id: Number(ins.meta.last_row_id), dup: false };
 }
 
 /** 答え（P2：競合）。もう答えがあるときは、同じ答えなら何もしない（結果が分からず送り直したとき）、違う答えなら断る。

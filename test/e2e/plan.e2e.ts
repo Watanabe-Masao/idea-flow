@@ -11,8 +11,9 @@ let srv: Awaited<ReturnType<typeof start>>;
 before(async () => { srv = await start(PORT); });
 after(() => srv.close());
 
-async function open(b: Browser, width: number) {
-  const pg = await b.newPage({ viewport: { width, height: 844 } }), errs: string[] = [];
+// noSW：送信を止めて確かめるテスト用。WebKit では、サービスワーカーのついたページの送信を page.route で止められない
+async function open(b: Browser, width: number, noSW = false) {
+  const pg = await b.newPage({ viewport: { width, height: 844 }, ...(noSW ? { serviceWorkers: 'block' as const } : {}) }), errs: string[] = [];
   pg.on('pageerror', e => errs.push(String(e)));
   await pg.goto(URL0);
   await pg.waitForSelector('#gate:not([hidden])');
@@ -497,7 +498,7 @@ for (const k of kinds) {
     await pg.close();
   });
   test(`${k}：研究マップ（起点 → 3 つの枝 → 道筋・根拠・工程、戻ると元の位置、保存中に別のカードの下書きが残る）`, async () => {
-    const { pg, errs } = await open(b!, 390);
+    const { pg, errs } = await open(b!, 390, true);
     await pg.click('#t-link');
     await pg.locator('.rs-entry [data-rs-open="bg"]').click();
     await pg.waitForSelector('#rsv:not([hidden])');
@@ -516,19 +517,29 @@ for (const k of kinds) {
     const tA = `R3 を試す ${Date.now()}`, tB = `地面の種類 ${Date.now()}`;
     await pg.fill('#rsTitle', tA);
     let release!: () => void; const gate = new Promise<void>((r) => (release = r));
-    await pg.route('**/api/research/branch*', async (r) => { await gate; await r.continue(); });
+    let hit!: () => void; const held = new Promise<void>((r) => (hit = r));
+    await pg.route(/\/api\/research\/branch/, async (r) => { hit(); await gate; await r.continue(); });
     await pg.click('#rsSend');
+    // 保存が本当に止まっている（返っていない）ことを確かめてから移る
+    await Promise.race([held, new Promise((_, no) => setTimeout(() => no(new Error('保存の送信を止められなかった')), 10000))]);
+    assert.doesNotMatch(await pg.locator('#msg').textContent() ?? '', /枝を足しました/, 'まだ保存は返っていない');
+    const h2 = (re: RegExp, where: string) => pg.waitForFunction((src) => new RegExp(src).test(document.querySelector('#rsv .rs-card h2')?.textContent ?? ''), re.source, { timeout: 10000 })
+      .catch(async (e) => { throw new Error(`${where}：${await pg.locator('#rsv .rs-card h2').textContent().catch(() => '?')}・${await pg.evaluate(() => location.hash)}・${await pg.locator('#msg').textContent()}（${e.message}）`); });
     await pg.click('#rsBack');
+    await h2(/なぜ高めに推定/, '保存中に戻った先');
     await pg.locator('#rsv .rs-list [data-rc="bg-4"]').click();
+    await h2(/観測条件/, '別の枝を開いた先');
     await pg.locator('#rsv [data-rform="branch"]').click();
     await pg.selectOption('#rsKind', 'survey');
     await pg.fill('#rsTitle', tB);
     release();
     await pg.waitForFunction(() => /枝を足しました/.test(document.querySelector('#msg')?.textContent ?? ''));
-    await pg.unroute('**/api/research/branch*');
+    await pg.unroute(/\/api\/research\/branch/);
     assert.equal(await pg.locator('#rsTitle').inputValue(), tB, 'B の下書きは消えない');
     await pg.click('#rsBack');
-    await pg.waitForFunction(() => /なぜ高めに推定/.test(document.querySelector('#rsv .rs-card h2')?.textContent ?? ''));
+    // 失敗したときに、どのカードにいたかを残す
+    await pg.waitForFunction(() => /なぜ高めに推定/.test(document.querySelector('#rsv .rs-card h2')?.textContent ?? ''), null, { timeout: 10000 })
+      .catch(async (e) => { throw new Error(`戻った先：${await pg.locator('#rsv .rs-card h2').textContent().catch(() => '?')}・${await pg.evaluate(() => location.hash)}・${await pg.locator('#msg').textContent()}（${e.message}）`); });
     await pg.locator('#rsv .rs-list [data-rc="bg-2"]').click();
     await pg.waitForFunction(() => /照り返し/.test(document.querySelector('#rsv .rs-card h2')?.textContent ?? ''));
     assert.match(await pg.locator('#rsv').innerText(), new RegExp(`この先の枝[\\s\\S]*${tA}[\\s\\S]*検証`), 'A の保存結果がある');
@@ -536,6 +547,32 @@ for (const k of kinds) {
     await pg.click('#rsBack');
     await pg.locator('#rsv [data-ritem="moon-2"]').click();
     assert.ok(await pg.locator('#sheet').isVisible());
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
+  test(`${k}：研究マップ：枝を足した直後は、新しいカードを開くのと同じ（アドレス・再読み込み・戻るがそろう）`, async () => {
+    const { pg, errs } = await open(b!, 390);
+    await pg.click('#t-link');
+    await pg.locator('.rs-entry [data-rs-open="bg"]').click();
+    await pg.waitForSelector('#rsv:not([hidden])');
+    await pg.locator('#rsv .rs-list [data-rc="bg-3"]').click();
+    await pg.locator('#rsv [data-rform="branch"]').click();
+    await pg.selectOption('#rsKind', 'verify');
+    const tN = `対流の式を比べる ${Date.now()}`;
+    await pg.fill('#rsTitle', tN);
+    await pg.click('#rsSend');
+    await pg.waitForFunction((t) => document.querySelector('#rsv .rs-card h2')?.textContent === t, tN);
+    const hash = await pg.evaluate(() => location.hash);
+    assert.match(hash, /^#research\/bg\/bg-\d+$/); assert.notEqual(hash, '#research/bg/bg-3', 'アドレスは新しいカード');
+    assert.match(await pg.locator('#rsv .rs-path').innerText(), new RegExp(`風\\s*›\\s*${tN}`), '道筋');
+    // 戻ると、枝を足した元（風）へ
+    await pg.click('#rsBack');
+    await pg.waitForFunction(() => document.querySelector('#rsv .rs-card h2')?.textContent === '風');
+    // 再読み込みで新しいカードに戻れる
+    await pg.evaluate((h) => { location.hash = h; }, hash);
+    await pg.reload(); await pg.waitForSelector('#rsv:not([hidden])');
+    await pg.waitForFunction((t) => document.querySelector('#rsv .rs-card h2')?.textContent === t, tN);
     assert.deepEqual(errs, []);
     await pg.close();
   });
