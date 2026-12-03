@@ -505,7 +505,19 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .rs-card h2{font-size:24px;line-height:1.3;margin:2px 0 10px}.rs-k{font-size:12.5px;margin:0}
 .rs-p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.rs-refs{margin:0;padding-left:0;list-style:none}.rs-refs li{margin:6px 0}
 .rs-list{list-style:none;padding:0;margin:0}.rs-list .item{background:transparent;border:0;border-bottom:1px solid var(--rule);border-radius:0;margin:0;padding:12px 2px;box-shadow:none;width:100%}
-.rs-tree ul{list-style:none;padding:0;margin:6px 0}.rs-tree li{margin:4px 0}.rs-tree .cur{font-weight:700;color:var(--ink)}.rs-tree summary{cursor:pointer;color:var(--mute);font-size:13.5px;margin-top:16px}
+.rs-mh{font-size:13px;color:var(--mute);font-weight:600;margin:4px 0 10px}
+.rs-map ul{list-style:none;margin:0;padding:0 0 0 14px}.rs-map>ul{padding-left:18px}
+.rs-map li{position:relative;padding:10px 0 0 18px}
+.rs-map li::before{content:"";position:absolute;left:0;top:0;bottom:0;border-left:2px solid var(--ln,var(--rule))}
+.rs-map li:last-child::before{bottom:auto;height:34px}
+.rs-map li::after{content:"";position:absolute;left:0;top:32px;width:16px;border-top:2px solid var(--ln,var(--rule))}
+.rs-node{display:block;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--card);border:1.5px solid var(--ls,var(--rule));border-radius:14px;padding:8px 12px;min-height:44px;cursor:pointer}
+.rs-node b{display:block;font-size:15.5px;line-height:1.35;overflow-wrap:anywhere}.rs-node small{display:block;font-size:12px}
+.rs-node .rs-nk{color:var(--ln,var(--mute));font-weight:700}
+.rs-node.top{background:var(--ls,var(--soft));border-color:transparent}.rs-node.top b{font-size:17px}
+.rs-root{background:var(--cover);color:var(--cover-ink);border:0;padding:12px 16px}.rs-root small{color:var(--cover-mute)}.rs-root b{font-size:18px}
+.rs-node.last{outline:3px solid var(--accent);outline-offset:2px}
+.rs-legend{font-size:12.5px;margin-top:18px}
 .rs-act{position:sticky;bottom:0;display:flex;gap:8px;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));background:color-mix(in srgb,var(--bg) 94%,transparent);border-top:1px solid var(--rule)}
 .rs-form label{display:block;font-size:12.5px;color:var(--mute);margin:8px 0 2px}.rs-form input,.rs-form textarea,.rs-form select{width:100%;font:inherit;font-size:16px}
 .rs-entry{margin:0 0 14px}.rs-entry .item small{display:block}
@@ -619,7 +631,9 @@ let RK = {}, RF = {}, RR = {}; // 種類・種類ごとの欄・関係の種類�
 const RCARDROLE = ["support", "refute", "reserve"];
 const RW = { todo: "未着手", doing: "調査中", result: "結果あり", closed: "終了" };
 const RV = { none: "未判定", support: "支持", partial: "一部支持", refute: "反証", hold: "保留" };
-let RMAPS = {}, RMAP = null, RCARD = null, RSTACK = [], RFORM = null;
+// RCARD が null のときは全体図。RLAST は全体図に戻ったときに印を付ける、さっきまで見ていたカード
+let RMAPS = {}, RMAP = null, RCARD = null, RSTACK = [], RFORM = null, RLAST = null;
+const rsHash = (card) => `#research/${encodeURIComponent(RMAP.map.id)}${card ? `/${encodeURIComponent(card)}` : ""}`;
 const rsv = () => document.getElementById("rsv");
 const mapsOf = (project) => (RMAPS[REPO] || []).filter((m) => !project || m.project === project);
 /** 研究のデータだけを読み直す（画面は動かさない） */
@@ -631,17 +645,49 @@ async function loadMap(mapId) {
 async function openResearch(mapId, cardId, push = true) {
  try { RMAP = await loadMap(mapId); }
  catch (e) { $("#msg").textContent = String(e.message || e); return; }
- if (RCARD && push && rsv() && !rsv().hidden) RSTACK.push({ card: RCARD, y: (document.getElementById("rsBody") || {}).scrollTop || 0 });
- RCARD = cardId || RMAP.map.root; RFORM = null;
- if (push) { try { history.pushState({ research: 1 }, "", `#research/${encodeURIComponent(mapId)}/${encodeURIComponent(RCARD)}`); } catch {} }
+ // 研究を開くと、まず全体図。カードを指定したとき（共有の URL）はそのカードを開き、戻ると全体図へ
+ RCARD = cardId && RMAP.cards.some((x) => x.id === cardId) ? cardId : null; RSTACK = []; RFORM = null; RLAST = null;
+ if (push) { try { history.pushState({ research: 1 }, "", rsHash(RCARD)); } catch {} }
  rsv().hidden = false; document.body.style.overflow = "hidden"; drawResearch(true);
 }
 function closeResearch() { RMAP = null; RCARD = null; RSTACK = []; RFORM = null; rsv().hidden = true; document.body.style.overflow = ""; try { if (location.hash.startsWith("#research")) history.replaceState(null, "", location.pathname + location.search); } catch {} }
-function goCard(id) { RSTACK.push({ card: RCARD, y: document.getElementById("rsBody").scrollTop }); RCARD = id; RFORM = null; try { history.replaceState({ research: 1 }, "", `#research/${encodeURIComponent(RMAP.map.id)}/${encodeURIComponent(id)}`); } catch {} drawResearch(true); }
-function rsBack() { const p = RSTACK.pop(); if (!p) { closeResearch(); return; } RCARD = p.card; RFORM = null; try { history.replaceState({ research: 1 }, "", `#research/${encodeURIComponent(RMAP.map.id)}/${encodeURIComponent(p.card)}`); } catch {} drawResearch(false); document.getElementById("rsBody").scrollTop = p.y; }
+function goCard(id) {
+ if (RCARD) RSTACK.push({ card: RCARD, y: document.getElementById("rsBody").scrollTop }); else RSTACK = [];
+ RCARD = id; RFORM = null; try { history.replaceState({ research: 1 }, "", rsHash(id)); } catch {} drawResearch(true);
+}
+/** 全体図へ（カードからはいつでも戻れる。さっきのカードに印を付けて、見える位置へ） */
+function showMap() {
+ RLAST = RCARD || RLAST; RCARD = null; RSTACK = []; RFORM = null;
+ try { history.replaceState({ research: 1 }, "", rsHash(null)); } catch {}
+ drawResearch(true);
+ const n = RLAST && rsv().querySelector(`.rs-map [data-rc="${RLAST}"]`); if (n) n.scrollIntoView({ block: "center" });
+}
+function rsBack() {
+ if (!RCARD) { closeResearch(); return; }
+ const p = RSTACK.pop(); if (!p) { showMap(); return; }
+ RCARD = p.card; RFORM = null; try { history.replaceState({ research: 1 }, "", rsHash(p.card)); } catch {} drawResearch(false); document.getElementById("rsBody").scrollTop = p.y;
+}
 const rdKey = (form) => `idea-flow-rdraft|${REPO}|${RCARD}|${form}`;
 const RDRAFT = () => { try { return JSON.parse(localStorage.getItem(rdKey(RFORM)) || "null") || {}; } catch { return {}; } };
+const RLANES = ["wait", "review", "judge", "doing"];
+/** 全体図：起点から枝分かれを線でたどる（Git の分岐図のように、最初の枝ごとに色を分ける）。箱を押すとカード */
+function drawMap() {
+ const cs = RMAP.cards, root = cs.find((x) => x.id === RMAP.map.root) || cs.find((x) => !x.parent);
+ const nrefs = (id) => RMAP.refs.filter((r) => r.card === id).length;
+ const node = (x, top) => `<button class="rs-node${top ? " top" : ""}${x.id === RLAST ? " last" : ""}" data-rc="${x.id}"><small class="rs-nk">${RK[x.kind] || x.kind}</small><b>${x.title}</b><small class="mute">${RW[x.work]}・${RV[x.verdict]}${nrefs(x.id) ? `・関係 ${nrefs(x.id)}` : ""}</small></button>`;
+ const sub = (pid, top) => { const ks = cs.filter((x) => x.parent === pid); return ks.length ? `<ul>${ks.map((x, i) => `<li${top ? ` style="--ln:var(--${RLANES[i % RLANES.length]});--ls:var(--${RLANES[i % RLANES.length]}-soft)"` : ""}>${node(x, top)}${sub(x.id, false)}</li>`).join("")}</ul>` : ""; };
+ rsv().innerHTML = `<div class="rh"><button class="icon" id="rsBack" aria-label="閉じる">‹</button><div class="rt"><b>研究：${RMAP.map.title}</b><small class="mute">工程グループ ${MODELS[REPO] && MODELS[REPO].v.projects.find((p) => p.id === RMAP.map.project) ? MODELS[REPO].v.projects.find((p) => p.id === RMAP.map.project).name : RMAP.map.project}・カード ${cs.length}</small></div></div>
+ <div class="rs-body" id="rsBody"><div class="in2">
+  <h2 class="rs-mh">全体図</h2>
+  <div class="rs-map">${root ? `<button class="rs-node rs-root${root.id === RLAST ? " last" : ""}" data-rc="${root.id}"><small>起点の${RK[root.kind] || "問い"}</small><b>${root.title}</b><small>${RW[root.work]}・${RV[root.verdict]}${nrefs(root.id) ? `・関係 ${nrefs(root.id)}` : ""}</small></button>${sub(root.id, true)}` : `<p class="empty">カードがありません</p>`}</div>
+  <p class="mute rs-legend">線は枝分かれ。箱を押すとカードを開き、カードの「‹」でここに戻ります</p>
+ </div></div>`;
+ const v = rsv();
+ v.querySelector("#rsBack").onclick = () => rsBack();
+ v.querySelectorAll("[data-rc]").forEach((b) => b.onclick = () => goCard(b.dataset.rc));
+}
 function drawResearch(top) {
+ if (!RCARD) { drawMap(); if (top) document.getElementById("rsBody").scrollTop = 0; return; }
  const cs = RMAP.cards, by = Object.fromEntries(cs.map((c) => [c.id, c])), c = by[RCARD] || by[RMAP.map.root];
  const path = []; const seen = new Set(); for (let x = c; x && !seen.has(x.id); x = x.parent ? by[x.parent] : null) { seen.add(x.id); path.unshift(x); }
  const kids = cs.filter((x) => x.parent === c.id), sibs = c.parent ? cs.filter((x) => x.parent === c.parent && x.id !== c.id) : [];
@@ -649,7 +695,6 @@ function drawResearch(top) {
  const bk = RFORM === "branch" ? (RDRAFT().rsKind || "") : "";
  const st = (x) => `<span class="rs-st">${RK[x.kind]}・${RW[x.work]}・${RV[x.verdict]}</span>`;
  const row = (x) => `<li><button class="item" data-rc="${x.id}"><div class="row"><b>${x.title}</b></div><small class="mute">${st(x)}${x.owner ? `・担当 ${x.owner}` : ""}${cs.some((y) => y.parent === x.id) ? `・枝 ${cs.filter((y) => y.parent === x.id).length}` : ""}</small></button></li>`;
- const tree = (pid, d) => cs.filter((x) => x.parent === pid).map((x) => `<li style="padding-left:${d * 14}px"><button class="link${x.id === c.id ? " cur" : ""}" data-rc="${x.id}">${x.title}</button> <span class="mute rs-st">${RW[x.work]}・${RV[x.verdict]}</span></li>${tree(x.id, d + 1)}`).join("");
  const ref = (r) => RCARDROLE.includes(r.role) ? `<li><span class="pill rs-r-${r.role}">${RR[r.role]}</span> <button class="link" data-rc="${r.target}">${by[r.target] ? by[r.target].title : r.target}</button><small class="mute">　版 ${r.target_rev}${by[r.target] && by[r.target].rev !== r.target_rev ? `（今は版 ${by[r.target].rev}）` : ""}${r.note ? `・${r.note}` : ""}</small></li>`
   : r.role === "plan" ? `<li><span class="pill p-plan">工程</span> <button class="link" data-ritem="${r.target}">${r.target}${MODELS[REPO] && MODELS[REPO].byId[r.target] ? `　${MODELS[REPO].byId[r.target].t}` : ""}</button>${r.note ? `<small class="mute">　${r.note}</small>` : ""}</li>`
   : `<li><span class="pill p-done">${RR[r.role] || "出典"}</span> ${/^#\d+$/.test(unesc(r.target)) ? linkify(r.target) : `<a class="gl" href="${r.target}" target="_blank" rel="noopener">${r.target}</a>`}${r.note ? `<small class="mute">　${r.note}</small>` : ""}</li>`;
@@ -664,9 +709,9 @@ function drawResearch(top) {
   <label>つなぐ先<input id="rsTarget" list="rsCards" placeholder="#725 / https://… / カード ID / 項目 ID"></label><datalist id="rsCards">${cs.filter((x) => x.id !== c.id).map((x) => `<option value="${x.id}">${x.title}</option>`).join("")}</datalist>
   <label>箇所・メモ<input id="rsNote" placeholder="出典のどこか・何が書いてあるか（任意）"></label>
   <div class="row"><button class="btn" id="rsSend">つなぐ</button><button class="link" id="rsCancel">やめる</button></div></div>` : "";
- rsv().innerHTML = `<div class="rh"><button class="icon" id="rsBack" aria-label="戻る">‹</button><div class="rt"><b>研究：${RMAP.map.title}</b><small class="mute">工程グループ ${MODELS[REPO] && MODELS[REPO].v.projects.find((p) => p.id === RMAP.map.project) ? MODELS[REPO].v.projects.find((p) => p.id === RMAP.map.project).name : RMAP.map.project}</small></div></div>
+ rsv().innerHTML = `<div class="rh"><button class="icon" id="rsBack" aria-label="${RSTACK.length ? "戻る" : "全体図へ"}">‹</button><div class="rt"><b>研究：${RMAP.map.title}</b><small class="mute">工程グループ ${MODELS[REPO] && MODELS[REPO].v.projects.find((p) => p.id === RMAP.map.project) ? MODELS[REPO].v.projects.find((p) => p.id === RMAP.map.project).name : RMAP.map.project}</small></div></div>
  <div class="rs-body" id="rsBody"><div class="in2">
-  <nav class="rs-path" aria-label="道筋">${path.map((x, i) => i === path.length - 1 ? `<b aria-current="true">${x.title}</b>` : `<button class="link" data-rc="${x.id}">${x.title}</button><span aria-hidden="true"> › </span>`).join("")}</nav>
+  <nav class="rs-path" aria-label="道筋"><button class="link" data-rmap>全体図</button><span aria-hidden="true"> › </span>${path.map((x, i) => i === path.length - 1 ? `<b aria-current="true">${x.title}</b>` : `<button class="link" data-rc="${x.id}">${x.title}</button><span aria-hidden="true"> › </span>`).join("")}</nav>
   <div class="rs-card"><p class="mute rs-k">${st(c)}　版 ${c.rev}${c.owner ? `・担当 ${c.owner}` : ""}</p><h2>${c.title}</h2></div>
   ${(RF[c.kind] || []).map(([k, l]) => sec(l, c.body[k], ["observed", "found", "value"].includes(k) ? "まだない（未確認）" : "書いていない")).join("")}${c.body.note ? sec("メモ", c.body.note) : ""}
   <div class="box"><h4>関係（根拠・出典・工程） <span class="mute">${refs.length}</span></h4>${refs.length ? `<ul class="rs-refs">${refs.map(ref).join("")}</ul>` : `<p class="mute">まだない</p>`}</div>
@@ -674,15 +719,15 @@ function drawResearch(top) {
   <div class="grp"><h2>この先の枝 <span class="mute">${kids.length}</span></h2>${kids.length ? `<ul class="list rs-list">${kids.map(row).join("")}</ul>` : `<p class="empty">まだない。「枝を足す」で、ここから別の見方を立てる</p>`}</div>
   ${sibs.length ? `<div class="grp"><h2>並んでいる枝 <span class="mute">${sibs.length}</span></h2><ul class="list rs-list">${sibs.map(row).join("")}</ul></div>` : ""}
   ${form}
-  <details class="rs-tree"><summary>枝の一覧（全体）</summary><ul>${tree(null, 0)}</ul></details>
  </div></div>
  <div class="rs-act"><button class="btn" data-rform="branch">枝を足す</button><button class="seg-b" data-rform="ref">関係をつなぐ</button><button class="seg-b" id="rsCopy">URL をコピー</button></div>`;
  const v = rsv();
  v.querySelector("#rsBack").onclick = () => rsBack();
+ v.querySelector("[data-rmap]").onclick = () => showMap();
  v.querySelectorAll("[data-rc]").forEach((b) => b.onclick = () => goCard(b.dataset.rc));
  v.querySelectorAll("[data-ritem]").forEach((b) => b.onclick = () => { if (MODELS[REPO] && MODELS[REPO].byId[b.dataset.ritem] && window.__open) window.__open(b.dataset.ritem); else $("#msg").textContent = `工程の項目 ${b.dataset.ritem} は今のアプリにありません`; });
  v.querySelectorAll("[data-rform]").forEach((b) => b.onclick = () => { RFORM = RFORM === b.dataset.rform ? null : b.dataset.rform; drawResearch(false); const f = document.getElementById("rsForm"); if (f) { f.scrollIntoView({ block: "center" }); (f.querySelector("input,textarea") || f).focus(); } });
- v.querySelector("#rsCopy").onclick = () => copyText(location.origin + location.pathname + `#research/${encodeURIComponent(RMAP.map.id)}/${encodeURIComponent(c.id)}`);
+ v.querySelector("#rsCopy").onclick = () => copyText(location.origin + location.pathname + rsHash(c.id));
  // 下書き：カードと種類ごとに残す。送れたら、送った下書きが送った中身のままのときだけ消す
  const f = document.getElementById("rsForm");
  if (f) {
@@ -1459,7 +1504,7 @@ RENDERED = true;
 window.__gantt = gantt;
 gantt(); steps(); stop(); link(); qaList();
  // 研究（あるアプリだけ入口を出す）。URL の #research/研究/カード から直接開く
- { const m = location.hash.match(/^#research\/([^/]+)\/([^/]+)/); if (m && !RMAP && mapsOf().some((x) => x.id === decodeURIComponent(m[1]))) openResearch(decodeURIComponent(m[1]), decodeURIComponent(m[2]), false); }
+ { const m = location.hash.match(/^#research\/([^/]+)(?:\/([^/]+))?/); if (m && !RMAP && mapsOf().some((x) => x.id === decodeURIComponent(m[1]))) openResearch(decodeURIComponent(m[1]), m[2] ? decodeURIComponent(m[2]) : null, false); }
 document.querySelectorAll("#v-stop [data-id], #v-link [data-id]").forEach((b) => b.onclick = () => open(b.dataset.id));
 if (!RENDERED_TAB) { RENDERED_TAB = true; let t = "talk"; try { t = localStorage.getItem("kotei-tab") || "talk"; } catch {} show(views.includes(t) ? t : "talk"); }
 if (ROOM) openRoom(ROOM, false);

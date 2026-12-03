@@ -502,6 +502,11 @@ for (const k of kinds) {
     await pg.click('#t-link');
     await pg.locator('.rs-entry [data-rs-open="bg"]').click();
     await pg.waitForSelector('#rsv:not([hidden])');
+    // 開くとまず全体図：起点から3本の枝が線でつながる。箱を押すとカード
+    assert.match(await pg.locator('#rsv .rs-map').innerText(), /起点の問い[\s\S]*なぜ高めに推定する？[\s\S]*仮説\s*照り返し[\s\S]*仮説\s*風[\s\S]*調査\s*観測条件/);
+    assert.equal(await pg.locator('#rsv .rs-map > ul > li').count(), 3, '起点の下に3本');
+    assert.equal(await pg.evaluate(() => location.hash), '#research/bg');
+    await pg.locator('#rsv .rs-map .rs-root').click();
     let t = await pg.locator('#rsv').innerText();
     assert.match(t, /研究：黒球温度[\s\S]*高い太陽の下で、なぜ高めに推定する？[\s\S]*この先の枝\s*3[\s\S]*照り返し[\s\S]*風[\s\S]*観測条件/);
     assert.match(t, /工程[\s\S]*moon-2/);
@@ -551,12 +556,12 @@ for (const k of kinds) {
     await pg.close();
   });
 
-  test(`${k}：研究マップ：枝を足した直後は、新しいカードを開くのと同じ（アドレス・再読み込み・戻るがそろう）`, async () => {
+  test(`${k}：研究マップ：全体図から開く。枝を足した直後は新しいカードへ（アドレス・再読み込み・戻る）。カードからは必ず全体図へ戻れる`, async () => {
     const { pg, errs } = await open(b!, 390);
     await pg.click('#t-link');
     await pg.locator('.rs-entry [data-rs-open="bg"]').click();
     await pg.waitForSelector('#rsv:not([hidden])');
-    await pg.locator('#rsv .rs-list [data-rc="bg-3"]').click();
+    await pg.locator('#rsv .rs-map [data-rc="bg-3"]').click();
     await pg.locator('#rsv [data-rform="branch"]').click();
     await pg.selectOption('#rsKind', 'verify');
     const tN = `対流の式を比べる ${Date.now()}`;
@@ -573,6 +578,18 @@ for (const k of kinds) {
     await pg.evaluate((h) => { location.hash = h; }, hash);
     await pg.reload(); await pg.waitForSelector('#rsv:not([hidden])');
     await pg.waitForFunction((t) => document.querySelector('#rsv .rs-card h2')?.textContent === t, tN);
+    // 共有の URL から開いたカードでも、「‹」で全体図へ戻る（閉じない）。さっきのカードに印、全体図にも新しい枝
+    await pg.click('#rsBack');
+    await pg.waitForSelector('#rsv .rs-map');
+    assert.ok(await pg.locator('#rsv').isVisible());
+    assert.equal(await pg.evaluate(() => location.hash), '#research/bg');
+    assert.equal(await pg.locator('#rsv .rs-node.last b').textContent(), tN);
+    // 道筋の「全体図」からも戻れる。全体図の「‹」で閉じる
+    await pg.locator('#rsv .rs-map [data-rc="bg-2"]').click();
+    await pg.locator('#rsv [data-rmap]').click();
+    await pg.waitForSelector('#rsv .rs-map');
+    await pg.click('#rsBack');
+    assert.ok(await pg.locator('#rsv').isHidden());
     assert.deepEqual(errs, []);
     await pg.close();
   });
