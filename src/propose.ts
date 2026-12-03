@@ -142,6 +142,27 @@ export async function propose(env: Env, repo: string, as: string, t: string, cha
   await env.DB.prepare('UPDATE plan_questions SET change = ? WHERE repo = ? AND id = ?').bind(JSON.stringify({ changes, diff: im.sections }), repo, r.id).run();
   return { id: r.id, impact: im };
 }
+/** 提案の状態（P2）：答え待ち／承認済み・反映待ち／反映済み／承認されなかった／再提示が必要（承認のあとに工程が動いて差が変わった）／反映に失敗。
+ *  画面とコネクタが同じものを使う。差は承認したときの形（見出しと行）のまま返し、画面で計算し直さない */
+export type ProposalState = { id: number; state: 'wait' | 'approved' | 'applied' | 'declined' | 'stale' | 'failed'; note?: string; diff: [string, string[]][] };
+export async function proposalStates(env: Env, repo: string): Promise<ProposalState[]> {
+  const rows = (await env.DB.prepare('SELECT id, answer, answered_at, applied_at, apply_error, change FROM plan_questions WHERE repo = ? AND change IS NOT NULL ORDER BY id DESC LIMIT 30').bind(repo).all<Record<string, string | null>>()).results;
+  const norm = (x: unknown) => JSON.stringify(x).replace(/（(あと \d+ 日|今日|過ぎている)）/g, '');
+  const out: ProposalState[] = [];
+  for (const r of rows) {
+    const { changes, diff } = JSON.parse(r.change!) as { changes: Change[]; diff: [string, string[]][] };
+    const id = Number(r.id);
+    if (r.applied_at) { out.push({ id, state: 'applied', diff }); continue; }
+    if (r.apply_error) { out.push({ id, state: 'failed', note: r.apply_error, diff }); continue; }
+    if (!r.answered_at) { out.push({ id, state: 'wait', diff }); continue; }
+    if (!/^承認/.test(String(r.answer))) { out.push({ id, state: 'declined', diff }); continue; }
+    let stale: string | undefined;
+    try { const now = await impact(env, repo, changes); if (norm(now.sections) !== norm(diff)) stale = '承認のあとに工程が動いて、影響が変わった'; }
+    catch (e) { stale = `今の工程では当てはまらない：${(e as Error).message}`; }
+    out.push(stale ? { id, state: 'stale', note: stale, diff } : { id, state: 'approved', diff });
+  }
+  return out;
+}
 const clip = (t: string) => { const a = Array.from(t); return a.length > 4000 ? a.slice(0, 3990).join('') + '\n…（続きは action="impact"）' : t; };
 
 /** 反映：承認された提案だけ。承認のあとに工程が動いて影響が変わっていたら、反映せずに出し直しを求める */
@@ -164,12 +185,21 @@ export async function applyProposal(env: Env, repo: string, as: string, id: numb
   const norm = (x: unknown) => JSON.stringify(x).replace(/（(あと \d+ 日|今日|過ぎている)）/g, '');
   if (norm(now.sections) !== norm(diff)) throw new Error(`承認のあとに工程が動いて、影響が変わりました。反映していません。今の影響で出し直してください（action="propose"）\n${now.text}`);
   const note = `提案 Q${id} を反映（承認：${q.answered_by ?? '渡辺さん'}）`;
-  for (const c of changes) {
-    if (c.op === 'set') await setItem(env, repo, as, c.id, c.patch, note);
-    else if (c.op === 'add') await addItem(env, repo, as, c.project, c.item, note);
-    else await setProject(env, repo, as, c.id, c.patch, note);
+  let done = 0;
+  try {
+    for (const c of changes) {
+      if (c.op === 'set') await setItem(env, repo, as, c.id, c.patch, note);
+      else if (c.op === 'add') await addItem(env, repo, as, c.project, c.item, note);
+      else await setProject(env, repo, as, c.id, c.patch, note);
+      done++;
+    }
+  } catch (e) {
+    // 途中で断られたら、何件目まで書いたかと理由を残す（画面に「反映に失敗」と出る）
+    const why = `${changes.length} 件のうち ${done} 件を書いたところで止まった：${(e as Error).message}`;
+    await env.DB.prepare('UPDATE plan_questions SET apply_error = ? WHERE repo = ? AND id = ?').bind(why.slice(0, 2000), repo, id).run();
+    throw new Error(`反映に失敗：${why}`);
   }
-  await env.DB.prepare('UPDATE plan_questions SET applied_at = ? WHERE repo = ? AND id = ?').bind(nowIso(), repo, id).run();
+  await env.DB.prepare('UPDATE plan_questions SET applied_at = ?, apply_error = NULL WHERE repo = ? AND id = ?').bind(nowIso(), repo, id).run();
   await log(env, repo, as, 'question:' + id, null, { applied: true }, note);
   return { changes: changes.length };
 }

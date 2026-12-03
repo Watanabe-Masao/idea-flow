@@ -50,6 +50,7 @@ for (const k of kinds) {
     }
     // 工程の変更の提案：なぜ変えるか・変える前 → 後（影響評価）を見て承認する
     const pr = pg.locator('#room .bb:has([data-appr])', { hasText: '条件の無い工程に完了条件' }).last();
+    assert.ok(await pr.locator('.pdiff h5').count() >= 4, '差は見出し（着手候補・止まり・ロードマップ・日付）ごと');
     assert.match(await pr.innerText(), /工程の変更の承認 Q\d+[\s\S]*なぜ変えるか[\s\S]*条件が無いと済みにできない[\s\S]*変える前 → 後（影響）[\s\S]*条件の無い工程：条件未設定 → 未着手/);
     // 質問のカード：目的・選択肢と一言・勧め・根拠・影響。選んだだけでは送らず、確定で送る
     const card = pg.locator('#room .bb:has([data-ans-go])', { hasText: '複雑さの測り方を決める' }).last();
@@ -410,6 +411,10 @@ for (const k of kinds) {
     // 答えて片づける（ブラウザの2周目のため）
     await el.locator('[data-appr][data-v="承認する"]').click(); await pg.waitForFunction(() => /に答えました/.test(document.querySelector('#msg')?.textContent ?? ''));
     await pg.locator(`#m-q-${a2} [data-appr][data-v="承認する"]`).click();
+    // 競合（P2）：別の端末が違う答えを送ると断られ、同じ答えの送り直しは通る
+    const post = (ans: string) => pg.evaluate(async ([id, a]) => (await fetch(`/api/answer?repo=${encodeURIComponent(localStorage.getItem('idea-flow-repo') || '')}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer adm' }, body: JSON.stringify({ id, answer: a }) })).status, [a1, ans] as [number, string]);
+    assert.equal(await post('待つ'), 409, '違う答えは断る');
+    assert.equal(await post('承認する'), 200, '同じ答えの送り直しは通る');
     assert.deepEqual(errs, []);
     await pg.close();
   });

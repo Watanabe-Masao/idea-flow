@@ -2,7 +2,7 @@
 // 道具は idea_flow ひとつ（action と args）。会話は始めた時点の道具の一覧を使い続けるので、入口の形は変えず、action を足す・替える。
 import type { Env } from './types.ts';
 import { safeEqual } from './util.ts';
-import { applyProposal, impact, propose, type Change } from './propose.ts';
+import { applyProposal, impact, propose, proposalStates, type Change } from './propose.ts';
 import { REPO_RE } from './gh.ts';
 import { addComment, addItem, blockerText, PRIOS, pinProject, checkCard, fit, markPicked, replyIds, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
 
@@ -38,7 +38,7 @@ const ACTIONS: Record<string, string> = {
   resume: '中断した項目を前の状態に戻す（メインだけ）。args: as, id, repo?',
   ask: '渡辺さんへの質問を残す（同じ質問が答え待ちなら増やさない）。種類 kind：decide（判断。方針・採否を決める。既定）／approve（承認。マージ・公開など、用意したものを進めてよいかの確認。選択肢は「承認する／待つ」、why に確かめたこと（CI など）。カードの形は要らない）。判断の形をそろえる決まり：q（何を決めるか、短く）, why（判断の目的・なぜ今か）, impact（判断による影響）は必ず。options（選択肢、4つまで）が 2 つ以上なら notes?（選択肢ごとの一言、同じ数）, rec（勧め：選択肢のどれか、無ければ「なし」）, rec_why（勧めの根拠）も。args: as, q, kind?, why, impact, options?, notes?, rec?, rec_why?, item?, repo?',
   questions: '質問：答え待ちと、答え（メインが読むと「読んだ」にする）。args: as?, repo?',
-  answer: '渡辺さんの答えを書く（メインが会話で聞いた答えを残すとき）。args: as, id, answer, repo?',
+  answer: '渡辺さんの答えを書く（メインが会話で聞いた答えを残すとき）。args: as, id, answer, replace?（もう答えがある質問の答えを変えるときだけ true。無ければ、違う答えは断る）, repo?',
   comments: '項目への書き込み（依頼には番号と状態：返事待ち／返事あり・要確認／対応済み）。args: id?（項目の id。省くと返事待ちだけ）, repo?',
   reply: '項目に書き込む・返事をする（渡辺さんの依頼への返事）。args: as, id（項目の id）, text, reply_to?（依頼の番号。まとめて返すときは [12, 13]。返事待ちが 1 件なら省いてよく、2 件以上なら必ず入れる）, repo?。返事すると依頼は「返事あり・要確認」になり、渡辺さんが確認して対応済みにする',
   log: '書き換えの履歴。args: id?（項目の id）, limit?, repo?',
@@ -165,7 +165,11 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       // メインが読んだ印（画面の「メイン未確認」が「返事待ち」に変わる）
       await markPicked(env, repo, wait.flatMap(([, cs]) => cs.map(c => c.id)));
       if (wait.length) out.unshift(`■ 渡辺さんからの書き込み（返事待ち、${wait.length}）\n${wait.map(([id, cs]) => { const x = v.items.find(y => y.id === id); return `- [${id}] ${x?.t ?? ''}\n${cs.map(c => `    依頼 ${c.id}・渡辺さん（${c.at.slice(5, 16).replace('T', ' ')} UTC）：${c.text}`).join('\n')}`; }).join('\n')}\n（action="reply" で返事。reply_to に依頼の番号を入れると、その依頼だけへの返事になる）`);
-      const toApply = qs.filter(q => q.proposal && !q.applied_at && q.answer && /^承認/.test(q.answer));
+      const ps = await proposalStates(env, repo);
+      const pq = (st: string) => ps.filter(p => p.state === st).map(p => ({ p, q: qs.find(q => q.id === p.id) })).filter(x => x.q);
+      const fix = [...pq('stale'), ...pq('failed')];
+      if (fix.length) out.unshift(`■ 出し直しが要る提案（${fix.length}）\n${fix.map(({ p, q }) => `${qline(q!)}\n    ${p.state === 'stale' ? '再提示が必要' : '反映に失敗'}：${p.note}`).join('\n')}\n（今の影響を見て action="propose" で出し直す）`);
+      const toApply = pq('approved').map(x => x.q!);
       if (toApply.length) out.unshift(`■ 承認された提案（まだ反映していない、${toApply.length}）\n${toApply.map(qline).join('\n')}\n（action="apply" で反映）`);
       if (fresh.length) out.unshift(`■ 渡辺さんの答え（まだ読んでいない、${fresh.length}）\n${fresh.map(qline).join('\n')}\n（action="questions" を as="メイン" で読むと「読んだ」になる）`);
       if (open.length) out.push(`■ 渡辺さんへの質問（答え待ち、${open.length}）\n${open.map(qline).join('\n')}`);
@@ -242,7 +246,7 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
     }
     case 'answer': {
       if (!isMain(as)) return text('答えを書けるのはメインだけです（渡辺さんは画面から）', true);
-      await answer(env, repo, Number(a.id), String(a.answer ?? ''), '渡辺さん（メインが書いた）');
+      await answer(env, repo, Number(a.id), String(a.answer ?? ''), '渡辺さん（メインが書いた）', { replace: a.replace === true });
       return text(`答えを残しました（Q${a.id}）`);
     }
     case 'comments': {

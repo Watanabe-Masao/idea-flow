@@ -1,7 +1,8 @@
 // 画面の API。合言葉（ADMIN_TOKEN）が要る。書くのは基本コネクタから、画面からは差し込みと答えだけ。
 import type { Env } from './types.ts';
 import { errorJson, json, safeEqual } from './util.ts';
-import { addComment, answer, Blocked, pinProject, TooLong, closeThread, confirmRequest, DEFAULT_REPO, history, holdQuestion, interrupt, listTalkSeen, markTalkSeen, planView, reopenThread, syncGh } from './plan.ts';
+import { addComment, answer, AnswerConflict, Blocked, pinProject, TooLong, closeThread, confirmRequest, DEFAULT_REPO, history, holdQuestion, interrupt, listTalkSeen, markTalkSeen, planView, reopenThread, syncGh } from './plan.ts';
+import { proposalStates } from './propose.ts';
 import { REPO_RE } from './gh.ts';
 
 const isAdmin = (req: Request, env: Env) => {
@@ -17,7 +18,7 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
   if (!REPO_RE.test(repo)) return errorJson('repo は owner/name', 400);
   try {
     if (req.method === 'GET' && p === '/api/repos') return json((await env.DB.prepare('SELECT DISTINCT repo FROM plan_projects ORDER BY repo').all<{ repo: string }>()).results.map(r => r.repo));
-    if (req.method === 'GET' && p === '/api/plan') return json(await planView(env, repo));
+    if (req.method === 'GET' && p === '/api/plan') { const v = await planView(env, repo); return json({ ...v, proposals: await proposalStates(env, repo) }); }
     if (req.method === 'GET' && p === '/api/log') return json(await history(env, repo, url.searchParams.get('target') || undefined, Math.min(100, Number(url.searchParams.get('limit')) || 30)));
     // 既読（端末をまたいで共有。読み手は今は渡辺さん一人）
     if (req.method === 'GET' && p === '/api/seen') return json(await listTalkSeen(env));
@@ -45,12 +46,13 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
       const b = await req.json().catch(() => ({})) as Record<string, unknown>;
       if (p === '/api/comment') { await addComment(env, repo, String(b.item ?? ''), '渡辺さん', String(b.text ?? '')); return json({ ok: true }); }
       if (p === '/api/inbox') return json(await interrupt(env, repo, '渡辺さん（画面）', String(b.t ?? ''), { note: b.note ? String(b.note) : undefined }));
-      await answer(env, repo, Number(b.id), String(b.answer ?? ''));
+      await answer(env, repo, Number(b.id), String(b.answer ?? ''), '渡辺さん', { replace: b.replace === true });
       return json({ ok: true });
     }
     return errorJson('見つかりません', 404);
   } catch (e) {
     if (e instanceof TooLong) return errorJson(e.message, 413);
+    if (e instanceof AnswerConflict) return json({ error: e.message, current: e.current }, 409);
     console.error(e);
     return errorJson(e instanceof Error ? e.message : String(e), 500);
   }

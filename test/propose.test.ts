@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeEnv } from './fakeenv.ts';
 import { REPO, SEED } from './fixture.ts';
-import { addItem, answer, getItem, history, importPlan, interrupt, listQuestions, planView, setProject } from '../src/plan.ts';
-import { applyProposal, impact, propose } from '../src/propose.ts';
+import { addItem, answer, getItem, history, importPlan, interrupt, listQuestions, planView, setItem, setProject } from '../src/plan.ts';
+import { applyProposal, impact, propose, proposalStates } from '../src/propose.ts';
 
 const setup = async () => { const env = fakeEnv() as any; await importPlan(env, REPO, 'メイン', SEED as never); return env; };
 
@@ -42,7 +42,9 @@ test('起案 → 承認 → 反映。承認前・承認でない答え・二度�
   await assert.rejects(applyProposal(env, REPO, 'メイン', r.id), /まだ承認されていません/);
   await answer(env, REPO, r.id, '待つ');
   await assert.rejects(applyProposal(env, REPO, 'メイン', r.id), /承認ではない/);
-  await answer(env, REPO, r.id, '承認する');
+  await assert.rejects(answer(env, REPO, r.id, '承認する'), /もう答えがあります：「待つ」/, '別の答えは断る（競合）');
+  await answer(env, REPO, r.id, '待つ'); // 同じ答えの送り直しは何もしない
+  await answer(env, REPO, r.id, '承認する', '渡辺さん', { replace: true });
   await assert.rejects(applyProposal(env, REPO, '調査', r.id), /メインだけ/);
   await applyProposal(env, REPO, 'メイン', r.id);
   assert.equal((await getItem(env, REPO, inb.id))!.project, 'moon');
@@ -93,4 +95,38 @@ test('完了条件に済ませた PR を残せる：形を確かめ、差に「�
   assert.match(im.text, /完了条件「実機の手直し」◐ → ✓（#649）/);
   await setProject(env, REPO, 'メイン', 'ui', { goals: [['ひと目が入る', 'done', '#645'], ['実機の手直し', 'doing']] });
   assert.deepEqual((await planView(env, REPO, { sync: false })).projects.find(p => p.id === 'ui')!.goals[0], ['ひと目が入る', 'done', '#645']);
+});
+
+test('提案の状態（P2）：答え待ち・承認済み・反映済み・承認されなかった・再提示が必要・反映に失敗。差は承認したときの形のまま', async () => {
+  const env = await setup();
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'a', t: '素材を集める' });
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'b', t: '絵を描く' });
+  const p1 = await propose(env, REPO, 'メイン', '待つ', [{ op: 'set', id: 'a', patch: { prio: 'high' } }]);
+  const p2 = await propose(env, REPO, 'メイン', '承認', [{ op: 'set', id: 'a', patch: { prio: 'mid' } }]);
+  const p3 = await propose(env, REPO, 'メイン', '反映', [{ op: 'set', id: 'b', patch: { prio: 'low' } }]);
+  const p4 = await propose(env, REPO, 'メイン', '断る', [{ op: 'set', id: 'b', patch: { prio: 'high' } }]);
+  const p5 = await propose(env, REPO, 'メイン', '動く', [{ op: 'set', id: 'a', patch: { deps: ['b'] } }]);
+  const p6 = await propose(env, REPO, 'メイン', '失敗', [{ op: 'set', id: 'b', patch: { s: 'doing' } }]);
+  await answer(env, REPO, p2.id, '承認する'); await answer(env, REPO, p3.id, '承認する'); await applyProposal(env, REPO, 'メイン', p3.id);
+  await answer(env, REPO, p4.id, '待つ'); await answer(env, REPO, p5.id, '承認する'); await answer(env, REPO, p6.id, '承認する');
+  await setItem(env, REPO, 'メイン', 'b', { s: 'done' }); // p5 の影響が変わる（b が済むと a は止まらない）
+  await setProject(env, REPO, 'メイン', 'moon', { entry: [['予算', 'todo']] }); // p6 は着手条件で断られる
+  await assert.rejects(applyProposal(env, REPO, 'メイン', p6.id), /反映に失敗|影響が変わりました/);
+  const st = Object.fromEntries((await proposalStates(env, REPO)).map(x => [x.id, x]));
+  assert.equal(st[p1.id].state, 'wait'); assert.equal(st[p2.id].state, 'approved'); assert.equal(st[p3.id].state, 'applied');
+  assert.equal(st[p4.id].state, 'declined'); assert.equal(st[p5.id].state, 'stale'); assert.match(String(st[p5.id].note), /影響が変わった/);
+  assert.ok(['stale', 'failed'].includes(st[p6.id].state));
+  assert.equal(st[p1.id].diff[0][0], '着手候補', '差は見出しと行の形');
+  await assert.rejects(answer(env, REPO, p3.id, '待つ', '渡辺さん', { replace: true }), /もう反映/);
+});
+
+test('反映の途中で断られたら「反映に失敗」と理由・何件目までを残す', async () => {
+  const env = await setup();
+  await setProject(env, REPO, 'メイン', 'moon', { entry: [['予算', 'todo']] });
+  await addItem(env, REPO, 'メイン', 'moon', { id: 'a', t: '素材を集める' });
+  const r = await propose(env, REPO, 'メイン', '二つ', [{ op: 'set', id: 'a', patch: { prio: 'high' } }, { op: 'set', id: 'a', patch: { s: 'doing' } }]);
+  await answer(env, REPO, r.id, '承認する');
+  await assert.rejects(applyProposal(env, REPO, 'メイン', r.id), /反映に失敗：2 件のうち 1 件を書いたところで止まった：.*着手条件「予算」/);
+  const st = (await proposalStates(env, REPO)).find(x => x.id === r.id)!;
+  assert.equal(st.state, 'failed'); assert.match(String(st.note), /1 件を書いたところ/);
 });
