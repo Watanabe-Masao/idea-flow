@@ -66,3 +66,30 @@ test('画面から書いたものは、身元「画面（管理の合言葉）�
   const h = (await history(env, REPO))[0];
   assert.equal(h.actor, '画面（管理の合言葉）');
 });
+
+test('画面のログイン（rel-2 の 2 段目）：合言葉は入るときだけ。cookie のセッションで読める。端末ごとに取り消せる・出られる。違う合言葉は断る', async (t) => {
+  const env = fakeEnv() as never; const undo = fakeGitHub(); t.after(undo);
+  await importPlan(env, REPO, 'メイン', SEED as never);
+  const req = (method: string, path: string, opt: { cookie?: string; body?: unknown } = {}) => handleApi(new Request('https://x' + path, { method, headers: { 'content-type': 'application/json', 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1', ...(opt.cookie ? { cookie: opt.cookie } : {}) }, body: opt.body ? JSON.stringify(opt.body) : undefined }), env);
+  assert.equal((await req('POST', '/api/session', { body: { token: 'ちがう' } })).status, 401);
+  const r = await req('POST', '/api/session', { body: { token: 'adm' } });
+  const sc = r.headers.get('set-cookie')!;
+  assert.match(sc, /^ifs=[A-Za-z0-9_-]{43}; Path=\/api; HttpOnly; SameSite=Strict; Max-Age=2592000; Secure$/);
+  const ck = sc.split(';')[0];
+  assert.equal((await req('GET', '/api/repos')).status, 401, 'cookie が無ければ入れない');
+  assert.equal((await req('GET', '/api/repos', { cookie: ck })).status, 200);
+  // 書いたものの身元は端末の名前
+  await req('POST', `/api/inbox?repo=${REPO}`, { cookie: ck, body: { t: 'iPhone から' } });
+  assert.equal((await history(env, REPO))[0].actor, '画面（iPhone・Safari）');
+  // 二つ目の端末。一覧に「この端末」、ほかの端末を取り消せる
+  const ck2 = (await req('POST', '/api/session', { body: { token: 'adm' } })).headers.get('set-cookie')!.split(';')[0];
+  const ls = await (await req('GET', '/api/sessions', { cookie: ck })).json() as any;
+  assert.equal(ls.sessions.length, 2); assert.ok(ls.me);
+  const other = ls.sessions.find((x: any) => x.id !== ls.me).id;
+  assert.equal((await req('POST', '/api/sessions/revoke', { cookie: ck, body: { id: other } })).status, 200);
+  assert.equal((await req('GET', '/api/repos', { cookie: ck2 })).status, 401, '取り消した端末は入れない');
+  // 出る：cookie を消し、そのセッションも取り消す
+  const out = await req('POST', '/api/session/logout', { cookie: ck });
+  assert.match(out.headers.get('set-cookie')!, /^ifs=; .*Max-Age=0/);
+  assert.equal((await req('GET', '/api/repos', { cookie: ck })).status, 401);
+});

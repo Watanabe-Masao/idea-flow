@@ -615,7 +615,7 @@ for (const k of kinds) {
     await pg.fill('#rsF_desc', `古い版からの書き換え ${run}`); await pg.fill('#rsReason', '古い版から');
     // ほかの端末で先に直された（画面の post で、今の版を期待して書く）
     await pg.evaluate(async (rev) => {
-      const res = await fetch('/api/research/update?repo=' + encodeURIComponent(localStorage.getItem('idea-flow-repo') || ''), { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + localStorage.getItem('idea-flow-token') }, body: JSON.stringify({ card: 'hz-2', expected_rev: rev, desc: 'ほかで直した', reason: '同時の書き換え' }) });
+      const res = await fetch('/api/research/update?repo=' + encodeURIComponent(localStorage.getItem('idea-flow-repo') || ''), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ card: 'hz-2', expected_rev: rev, desc: 'ほかで直した', reason: '同時の書き換え' }) });
       if (!res.ok) throw new Error(await res.text());
     }, rev0 + 1);
     await pg.click('#rsSend');
@@ -1011,11 +1011,29 @@ for (const k of kinds) {
     const url = await pg.locator('#tkUrl').innerText();
     assert.match(url, /\/mcp\/[A-Za-z0-9_-]{43}$/);
     const tok = url.split('/mcp/')[1];
-    assert.match(await pg.locator('#tokens .list').innerText(), new RegExp(`作業 ${k}[\\s\\S]*作業スレッド[\\s\\S]*まだ使っていない`));
-    assert.ok(!(await pg.locator('#tokens .list').innerText()).includes(tok), '一覧に合言葉は出ない');
+    assert.match(await pg.locator('#tkList').innerText(), new RegExp(`作業 ${k}[\\s\\S]*作業スレッド[\\s\\S]*まだ使っていない`));
+    assert.ok(!(await pg.locator('#tkList').innerText()).includes(tok), '一覧に合言葉は出ない');
+    // 画面のログインは端末ごとのセッション（rel-2 の 2 段目）：合言葉はブラウザに残らず、この端末が一覧に出る
+    assert.equal(await pg.evaluate(() => localStorage.getItem('idea-flow-token')), null);
+    assert.match(await pg.locator('#sesBox').innerText(), /画面に入っている端末[\s\S]*この端末/);
     pg.once('dialog', d => d.accept());
-    await pg.locator('#tokens .list .item', { hasText: `作業 ${k}` }).locator('[data-revoke]').click();
-    await pg.waitForFunction((l) => !document.querySelector('#tokens .list')!.textContent!.includes(l), `作業 ${k}`);
+    await pg.locator('#tkList .item', { hasText: `作業 ${k}` }).locator('[data-revoke]').click();
+    await pg.waitForFunction((l) => !document.querySelector('#tkList')!.textContent!.includes(l), `作業 ${k}`);
+    assert.deepEqual(errs, []);
+    await pg.close();
+  });
+
+
+  test(`${k}：前にブラウザに置いた合言葉は、一度だけセッションに替えて消す（rel-2 の 2 段目）`, async () => {
+    const pg = await b!.newPage({ viewport: { width: 390, height: 844 } }), errs: string[] = [];
+    pg.on('pageerror', e => errs.push(String(e)));
+    await pg.goto(URL0);
+    await pg.waitForSelector('#gate:not([hidden])');
+    await pg.evaluate(() => localStorage.setItem('idea-flow-token', 'adm'));
+    await pg.reload();
+    await pg.waitForSelector('.room');
+    assert.equal(await pg.evaluate(() => localStorage.getItem('idea-flow-token')), null);
+    assert.ok(await pg.locator('#gate').isHidden());
     assert.deepEqual(errs, []);
     await pg.close();
   });

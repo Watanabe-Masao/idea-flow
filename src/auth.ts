@@ -58,3 +58,51 @@ export async function revokeToken(env: Env, id: string) {
   if (!r.meta.changes) throw new Error(`合言葉 ${id} はないか、もう取り消しています`);
   return { revoked: id };
 }
+
+// ---- 画面のログイン（rel-2 の 2 段目）：管理の合言葉は入るときに一度だけ送り、あとは端末ごとのセッション ----
+export const SESSION_COOKIE = 'ifs';
+const SESSION_DAYS = 30;
+const randomId = () => { const raw = new Uint8Array(32); crypto.getRandomValues(raw); return btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+/** 端末の名前（User-Agent から大まかに。見分けるためだけ） */
+export function deviceLabel(ua: string) {
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'その他';
+  const br = /Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : '';
+  return br ? `${os}・${br}` : os;
+}
+export const readCookie = (req: Request, name: string) => (req.headers.get('cookie') ?? '').split(/;\s*/).map(x => x.split('=')).find(([k]) => k === name)?.[1] ?? null;
+const cookie = (req: Request, value: string, maxAge: number) =>
+  `${SESSION_COOKIE}=${value}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${new URL(req.url).protocol === 'https:' ? '; Secure' : ''}`;
+
+/** 入る：管理の合言葉が合えばセッションを作り、cookie を返す */
+export async function login(env: Env, req: Request, token: string) {
+  if (!env.ADMIN_TOKEN || !safeEqual(token, env.ADMIN_TOKEN)) return null;
+  const id = randomId(), now = new Date();
+  await env.DB.prepare('INSERT INTO admin_sessions (hash, label, created_at, expires_at, last_used_at) VALUES (?,?,?,?,?)')
+    .bind(await hashToken(id), deviceLabel(req.headers.get('user-agent') ?? ''), now.toISOString(), new Date(now.getTime() + SESSION_DAYS * 86400e3).toISOString(), now.toISOString()).run();
+  return cookie(req, id, SESSION_DAYS * 86400);
+}
+/** cookie のセッションが生きていれば、その印（短い id）を返す */
+export async function sessionOf(env: Env, req: Request) {
+  const id = readCookie(req, SESSION_COOKIE);
+  if (!id || !/^[A-Za-z0-9_-]{20,100}$/.test(id)) return null;
+  const h = await hashToken(id);
+  const r = await env.DB.prepare('SELECT label, expires_at, last_used_at FROM admin_sessions WHERE hash = ? AND revoked_at IS NULL').bind(h).first<{ label: string; expires_at: string; last_used_at: string | null }>();
+  if (!r || r.expires_at < nowIso()) return null;
+  if (!r.last_used_at || Date.now() - Date.parse(r.last_used_at) > 3600e3) await env.DB.prepare('UPDATE admin_sessions SET last_used_at = ? WHERE hash = ?').bind(nowIso(), h).run();
+  return { id: h.slice(0, 12), label: r.label };
+}
+/** 出る：この端末のセッションを取り消し、cookie を消す */
+export async function logout(env: Env, req: Request) {
+  const id = readCookie(req, SESSION_COOKIE);
+  if (id) await env.DB.prepare('UPDATE admin_sessions SET revoked_at = ? WHERE hash = ? AND revoked_at IS NULL').bind(nowIso(), await hashToken(id)).run();
+  return cookie(req, '', 0);
+}
+export async function listSessions(env: Env) {
+  return (await env.DB.prepare('SELECT substr(hash, 1, 12) AS id, label, created_at, expires_at, last_used_at FROM admin_sessions WHERE revoked_at IS NULL AND expires_at > ? ORDER BY last_used_at DESC').bind(nowIso()).all<Record<string, string>>()).results;
+}
+export async function revokeSession(env: Env, id: string) {
+  if (!/^[0-9a-f]{12}$/.test(id)) throw new Error('id は一覧の 12 桁');
+  const r = await env.DB.prepare('UPDATE admin_sessions SET revoked_at = ? WHERE substr(hash, 1, 12) = ? AND revoked_at IS NULL').bind(nowIso(), id).run();
+  if (!r.meta.changes) throw new Error(`端末 ${id} はないか、もう取り消しています`);
+  return { revoked: id };
+}

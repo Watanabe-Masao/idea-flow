@@ -74,7 +74,7 @@ export async function start(port = 8788): Promise<Server> {
     if (req.url!.startsWith('/api/')) {
       const r = new Request(`http://localhost:${port}${req.url}`, { method: req.method, headers: req.headers as HeadersInit, body: ['GET', 'HEAD'].includes(req.method!) ? undefined : Buffer.concat(chunks) });
       const out = await handleApi(r, env);
-      res.writeHead(out.status, { 'content-type': 'application/json' }); res.end(Buffer.from(await out.arrayBuffer())); return;
+      res.writeHead(out.status, { 'content-type': 'application/json', ...(out.headers.get('set-cookie') ? { 'set-cookie': out.headers.get('set-cookie')! } : {}) }); res.end(Buffer.from(await out.arrayBuffer())); return;
     }
     const f = req.url!.split('?')[0].match(/^\/([\w.-]+\.(js|webmanifest|png))$/);
     if (f) { res.writeHead(200, { 'content-type': { js: 'text/javascript', webmanifest: 'application/manifest+json', png: 'image/png' }[f[2]]! }); res.end(readFileSync(new URL(f[1], pub))); return; }
