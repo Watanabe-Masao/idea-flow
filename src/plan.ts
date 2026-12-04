@@ -9,8 +9,9 @@ export const DEFAULT_REPO = 'Watanabe-Masao/weather-note-cf';
 export const MAIN_NAMES = ['メイン', 'main'];
 export const isMain = (as: string) => MAIN_NAMES.includes(as.trim());
 
-/** 状態。review（レビュー待ち）は PR が開いているときに自動で付く（手でも付けられる） */
-export const STATES: Record<string, string> = { done: '済み', doing: '進行中', review: 'レビュー待ち', plan: '予定', wait: '待ち', judge: '判断待ち', hold: '中断', date: '決まった日', stop: '中止' };
+/** 状態。review（レビュー待ち）は PR が開いているときに自動で付く（手でも付けられる）。
+ *  impl（実装済み）は、済みに検証・受入・目的達成が要る項目（need）の closes の PR がマージされたときに自動で付く（rel-3、12/4 Q141 の A） */
+export const STATES: Record<string, string> = { done: '済み', impl: '実装済み', doing: '進行中', review: 'レビュー待ち', plan: '予定', wait: '待ち', judge: '判断待ち', hold: '中断', date: '決まった日', stop: '中止' };
 /** 差し込み（まだどのプロジェクトにも入れていないもの）を入れるプロジェクト */
 export const INBOX = 'inbox';
 
@@ -25,8 +26,21 @@ export const KINDS: Record<string, string> = { feat: '機能', fix: '不具合',
 /** 待っている相手の種類 */
 export const WAITS: Record<string, string> = { human: '人の判断', device: '実機での確認', data: 'データ（貼り付け・たまるのを待つ）', date: '決まった日', work: 'ほかの作業' };
 
-/** 条件：[文, 状態, 済ませた PR など（任意。"#103・#107" の形。何で済んだかをたどるため）] */
-export type Goal = [string, 'done' | 'doing' | 'todo', string?];
+/** 完了の種類（rel-3）：済みに何が要るか。impl＝実装（closes の PR のマージで済み）／verify＝検証（動かして確かめた証拠）／
+ *  accept＝受入（渡辺さんが受け入れた証拠）／goal＝目的達成（目的が果たせた証拠）。PR のマージで言えるのは実装までで、ほかは証拠を書いて済みにする */
+export const NEEDS: Record<string, string> = { impl: '実装', verify: '検証', accept: '受入', goal: '目的達成' };
+/** 証拠が PR の番号だけか（受入・目的達成は、PR のマージだけでは済みにしない） */
+export const prOnly = (t: string | undefined) => !String(t ?? '').replace(/#\d{1,5}/g, '').replace(/[\s・、,，.。()（）]/g, '').length;
+/** 済みにしてよいか：need と証拠から。だめなら理由（よければ null） */
+export function proofProblem(need: string | undefined, proof: string | undefined, what: string): string | null {
+  if (!need || need === 'impl') return null;
+  if (!String(proof ?? '').trim()) return `${what}は済みに${NEEDS[need]}の証拠が要ります（何で確かめたか・誰が・いつ）`;
+  if ((need === 'accept' || need === 'goal') && prOnly(proof)) return `${what}は${NEEDS[need]}が要るので、PR のマージだけでは済みにできません（${NEEDS[need]}の証拠を書く）`;
+  return null;
+}
+
+/** 条件：[文, 状態, 済ませた PR・証拠（任意。"#103・#107" の形。何で済んだかをたどるため）, 完了の種類（任意。NEEDS。無ければ実装）] */
+export type Goal = [string, 'done' | 'doing' | 'todo', string?, string?];
 export type Project = { id: string; ord: number; name: string; issue?: string; goals: Goal[];
   /** このプロジェクトの前に済ませるプロジェクト（工程の流れで同じ系統にまとめる）。項目どうしのつながり（deps）がプロジェクトをまたぐときも同じ系統になる */
   after?: string[];
@@ -40,6 +54,10 @@ export type Item = {
   kind?: string; owner?: string; from?: string; to?: string; mile?: string; pr?: string[]; ref?: string;
   wait?: [string, string]; deps?: string[]; prem?: Prem[]; fin?: string; qa?: [string, string][];
   ball?: string; ask?: string; due?: string; later?: boolean; note?: string; closes?: number[];
+  /** 済みに要るもの（NEEDS。無ければ実装＝closes のマージで済み） */
+  need?: string;
+  /** 済みにした証拠（検証・受入・目的達成のとき必須） */
+  proof?: string;
   /** 差し込みの全文（題に収まらない長い話。題は1行目を短くしたもの） */
   body?: string;
   /** 優先度（人かメインが評価したもの）。無ければ「未評価」で、推測で埋めない */
@@ -51,9 +69,9 @@ export type Item = {
 export type GhItem = { n: number; pr: boolean; state: string; draft: boolean; merged_at: string | null; created_at: string | null; closed_at: string | null; title: string; tasks: [boolean, string][] };
 export type Eff = { s: string; why?: string; pr?: string[] };
 
-export const ITEM_FIELDS = ['t', 's', 'kind', 'owner', 'from', 'to', 'mile', 'pr', 'ref', 'wait', 'deps', 'prem', 'fin', 'qa', 'ball', 'ask', 'due', 'later', 'note', 'body', 'closes', 'paused', 'project', 'ord', 'prio'] as const;
+export const ITEM_FIELDS = ['t', 's', 'kind', 'owner', 'from', 'to', 'mile', 'pr', 'ref', 'wait', 'deps', 'prem', 'fin', 'qa', 'ball', 'ask', 'due', 'later', 'note', 'body', 'closes', 'paused', 'project', 'ord', 'prio', 'need', 'proof'] as const;
 /** ほかのスレッドが書いてよい欄（自分の状態・待っている相手・メモ・渡辺さんへのお願い） */
-export const THREAD_FIELDS = ['s', 'note', 'wait', 'ask'];
+export const THREAD_FIELDS = ['s', 'note', 'wait', 'ask', 'proof'];
 
 export const numsOf = (t: string | undefined) => [...new Set([...String(t ?? '').matchAll(/(?<![\w/])#(\d{1,5})\b/g)].map(m => Number(m[1])))];
 
@@ -83,7 +101,7 @@ export async function ghMap(env: Env, repo: string, nums: number[]): Promise<Map
 /**
  * GitHub から決まる状態（手で書いた状態の上に重ねる。手の状態は書き換えない）：
  * - 済み・中止はそのまま。
- * - closes（これで済む PR）がすべてマージ済みなら「済み」。
+ * - closes（これで済む PR）がすべてマージ済みなら「済み」。ただし済みに検証・受入・目的達成が要る（need）なら「実装済み」で止める（rel-3）。
  * - ref の PR が1つでも開いていれば「レビュー待ち」。
  */
 export function effective(it: Item, G: Map<number, GhItem>): Eff {
@@ -91,7 +109,10 @@ export function effective(it: Item, G: Map<number, GhItem>): Eff {
   const prs = numsOf(it.ref).map(n => G.get(n)).filter((g): g is GhItem => !!g && g.pr);
   if (it.closes?.length) {
     const cs = it.closes.map(n => G.get(n));
-    if (cs.every(g => g && g.merged_at)) return { s: 'done', why: `#${it.closes.join('・#')} がマージされた` };
+    if (cs.every(g => g && g.merged_at)) {
+      if (it.need && it.need !== 'impl') return it.s === 'impl' ? { s: 'impl' } : { s: 'impl', why: `#${it.closes.join('・#')} がマージされた（実装済み。済みには${NEEDS[it.need]}の証拠が要る）` };
+      return { s: 'done', why: `#${it.closes.join('・#')} がマージされた` };
+    }
   }
   // 下書きの PR は数えない（調査の PR のように、ずっと下書きで開いているものがある。12/1）
   const open = prs.filter(g => g.state === 'open' && !g.draft);
@@ -144,9 +165,13 @@ export const blockerText = (b: Blocker) => b.kind === 'dep_stop' ? `前工程 [$
  *  who：me＝渡辺さん／ai＝スレッド（メインほか）／date＝日付が来る／data＝データがたまる・届く。s は GitHub を重ねた状態（eff） */
 export type Actor = { who: 'me' | 'ai' | 'date' | 'data'; label: string; how: string };
 const mdj = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
-export function actorOf(x: { s: string; wait?: [string, string]; ball?: string; mile?: string; owner?: string }): Actor {
+export function actorOf(x: { s: string; wait?: [string, string]; ball?: string; mile?: string; owner?: string; need?: string }): Actor {
   const w = x.wait ?? [] as unknown as [string, string];
   if (x.s === 'judge' || w[0] === 'human') return { who: 'me', label: '渡辺さん', how: '決める' };
+  // 実装済み：受入・目的達成は渡辺さんが確かめる。検証（と種類なし）は担当が確かめて証拠を書く
+  if (x.s === 'impl') return x.need === 'accept' ? { who: 'me', label: '渡辺さん', how: '受け入れるか確かめる' }
+    : x.need === 'goal' ? { who: 'me', label: '渡辺さん', how: '目的が果たせたか確かめる' }
+    : { who: 'ai', label: x.owner || 'メイン', how: '検証して証拠を書く' };
   if (w[0] === 'device') return { who: 'me', label: '渡辺さん', how: '実機で確かめる' };
   if (x.ball && !['done', 'stop'].includes(x.s)) return { who: 'me', label: '渡辺さん', how: x.ball === 'date' ? '日付が来たら動く' : x.ball === 'after' ? 'ほかの作業のあとで動く' : '動く' };
   if (w[0] === 'data') return { who: 'data', label: w[1] || 'データ', how: 'データがたまる・届く' };
@@ -164,7 +189,7 @@ export function projectState(p: Project, items: { project: string; eff: string }
   if (p.goals.every(g => g[1] === 'done')) return 'done';
   if (p.pin === 'stop') return 'stop';
   if (its.some(x => x.eff === 'judge')) return 'judge';
-  const live = its.some(x => ['doing', 'review'].includes(x.eff)) || p.goals.some(g => g[1] === 'doing');
+  const live = its.some(x => ['doing', 'review', 'impl'].includes(x.eff)) || p.goals.some(g => g[1] === 'doing');
   if (!live && its.some(x => x.eff === 'hold')) return 'stop';
   if (live || its.some(x => ['wait', 'date'].includes(x.eff))) return 'doing';
   return 'todo';
@@ -221,7 +246,7 @@ export async function planView(env: Env, repo: string, opts: { sync?: boolean } 
   for (const x of p.items) { numsOf(x.ref).forEach(n => nums.add(n)); numsOf(x.wait?.[1]).forEach(n => nums.add(n)); (x.closes ?? []).forEach(n => nums.add(n)); }
   const G = await ghMap(env, repo, [...nums]);
   const qaAuto = await Promise.all(p.items.map(x => autoQa(env, repo, x, p.qa, G)));
-  const items = p.items.map((x, i) => { const e = effective(x, G); const qa = (x.qa ?? []).map(([id, r]) => [id, qaAuto[i][id]?.r ?? r] as [string, string]); return { ...x, qa: x.qa ? qa : undefined, qaWhy: qaAuto[i], eff: e.s, why: e.why, pr: prDates(x, G), merged: ['done', 'stop'].includes(e.s) ? [] : mergedSince(x, G) }; });
+  const items = p.items.map((x, i) => { const e = effective(x, G); const qa = (x.qa ?? []).map(([id, r]) => [id, qaAuto[i][id]?.r ?? r] as [string, string]); return { ...x, qa: x.qa ? qa : undefined, qaWhy: qaAuto[i], eff: e.s, why: e.why, pr: prDates(x, G), merged: ['done', 'stop', 'impl'].includes(e.s) ? [] : mergedSince(x, G) }; });
   const today = jstToday();
   const d = derive(p.projects, items, today);
   const projects = d.projects;
@@ -287,6 +312,8 @@ export function checkItem(it: Partial<Item>) {
   if (it.wait && (!Array.isArray(it.wait) || !WAITS[it.wait[0]])) throw new Error(`wait は [種類, 相手]。種類は ${Object.keys(WAITS).join('・')}`);
   for (const k of ['from', 'to', 'mile', 'due'] as const) if (it[k] && !/^\d{4}-\d{2}-\d{2}$/.test(String(it[k]))) throw new Error(`${k} は YYYY-MM-DD`);
   if (it.prio && !PRIOS[it.prio]) throw new Error(`prio は ${Object.keys(PRIOS).join('・')}（評価していなければ書かない）`);
+  if (it.need && !NEEDS[it.need]) throw new Error(`need（済みに要るもの）は ${Object.keys(NEEDS).join('・')}`);
+  if (it.s === 'done') { const why = proofProblem(it.need, it.proof, `[${it.id ?? ''}]`); if (why) throw new Error(why + '。proof に書いてから済みにする'); }
 }
 export const PRIOS: Record<string, string> = { high: '高', mid: '中', low: '低' };
 
@@ -448,8 +475,9 @@ export async function setProject(env: Env, repo: string, as: string, id: string,
   const cur = r ? { ...JSON.parse(r.data), ord: r.ord } : null;
   const next = { ...(cur ?? { name: '', goals: [] }), ...patch } as Record<string, unknown>;
   if (!next.name) throw new Error('name（プロジェクトの名前）が要ります');
-  const goalOk = (g: unknown) => Array.isArray(g) && typeof g[0] === 'string' && ['done', 'doing', 'todo'].includes(String(g[1])) && (g[2] == null || typeof g[2] === 'string') && g.length <= 3;
-  if (!Array.isArray(next.goals) || !(next.goals as unknown[]).every(goalOk)) throw new Error('goals は [[文, done|doing|todo, 済ませた PR?（"#103・#107"）], …]');
+  const goalOk = (g: unknown) => Array.isArray(g) && typeof g[0] === 'string' && ['done', 'doing', 'todo'].includes(String(g[1])) && (g[2] == null || typeof g[2] === 'string') && (g[3] == null || !!NEEDS[String(g[3])]) && g.length <= 4;
+  if (!Array.isArray(next.goals) || !(next.goals as unknown[]).every(goalOk)) throw new Error(`goals は [[文, done|doing|todo, 済ませた PR・証拠?（"#103・#107"）, 完了の種類?（${Object.keys(NEEDS).join('|')}）], …]`);
+  checkGoals(next.goals as Goal[], '完了条件');
   if (next.entry != null) {
     if (!Array.isArray(next.entry) || !(next.entry as unknown[]).every(goalOk)) throw new Error('entry（着手条件）は goals と同じ形 [[文, done|doing|todo, 済ませた PR?], …]');
     if (!(next.entry as unknown[]).length) next.entry = undefined;
@@ -489,6 +517,7 @@ export async function importPlan(env: Env, repo: string, as: string, body: { pro
   const before = await loadPlan(env, repo);
   const all = body.projects.flatMap(p => p.items.map(i => ({ ...i, project: p.id })));
   for (const i of all) checkItem(i);
+  for (const p of body.projects) checkGoals(p.goals ?? [], `${p.id} の完了条件`);
   const ids = new Set<string>();
   for (const i of all) { if (!i.id) throw new Error(`id の無い項目があります：${i.t}`); if (ids.has(i.id)) throw new Error(`id が重なっています：${i.id}`); ids.add(i.id); }
   for (const i of all) for (const d of i.deps ?? []) if (!ids.has(d)) throw new Error(`${i.id} の deps に無い項目：${d}`);
@@ -821,4 +850,9 @@ export async function autoQa(env: Env, repo: string, it: Item, qaDefs: Record<st
   if (!r) return out;
   for (const [id] of want) out[id] = { r, why: bad ? `#${bad.n} の CI：${bad.detail}` : `${rs.map(x => '#' + x.n).join('・')} の CI：${rs.map(x => x.detail).join('、')}` };
   return out;
+}
+
+/** 完了条件：済みにした条件が、種類（4つ目）に見合う証拠（3つ目）を持っているか（rel-3） */
+export function checkGoals(goals: Goal[], label: string) {
+  for (const g of goals) if (g[1] === 'done') { const why = proofProblem(g[3], g[2], `${label}「${g[0]}」`); if (why) throw new Error(why); }
 }

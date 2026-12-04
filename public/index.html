@@ -355,6 +355,8 @@ input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);
 .hd.now b,.hd.now small{color:var(--accent)}
 .gr.hot .lbl{background:var(--judge-soft)}
 .st-done{color:var(--mute)}.st-doing{color:var(--doing)}.st-judge{color:var(--judge)}.st-wait,.st-hold{color:var(--wait)}.st-review{color:var(--review)}
+/* 実装済み（rel-3）：PR はマージされたが、済みには検証・受入・目的達成の証拠が要る。済みの地に進行中の字で「あと一歩」 */
+.p-impl{background:var(--done-soft);color:var(--doing);box-shadow:inset 0 0 0 1px var(--doing)}.st-impl{color:var(--doing)}.a-impl{background:var(--doing)}.bar.impl{background:var(--done-soft);border:1.5px dashed var(--doing)}
 .gproj{color:var(--accent);background:var(--soft)}
 .dot{background:var(--review)}.dia{background:var(--doing)}.dia.judge{background:var(--judge)}.dia.date{background:var(--ink)}
 .flag{color:var(--judge)}
@@ -681,7 +683,9 @@ function issBox(nums) {
 }
 const md = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
 const dnum = (d) => Math.round((new Date(d + "T00:00:00") - new Date("2026-01-01T00:00:00")) / 864e5);
-const S = { done: ["済み", "p-done"], doing: ["進行中", "p-doing"], review: ["レビュー待ち", "p-review"], plan: ["予定", "p-plan"], wait: ["待ち", "p-wait"], judge: ["判断待ち", "p-judge"], hold: ["中断", "p-wait"], date: ["決まった日", "p-date"], stop: ["中止", "p-plan"] };
+const S = { done: ["済み", "p-done"], impl: ["実装済み", "p-impl"], doing: ["進行中", "p-doing"], review: ["レビュー待ち", "p-review"], plan: ["予定", "p-plan"], wait: ["待ち", "p-wait"], judge: ["判断待ち", "p-judge"], hold: ["中断", "p-wait"], date: ["決まった日", "p-date"], stop: ["中止", "p-plan"] };
+/** 済みに要るもの（rel-3） */
+const NEED = { impl: "実装", verify: "検証", accept: "受入", goal: "目的達成" };
 const W = { human: "人の判断", device: "実機での確認", data: "データ（貼り付け・たまるのを待つ）", date: "決まった日", work: "ほかの作業" };
 const kd = (x) => x.kind && KINDS[x.kind] ? `<span class="kd">${KINDS[x.kind]}</span>` : "";
 const qaOf = (x) => x.qa || [];
@@ -1258,6 +1262,8 @@ function model(v) {
  reqs.filter((r) => r.st !== "done" && byId[r.c.item]).forEach((r) => acts.push(r.st === "wait" ? { kind: r.c.picked_at ? "reply" : "new", repo, thread: tOf(r.c.item), item: r.c.item, title: r.c.text, who: "メイン", mine: false, at: r.c.at, when: r.c.picked_at ? `メインが読んだ ${ago(r.c.picked_at)}` : "書いた " + ago(r.c.at), req: r.c.id } : { kind: "check", repo, thread: tOf(r.c.item), item: r.c.item, req: r.c.id, title: r.c.text, who: "渡辺さん", mine: true, at: r.c.at, when: "返事あり" }));
  // 着手に必要な判断：始める日が来た予定が、渡辺さんにしか外せない理由で止まっている（サーバーの actor・blockers のまま）
  items.filter((x) => x.project !== "inbox" && x.s === "plan" && x.actor && x.actor.who === "me" && (x.blockers || []).length).forEach((x) => { const b = x.blockers.find((y) => y.next && y.next.who === "me") || x.blockers[0]; acts.push({ kind: "decide", repo, thread: tOf(x.id), item: x.id, due: x.due || null, title: x.t, who: "渡辺さん", mine: true, at: x.from || x.mile || "", when: `${b.why}・${b.next.how}` }); });
+ // 実装済み（rel-3）：受入・目的達成は渡辺さんの番（サーバーの actor のまま）。検証は担当が進める
+ items.filter((x) => x.project !== "inbox" && x.s === "impl" && !x.wait && actorOf(x).who === "me").forEach((x) => acts.push({ kind: "accept", repo, thread: tOf(x.id), item: x.id, title: x.t, who: "渡辺さん", mine: true, at: (x.pr && x.pr[1]) || x.from || "", when: actorOf(x).how }));
  items.filter((x) => x.project !== "inbox" && x.s === "judge").forEach((x) => acts.push({ kind: "judge", repo, thread: tOf(x.id), item: x.id, due: x.due || null, title: x.t, who: x.owner || "", mine: x.owner === "渡辺さん" || !!x.ball || (x.wait && x.wait[0] === "human"), at: x.mile || x.due || x.from || "", when: x.mile ? md(x.mile) : x.due ? "期限 " + md(x.due) : whenOf(x) }));
  // 待っている相手（工程の状態）：渡辺さん・端末なら「あなたの番」、ほかの作業・日付・データなら「待っていれば進む」
  (v.proposals || []).filter((p) => ["approved", "stale", "failed"].includes(p.state)).forEach((p) => { const q = (v.questions || []).find((y) => y.id === p.id); if (!q) return; const it = owner(q); acts.push({ kind: "prop", repo, thread: it ? tOf(it) : threads[0], item: it, qid: q.id, title: q.q.replace(/^\[[^\]]*\]\s*/, ""), who: "メイン", mine: false, at: q.answered_at || q.at, when: { approved: "承認済み・反映待ち", stale: "再提示が必要", failed: "反映に失敗" }[p.state] }); });
@@ -1265,7 +1271,7 @@ function model(v) {
  items.filter((x) => x.project !== "inbox" && x.ball && !isDone(x) && x.s !== "judge").forEach((x) => acts.push({ kind: "ball", repo, thread: tOf(x.id), item: x.id, ballKind: x.ball, due: x.due || null, title: x.ask || x.t, who: "渡辺さん", mine: true, at: x.due || x.mile || x.from || "", when: [BALL[x.ball], x.due ? "期限 " + md(x.due) : ""].filter(Boolean).join("・") }));
  return { repo, v, threads, acts, byId };
 }
-const AK = { decide: ["着手の判断", "t-q"], prop: ["工程の変更", "t-reply"], q: ["判断待ち", "t-q"], appr: ["承認待ち", "t-appr"], new: ["保存済み・メイン未確認", "t-new"], reply: ["メインが確認・返事待ち", "t-reply"], check: ["返事あり・要確認", "t-check"], mewait: ["確認待ち（工程）", "t-ball"], wait: ["待ち（工程）", "t-done"], judge: ["判断待ち（工程）", "t-judge"], ball: ["渡辺さんの番（工程）", "t-ball"] };
+const AK = { accept: ["受入の確認", "t-appr"], decide: ["着手の判断", "t-q"], prop: ["工程の変更", "t-reply"], q: ["判断待ち", "t-q"], appr: ["承認待ち", "t-appr"], new: ["保存済み・メイン未確認", "t-new"], reply: ["メインが確認・返事待ち", "t-reply"], check: ["返事あり・要確認", "t-check"], mewait: ["確認待ち（工程）", "t-ball"], wait: ["待ち（工程）", "t-done"], judge: ["判断待ち（工程）", "t-judge"], ball: ["渡辺さんの番（工程）", "t-ball"] };
 const tags = (t) => [t.open ? `<span class="tg t-q">未回答 ${t.open}</span>` : "", t.check && t.check.length ? `<span class="tg t-check">要確認 ${t.check.length}</span>` : "", t.waiting.length ? `<span class="tg t-reply">返事待ち ${t.waiting.length}</span>` : "", t.judge.length ? `<span class="tg t-judge">判断待ち ${t.judge.length}</span>` : "", t.ball.length ? `<span class="tg t-ball">渡辺さんの番 ${t.ball.length}</span>` : ""].join("");
 // メインに送る一言（項目 ID と依頼の番号つき）。iPhone でコピーして、メインのスレッドに貼る
 const copyLine = (repo, item, ids) => `【idea-flow】${short(repo)} の [${item}] に依頼 ${ids.join("・")} を書きました。today を読んで返事をお願いします。`;
@@ -1348,7 +1354,7 @@ function renderRepo(box, M) {
  box.querySelectorAll("[data-room]").forEach((b) => b.onclick = () => openRoom(b.dataset.room));
  box.querySelectorAll("a.gl").forEach((a) => a.onclick = (e) => e.stopPropagation());
 }
-const FL = { t: "題", s: "状態", from: "始め", to: "終わり", mile: "決まった日", due: "期限", wait: "待っている相手", ask: "お願い", ball: "渡辺さんの番", note: "メモ", fin: "終わりの目印", deps: "つながり", prem: "前提", ref: "関係する番号", closes: "終わらせる PR", owner: "担当", kind: "種類", qa: "品質確認", project: "プロジェクト", paused: "中断", later: "時期", pr: "PR の日" };
+const FL = { t: "題", s: "状態", from: "始め", to: "終わり", mile: "決まった日", due: "期限", wait: "待っている相手", ask: "お願い", ball: "渡辺さんの番", note: "メモ", fin: "終わりの目印", deps: "つながり", prem: "前提", ref: "関係する番号", closes: "終わらせる PR", need: "済みに要るもの", proof: "証拠", owner: "担当", kind: "種類", qa: "品質確認", project: "プロジェクト", paused: "中断", later: "時期", pr: "PR の日" };
 function logLine(L) {
  let b = null, a = null; try { b = L.before ? JSON.parse(L.before) : null; a = L.after ? JSON.parse(L.after) : null; } catch {}
  let t = "", extra = "";
@@ -1530,12 +1536,14 @@ const stale = ALL.filter((x) => x.s !== "done" && (x.prem || []).some((p) => p.m
 const asked = ALL.filter((x) => x.s !== "done" && (x.prem || []).some((p) => p.moved && p.asked));
 const doing = ALL.filter((x) => x.s === "doing");
 const review = ALL.filter((x) => x.s === "review");
+const impl = ALL.filter((x) => x.s === "impl");
 const merged = ALL.filter((x) => (x.merged || []).length);
 const held = ALL.filter((x) => x.s === "hold");
 document.getElementById("kpis").innerHTML = [
  ["", doing.length, "進行中", "time"],
  ["judge", judge.length, "渡辺さんの判断待ち", "stop"],
  ["", review.length, "レビュー待ち（PR が開いている）", "time"],
+ ["", impl.length, "実装済み（済みには証拠が要る）", "time"],
  ["wait", stopped.length, "止まっている所（全部）", "stop"],
  ["stale", stale.length, "前提が動いた（確かめ直し）", "stop"],
  ["stale", merged.length, "PR がマージされたのに動いていない", "stop"],
@@ -1825,6 +1833,7 @@ function open(id) {
  ${x.body ? `<div class="box"><h4>全文</h4><div class="body">${linkify(x.body)}</div></div>` : ""}
  ${x.note ? `<div class="box"><h4>メモ</h4>${x.note}</div>` : ""}
  ${x.fin ? `<div class="box"><h4>この項目の終わりの目印</h4>${x.fin}</div>` : ""}
+ ${x.need && x.need !== "impl" ? `<div class="box"><h4>済みに要るもの：${NEED[x.need] || x.need}</h4>${x.proof ? `証拠：${esc(x.proof)}` : x.s === "impl" ? "PR はマージされた（実装済み）。確かめた証拠を書くと済みにできる" : "PR のマージだけでは済みにならない（実装済みまで）"}</div>` : ""}
  ${condBox(x.proj)}
  <div class="box"><h4>トーク</h4><button class="btn" data-talk="${x.id}">スレッドを開く${csOf(x.id).length ? `（書き込み ${csOf(x.id).length}）` : ""}</button></div>
  ${x.prem ? `<div class="box prem"><h4>前提</h4><ul>${x.prem.map((p) => `<li class="${p.moved ? "moved" : ""}">${p.t}${p.note ? `<br><span class="mute" style="font-size:13px">${p.note}</span>` : ""}</li>`).join("")}</ul></div>` : ""}
