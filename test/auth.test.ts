@@ -48,6 +48,14 @@ test('合言葉を役割つきで出す：メイン・作業スレッド・読�
   assert.equal((await call(env, read.token, 'read')).error, false);
   assert.match((await call(env, read.token, 'read', { repo: 'someone/else' })).text, /someone\/else に使えません/);
 
+  // あとから役割・リポジトリを変えられる（合言葉はそのまま、次の呼び出しから効く）
+  const rid = list.tokens.find((t: any) => t.label === '読むだけ').id;
+  const up = await api(env, 'POST', '/api/tokens/update', { id: rid, role: 'worker', repos: null });
+  assert.equal(up.status, 200); assert.equal(up.json.role, 'worker'); assert.equal(up.json.repos, null); assert.equal(up.json.updated_by, '渡辺さん（画面）');
+  assert.equal((await call(env, read.token, 'set', { as: '調査', id: 'ui-2', note: '作業に変えたので書ける' })).error, false);
+  assert.equal((await call(env, read.token, 'read', { repo: 'someone/else' })).text.includes('使えません'), false, 'すべてのリポジトリに');
+  assert.equal((await api(env, 'POST', '/api/tokens/update', { id: rid, role: 'admin' })).status, 400);
+  assert.equal((await api(env, 'POST', '/api/tokens/update', { id: rid })).status, 400, '変えるものが無い');
   // 取り消すと 404（入口ごと見えない）。共有の合言葉は今まで通りメイン（移行用）
   const id = list.tokens.find((t: any) => t.label === 'Claude 作業').id;
   assert.deepEqual((await api(env, 'POST', '/api/tokens/revoke', { id })).json, { revoked: id });

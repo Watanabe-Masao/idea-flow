@@ -47,8 +47,28 @@ export async function issueToken(env: Env, by: string, a: { label?: unknown; rol
 
 /** 出した合言葉の一覧（合言葉そのものは返さない。取り消しに使う短い印だけ） */
 export async function listTokens(env: Env) {
-  const rs = (await env.DB.prepare('SELECT hash, label, role, repos, created_at, created_by, revoked_at, last_used_at FROM agent_tokens ORDER BY created_at DESC').all<Record<string, string | null>>()).results;
-  return rs.map(r => ({ id: String(r.hash).slice(0, 12), label: r.label, role: r.role, repos: r.repos ? JSON.parse(r.repos) : null, created_at: r.created_at, created_by: r.created_by, revoked_at: r.revoked_at, last_used_at: r.last_used_at }));
+  const rs = (await env.DB.prepare('SELECT hash, label, role, repos, created_at, created_by, revoked_at, last_used_at, updated_at, updated_by FROM agent_tokens ORDER BY created_at DESC').all<Record<string, string | null>>()).results;
+  return rs.map(r => ({ id: String(r.hash).slice(0, 12), label: r.label, role: r.role, repos: r.repos ? JSON.parse(r.repos) : null, created_at: r.created_at, created_by: r.created_by, revoked_at: r.revoked_at, last_used_at: r.last_used_at, updated_at: r.updated_at, updated_by: r.updated_by }));
+}
+
+/** 役割・リポジトリを変える（合言葉はそのまま。コネクタの登録し直しは要らない。次の呼び出しから効く） */
+export async function updateToken(env: Env, by: string, id: string, a: { role?: unknown; repos?: unknown }) {
+  if (!/^[0-9a-f]{12}$/.test(id)) throw new Error('id は一覧の 12 桁');
+  const sets: string[] = [], vals: unknown[] = [];
+  if (a.role !== undefined) {
+    const role = String(a.role) as Role;
+    if (!ROLES[role]) throw new Error(`役割（role）は ${Object.keys(ROLES).join('・')}`);
+    sets.push('role = ?'); vals.push(role);
+  }
+  if (a.repos !== undefined) {
+    const repos = a.repos == null || (Array.isArray(a.repos) && !a.repos.length) ? null : a.repos;
+    if (repos && (!Array.isArray(repos) || repos.some(r => !/^[\w.-]+\/[\w.-]+$/.test(String(r))))) throw new Error('repos は owner/name の配列');
+    sets.push('repos = ?'); vals.push(repos ? JSON.stringify(repos) : null);
+  }
+  if (!sets.length) throw new Error('変えるもの（role か repos）がありません');
+  const r = await env.DB.prepare(`UPDATE agent_tokens SET ${sets.join(', ')}, updated_at = ?, updated_by = ? WHERE substr(hash, 1, 12) = ? AND revoked_at IS NULL`).bind(...vals as never[], nowIso(), by, id).run();
+  if (!r.meta.changes) throw new Error(`合言葉 ${id} はないか、取り消しています`);
+  return (await listTokens(env)).find(t => t.id === id)!;
 }
 
 /** 取り消す（行は消さずに印を付ける） */
