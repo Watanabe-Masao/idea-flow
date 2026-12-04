@@ -2,7 +2,7 @@
 // 工程を変える前に、変える中身（changes）を手元で重ねて「変える前と後」を同じ決め方（derive）で比べ、差を出す。
 // 渡辺さんは差を見て承認する（承認依頼の質問に change として持つ。新しい表は作らない）。反映はメインが承認のあとで。
 import type { Env } from './types.ts';
-import { addItem, answer, ask, removeProject, checkItem, derive, effective, ghMap, INBOX, isMain, ITEM_FIELDS, jstToday, loadPlan, log, logStmt, numsOf, setItem, setProject, PROJECT_STATES, type Item, type Project } from './plan.ts';
+import { addItem, answer, ask, removeProject, checkItem, checkGoals, NEEDS, derive, effective, ghMap, INBOX, isMain, ITEM_FIELDS, jstToday, loadPlan, log, logStmt, numsOf, setItem, setProject, PROJECT_STATES, type Item, type Project } from './plan.ts';
 import { nowIso } from './util.ts';
 
 export type Change =
@@ -16,14 +16,16 @@ const show = (v: unknown) => v == null ? '（無し）' : typeof v === 'string' 
 
 const MARK: Record<string, string> = { done: '✓', doing: '◐', todo: '○' };
 /** 完了条件・着手条件の差は、条件ごとに一行（人が読める形。JSON を並べない） */
-function goalDiff(name: string, label: string, a: [string, string, string?][], b: [string, string, string?][]) {
+function goalDiff(name: string, label: string, a: [string, string, string?, string?][], b: [string, string, string?, string?][]) {
   const out: string[] = [];
   const ref = (r?: string) => r ? `（${r}）` : '';
-  for (const [t, st, r] of b) {
+  for (const [t, st, r, nd] of b) {
     const o = a.find(g => g[0] === t);
     if (!o) out.push(`${name}：${label}を足す「${t}」${MARK[st] ?? st}${ref(r)}`);
     else if (o[1] !== st) out.push(`${name}：${label}「${t}」${MARK[o[1]] ?? o[1]} → ${MARK[st] ?? st}${ref(r)}`);
     else if ((o[2] ?? '') !== (r ?? '')) out.push(`${name}：${label}「${t}」の済ませたもの ${o[2] || '（無し）'} → ${r || '（無し）'}`);
+    const k0 = o?.[3] ?? 'impl', k1 = nd ?? 'impl';
+    if (o ? k0 !== k1 : k1 !== 'impl') out.push(`${name}：${label}「${t}」の完了の種類 ${o ? NEEDS[k0] ?? k0 : '—'} → ${NEEDS[k1] ?? k1}`);
   }
   for (const [t] of a) if (!b.some(g => g[0] === t)) out.push(`${name}：${label}を外す「${t}」`);
   return out.length ? out : [`${name}：${label}は変わらない`];
@@ -54,11 +56,12 @@ function overlay(projects: Project[], items: Item[], changes: Change[]) {
       if (!p) { p = { id: c.id, ord: ps.length, name: '', goals: [] }; ps.push(p); said.push(`プロジェクトを足す：${c.id}`); }
       for (const [k, v] of Object.entries(c.patch)) {
         const cur = (p as Record<string, unknown>)[k];
-        if ((k === 'goals' || k === 'entry') && (Array.isArray(v) || v === null)) said.push(...goalDiff(p.name || c.id, k === 'goals' ? '完了条件' : '着手条件', (cur ?? []) as [string, string, string?][], (v ?? []) as [string, string, string?][]));
+        if ((k === 'goals' || k === 'entry') && (Array.isArray(v) || v === null)) said.push(...goalDiff(p.name || c.id, k === 'goals' ? '完了条件' : '着手条件', (cur ?? []) as [string, string, string?, string?][], (v ?? []) as [string, string, string?, string?][]));
         else said.push(`プロジェクト ${p.name || c.id}：${k} ${show(cur)} → ${show(v)}`);
         if (v === null) delete (p as Record<string, unknown>)[k]; else (p as Record<string, unknown>)[k] = v;
       }
       if (!p.name) throw new Error('name（プロジェクトの名前）が要ります');
+      if (Array.isArray(p.goals)) checkGoals(p.goals, '完了条件');
     } else if (c.op === 'drop_project') {
       const i = ps.findIndex(q => q.id === c.id); if (i < 0) throw new Error(`プロジェクト ${c.id} はありません`);
       if (!c.why?.trim()) throw new Error('drop_project には why（渡辺さんがいつ決めたか）が要ります');

@@ -5,7 +5,7 @@ import { denied, resolveToken } from './auth.ts';
 import { applyProposal, impact, propose, proposalStates, type Change } from './propose.ts';
 import { addRef, branch, cardText, CARD_KINDS, createCompare, createDecision, createMap, getCard, listMaps, readCardRev, readMap, setStance, setState, STANCES, updateCard, VERDICTS, WORKS } from './research.ts';
 import { REPO_RE } from './gh.ts';
-import { addComment, addItem, blockerText, PRIOS, pinProject, checkCard, fit, markPicked, replyIds, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
+import { addComment, addItem, blockerText, NEEDS, PRIOS, pinProject, checkCard, fit, markPicked, replyIds, answer, ask, awaitingReply, type Comment, listComments, requestStates, DEFAULT_REPO, history, importPlan, interrupt, isMain, KINDS, listQuestions, MAIN_NAMES, markSeen, planView, resume, setItem, setMeta, setProject, STATES, syncGh, THREAD_FIELDS, WAITS } from './plan.ts';
 
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -26,9 +26,9 @@ const ACTIONS: Record<string, string> = {
   mine: '担当の項目（済み・中止を除く）。args: as（スレッドの名前。「渡辺さん」なら渡辺さんの番）, repo?',
   next: '着手候補：始められる（着手条件・先のプロジェクト・つながりが済んだ）予定の項目を、根拠つきで並べる。割り込み（過ぎた期限・3日以内の決まった日）→優先度（高・中・未評価・低）→同じ優先度の中は期限の近さ→済むと動く数→計画の順。args: repo?, project?\n優先度は set の prio（high|mid|low、メインだけ）。評価していないものは「未評価」のまま',
   today: '今日見るもの：判断待ち・レビュー待ち・期限が近い・前提が動いた。args: repo?',
-  set: `項目を書き換える。args: as, id, 書く欄（null で消す）, force?（着手条件を満たしていないのに進行中にするときの理由。メインだけ。履歴に残る）, memo?（メモ欄に書く。ほかの欄と一緒でもよい）, note?（履歴に残す理由。ほかの欄が無いときはメモ欄に書く）, repo?。メイン以外は ${THREAD_FIELDS.join('・')} だけ`,
+  set: `項目を書き換える。args: as, id, 書く欄（null で消す）, force?（着手条件を満たしていないのに進行中にするときの理由。メインだけ。履歴に残る）, memo?（メモ欄に書く。ほかの欄と一緒でもよい）, note?（履歴に残す理由。ほかの欄が無いときはメモ欄に書く）, repo?。メイン以外は ${THREAD_FIELDS.join('・')} だけ。need（済みに要るもの：impl 実装・verify 検証・accept 受入・goal 目的達成）が実装以外なら、closes のマージで「実装済み」まで。済みにするときは proof（証拠：何で・誰が・いつ確かめたか）も一緒に書く。受入・目的達成は PR の番号だけの証拠では断る`,
   add: '項目を足す（メインだけ）。args: as, project, item（t は必須。id を省くと「プロジェクト-番号」）, note?, repo?',
-  project: 'プロジェクトを足す・書き換える（メインだけ）。args: as, id, name?, issue?, goals?（[[文, done|doing|todo, 済ませた PR?（"#103・#107"。済みにするときは何で済んだかを書く）]]）, ord?, after?（このプロジェクトの前に済ませるプロジェクトの id の並び。工程の流れで同じ系統につながる。輪になると断る。[] で外す）, entry?（着手条件。goals と同じ形 [[文, done|todo]]。満たすまで項目を進行中にできない。[] で外す）, note?, repo?',
+  project: 'プロジェクトを足す・書き換える（メインだけ）。args: as, id, name?, issue?, goals?（[[文, done|doing|todo, 済ませた PR・証拠?（"#103・#107"。済みにするときは何で済んだかを書く）, 完了の種類?（impl|verify|accept|goal。無ければ実装。受入・目的達成は PR の番号だけでは済みにできない）]]）, ord?, after?（このプロジェクトの前に済ませるプロジェクトの id の並び。工程の流れで同じ系統につながる。輪になると断る。[] で外す）, entry?（着手条件。goals と同じ形 [[文, done|todo]]。満たすまで項目を進行中にできない。[] で外す）, note?, repo?',
   pin: 'プロジェクトのピン（渡辺さんが決めたときだけ。メインが代わりに書く）。args: as, id, pin（main＝主要：着手候補で、これとこれの前に済ませるものを先に。1つだけで、新しく付けると前の主要は外れる／stop＝今は意図的に止める：着手候補に出さず、進行中にするのを断る／null＝外す）, why?（理由）, repo?',
   impact: '影響評価（書かない）：工程を変える前に、変える中身を重ねて「変える前と後」を比べる（着手候補・止まり・プロジェクトの状態と系統・日付のぶつかり）。args: changes（[{op:"set", id, patch} | {op:"add", project, item} | {op:"project", id, patch} | {op:"drop_project", id, why（渡辺さんがいつ消すと決めたか）}]）, repo?',
   propose: '起案（メインだけ）：工程を変える提案を、影響評価をつけて渡辺さんへ承認依頼で出す。差し込みの振り分け・日付や順番の入れ替え・つながりや着手条件の変更など、進行中の工程に響く変更はこれを通す。args: as, t（何を変えるか一言）, changes（impact と同じ）, why?（なぜ変えるか）, item?（もとの差し込みなど）, repo?',
@@ -89,6 +89,8 @@ function detail(v: View, x: VItem) {
   out.push(`優先度：${x.prio ? PRIOS[x.prio] : '未評価'}`);
   if (x.ref) out.push(`関係：${x.ref}`);
   if (x.closes?.length) out.push(`終わらせる PR：#${x.closes.join('・#')}`);
+  out.push(`済みに要るもの：${NEEDS[x.need ?? 'impl']}${!x.need || x.need === 'impl' ? '（closes の PR のマージで済み）' : '（PR のマージでは「実装済み」まで。証拠を proof に書いて済みにする）'}`);
+  if (x.proof) out.push(`証拠：${x.proof}`);
   if (x.pr) out.push(`PR：作った ${md(x.pr[0])}${x.pr[1] ? `・マージ ${md(x.pr[1])}` : ''}`);
   if (x.wait) out.push(`待っている相手：${WAITS[x.wait[0]]}（${x.wait[1]}）`);
   if (!['done', 'stop'].includes(x.eff)) out.push(`次に動く：${x.actor.label}（${x.actor.how}）`);
@@ -120,6 +122,7 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       return text([
         '項目の欄：t 題 / s 状態 / kind 種類 / owner 担当のスレッド / from・to 時期（YYYY-MM-DD）/ mile 決まった日 / due 期限 / ref 関係する #番号 / closes これで済む PR の番号の並び / wait [種類, 相手] / ask 渡辺さんへのお願い / ball 渡辺さんの番（now・any・date・after）/ deps 待っている項目の id の並び / prem 前提 [{t, moved?, asked?, note?}] / fin 終わりの目印 / qa [[品質項目, 合格|未確認|不合格]] / later 来年・未定 / note メモ（set では memo で書く）/ pr [作った日, マージした日]（書かなければ GitHub から）',
         `状態：${Object.entries(STATES).map(([k, v]) => `${k}=${v}`).join('・')}`,
+        `済みに要るもの need：${Object.entries(NEEDS).map(([k, v]) => `${k}=${v}`).join('・')}（無ければ実装。実装以外は closes のマージで「実装済み」まで。proof（証拠）を書いて済みにする。受入・目的達成は PR の番号だけでは断る）`,
         `種類：${Object.entries(KINDS).map(([k, v]) => `${k}=${v}`).join('・')}`,
         `待っている相手：${Object.entries(WAITS).map(([k, v]) => `${k}=${v}`).join('・')}`,
       ].join('\n'));
@@ -133,8 +136,8 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       for (const p of ps) {
         const its = v.items.filter(x => x.project === p.id);
         const open = its.filter(x => !['done', 'stop'].includes(x.eff));
-        const mark = (g: [string, string, string?]) => g[1] === 'done' ? '✓' : g[1] === 'doing' ? '◐' : '○';
-        out.push('', `■ ${p.pin === 'main' ? '📌主要 ' : p.pin === 'stop' ? '⏸止めている ' : ''}${p.name}（${p.id}）${p.issue ? `　${p.issue}` : ''}`, ...(p.entry ?? []).map(g => `  着手条件 ${mark(g)} ${g[0]}${g[2] ? `（${g[2]}）` : ''}`), ...p.goals.map(g => `  ${mark(g)} ${g[0]}${g[2] ? `（${g[2]}）` : ''}`));
+        const mark = (g: readonly [string, string, ...unknown[]]) => g[1] === 'done' ? '✓' : g[1] === 'doing' ? '◐' : '○';
+        out.push('', `■ ${p.pin === 'main' ? '📌主要 ' : p.pin === 'stop' ? '⏸止めている ' : ''}${p.name}（${p.id}）${p.issue ? `　${p.issue}` : ''}`, ...(p.entry ?? []).map(g => `  着手条件 ${mark(g)} ${g[0]}${g[2] ? `（${g[2]}）` : ''}`), ...p.goals.map(g => `  ${mark(g)} ${g[0]}${g[3] && g[3] !== 'impl' ? `［${NEEDS[g[3]]}］` : ''}${g[2] ? `（${g[2]}）` : ''}`));
         if (p.blockers.length && !p.done) out.push(`  ⛔ まだ始められない：${p.blockers.map(blockerText).join('、')}`);
         out.push(...(a.project ? its : open).map(line));
         if (!a.project && its.length > open.length) out.push(`  （済み・中止 ${its.length - open.length} 件は project を指定すると出る）`);
@@ -167,6 +170,8 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
         // 始める日が来たのに、渡辺さんにしか外せない理由（中止された前工程・止めるピン）で止まっている予定。理由と次の対応はサーバーの判定のまま
         ['着手に必要な判断（渡辺さん）', live.filter(x => x.eff === 'plan' && x.actor.who === 'me' && x.blockers.length)],
         ['レビュー待ち（PR が開いている）', live.filter(x => x.eff === 'review')],
+        // 実装済み（rel-3）：PR はマージされたが、済みには検証・受入・目的達成の証拠が要る
+        ['実装済み・済みには証拠が要る', live.filter(x => x.eff === 'impl')],
         ['3日以内に日付・期限', live.filter(x => soon(x.mile) || soon(x.due) || (x.to && soon(x.to) && x.eff !== 'plan'))],
         ['前提が動いた（確かめ直し）', live.filter(x => (x.prem ?? []).some(q => q.moved && !q.asked))],
         ['PR がマージされたのに、項目が動いていない（状態を見直す）', live.filter(x => x.merged?.length)],
