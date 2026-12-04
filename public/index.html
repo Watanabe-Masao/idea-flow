@@ -627,18 +627,20 @@ body.in-room #msg{bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 /* データは /api/plan から。状態（s）は GitHub の PR を重ねた値（eff）、手で書いた値は hand に残す */
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-let TOK = ""; try { TOK = localStorage.getItem("idea-flow-token") || ""; } catch {}
+// 画面のログイン（rel-2）：管理の合言葉はブラウザに置かない。入るときに一度だけ送り、あとは端末ごとのセッション（HttpOnly の cookie）
+let AUTHED = false;
 async function api(path) {
- const r = await fetch(path, { headers: { authorization: "Bearer " + TOK } });
+ const r = await fetch(path, { credentials: "same-origin" });
  if (r.headers.get("x-idea-flow-cache")) STALE = true;
- if (r.status === 401) { $("#gate").hidden = false; throw new Error("合言葉を入れてください"); }
+ if (r.status === 401) { AUTHED = false; $("#gate").hidden = false; throw new Error("合言葉を入れてください"); }
+ AUTHED = true;
  const b = await r.json(); if (!r.ok) throw new Error(b.error || r.status); return b;
 }
 // 書き込み（R01）：保存できなかった／保存結果が分からない／保存できたが表示の更新に失敗、を分ける
 class SaveUnknown extends Error {}
 async function post(path, body) {
  let r;
- try { r = await fetch(path + (path.includes("?") ? "&" : "?") + "repo=" + encodeURIComponent(REPO), { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + TOK }, body: JSON.stringify(body) }); }
+ try { r = await fetch(path + (path.includes("?") ? "&" : "?") + "repo=" + encodeURIComponent(REPO), { method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin", body: JSON.stringify(body) }); }
  catch { throw new SaveUnknown("保存結果を確認できません（通信が途切れました）。↻ で読み直し、書いたものが出ているかを見てから送り直してください"); }
  if (r.status === 401) { $("#gate").hidden = false; throw new Error("合言葉を入れてください（書いたものは入力欄に残っています）"); }
  let b = {}; try { b = await r.json(); } catch {}
@@ -651,7 +653,22 @@ async function refreshAfterSave(ok) {
  catch { const m = `${ok}。表示を更新できませんでした（↻ で読み直してください。送り直す必要はありません）`; $("#msg").textContent = m; return false; }
 }
 const INFLIGHT = new Set(); // 同じ書き込みの二重押しを止める
-$("#saveTok").onclick = () => { TOK = $("#tok").value.trim(); try { localStorage.setItem("idea-flow-token", TOK); } catch {} $("#gate").hidden = true; boot(); };
+async function login(token) {
+ const r = await fetch("/api/session", { method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ token }) });
+ return r.ok;
+}
+$("#saveTok").onclick = async () => {
+ const t = $("#tok").value.trim(); if (!t) return;
+ try { if (!(await login(t))) { $("#msg").textContent = "合言葉が違います"; return; } } catch { $("#msg").textContent = "入れませんでした（通信が途切れました）"; return; }
+ $("#tok").value = ""; $("#gate").hidden = true; $("#msg").textContent = ""; boot();
+};
+// 以前ブラウザに置いていた合言葉は、一度だけセッションに替えて消す
+async function migrateTok() {
+ let old = ""; try { old = localStorage.getItem("idea-flow-token") || ""; } catch {}
+ if (!old) return;
+ try { await login(old); } catch {}
+ try { localStorage.removeItem("idea-flow-token"); } catch {}
+}
 let TODAY, ISS, ISS_AT, GH, LAYERS, QA, P, ALL, KINDS = {};
 const ghUrl = (n) => `${GH}/${ISS[n] && ISS[n].pr ? "pull" : "issues"}/${n}`;
 // 文字の中の #番号 を GitHub への直接のリンクに（題が分かるものは title に）
@@ -1118,6 +1135,7 @@ function syncState(st) { const b = document.getElementById("sync"); if (!b) retu
 async function boot() {
  if (LOADING) return; LOADING = true; STALE = false; syncState("busy");
  try {
+  await migrateTok();
   const repos = await api("/api/repos");
   if (!REPO || !repos.includes(REPO)) REPO = repos[0] || "Watanabe-Masao/weather-note-cf";
   $("#repo").innerHTML = (repos.length ? repos : [REPO]).map((r) => `<option value="${esc(r)}"${r === REPO ? " selected" : ""}>${esc(r.split("/").pop())}</option>`).join("");
@@ -1168,7 +1186,7 @@ function markSeen(repo, k) {
  const t = MODELS[repo] && MODELS[repo].threads.find((y) => y.key === k);
  const upto = t && t.last ? t.last.at : ""; if (!upto || upto <= seenOf(repo, k)) return;
  SEEN[repo + "|" + k] = upto;
- fetch("/api/seen?repo=" + encodeURIComponent(repo), { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + TOK }, body: JSON.stringify({ thread: k, upto }) }).catch(() => {});
+ fetch("/api/seen?repo=" + encodeURIComponent(repo), { method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ thread: k, upto }) }).catch(() => {});
 }
 const unesc = (t) => String(t).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
 const WD = "日月火水木金土";
@@ -1371,7 +1389,7 @@ function openRoom(key, push = true, pick = null) {
 }
 function closeRoom() { ROOM = null; MODE = null; PICK = null; CLOSING = false; HOLDQ = null; $("#room").hidden = true; document.body.style.overflow = ""; document.body.classList.remove("in-room"); renderTalk(); }
 function rebuild(repo) { if (MODELS[repo]) MODELS[repo] = model(MODELS[repo].v); renderTalk(); }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && TOK && Object.keys(MODELS).length && !ROOM) boot(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && AUTHED && Object.keys(MODELS).length && !ROOM) boot(); });
 window.addEventListener("popstate", () => { if (!$("#sheet").hidden) $("#sheet").hidden = true; if (ROOM) closeRoom(); else if (TV === "repo") { TV = "home"; renderTalk(); requestAnimationFrame(() => window.scrollTo(0, SCROLLS.home || 0)); } });
 const itag = (id) => { const x = MODELS[REPO] && MODELS[REPO].byId[id]; return id && x ? `<button class="itag" data-item="${id}">${id}　${x.t}</button>` : ""; };
 function bubble(m, showTag) {
@@ -1754,6 +1772,14 @@ function qaList() {
  document.querySelectorAll("[data-qa]").forEach((b) => b.onclick = () => openQA(b.dataset.qa));
  const tk = document.createElement("div"); tk.className = "grp"; tk.id = "tokens"; document.getElementById("v-qa").appendChild(tk); tokens();
 }
+// 画面に入っている端末（rel-2 の 2 段目）：端末ごとに取り消せる。この端末から出る
+async function sessions() {
+ const el = document.getElementById("sesBox"); if (!el) return;
+ let d; try { d = await api("/api/sessions"); } catch { return; }
+ el.innerHTML = `<div class="box"><h4>画面に入っている端末 <span class="mute">${d.sessions.length}</span></h4><div class="list">${d.sessions.map((x) => `<div class="item"><div class="row"><span><b>${esc(x.label)}</b>${x.id === d.me ? ` <span class="pill p-doing">この端末</span>` : ""}</span>${x.id === d.me ? `<button class="link" id="sesOut">この端末から出る</button>` : `<button class="link" data-ses="${x.id}" aria-label="${esc(x.label)} を取り消す">取り消す</button>`}</div><small class="mute">入った ${esc(String(x.created_at).slice(0, 10))} ・ 期限 ${esc(String(x.expires_at).slice(0, 10))}${x.last_used_at ? ` ・ 最後に使った ${esc(String(x.last_used_at).slice(0, 16).replace("T", " "))} UTC` : ""}</small></div>`).join("")}</div></div>`;
+ const out = document.getElementById("sesOut"); if (out) out.onclick = async () => { if (!confirm("この端末から出ますか？もう一度入るには合言葉が要ります")) return; try { await fetch("/api/session/logout", { method: "POST", credentials: "same-origin" }); } catch {} AUTHED = false; location.reload(); };
+ el.querySelectorAll("[data-ses]").forEach((b) => b.onclick = async () => { if (!confirm("この端末を取り消しますか？その端末はもう一度合言葉が要ります")) return; try { await post("/api/sessions/revoke", { id: b.dataset.ses }); sessions(); $("#msg").textContent = "取り消しました"; } catch (e) { $("#msg").textContent = e.message; } });
+}
 // コネクタの合言葉（rel-2）：役割つきで出す・取り消す。出した合言葉は一度だけ見せる（あとから見られない）
 async function tokens(shown) {
  const el = document.getElementById("tokens"); if (!el) return;
@@ -1762,10 +1788,12 @@ async function tokens(shown) {
  el.innerHTML = `<h2>コネクタの合言葉</h2>
  <p class="mute" style="margin:0 0 8px">AI が名乗る名前（as）とは別に、どの合言葉で入ったかで、できることが決まる。メイン用・作業スレッド用（メインの名前では書けない）・読むだけ。${d.legacy ? "今の共有の合言葉はメインとして使える（移行が済んだら外す）。" : ""}</p>
  ${shown ? `<div class="box" role="status"><h4>出した合言葉（この画面を閉じると、もう見られません）</h4><p style="word-break:break-all;margin:4px 0"><code id="tkUrl">${esc(location.origin + "/mcp/" + shown.token)}</code></p><button id="tkCopy">コネクタの URL を写す</button></div>` : ""}
- <div class="list">${live.length ? live.map((t) => `<div class="item"><div class="row"><span><b>${esc(t.label)}</b> <span class="pill p-plan">${esc(d.roles[t.role] || t.role)}</span></span><button class="link" data-revoke="${t.id}" aria-label="${esc(t.label)} を取り消す">取り消す</button></div><small class="mute">${t.repos ? esc(t.repos.join("・")) : "すべてのリポジトリ"} ・ 出した ${esc(String(t.created_at).slice(0, 10))}${t.last_used_at ? ` ・ 最後に使った ${esc(String(t.last_used_at).slice(0, 16).replace("T", " "))} UTC` : " ・ まだ使っていない"}</small></div>`).join("") : `<p class="mute">まだ出していません</p>`}</div>
+ <div class="list" id="tkList">${live.length ? live.map((t) => `<div class="item"><div class="row"><span><b>${esc(t.label)}</b> <span class="pill p-plan">${esc(d.roles[t.role] || t.role)}</span></span><button class="link" data-revoke="${t.id}" aria-label="${esc(t.label)} を取り消す">取り消す</button></div><small class="mute">${t.repos ? esc(t.repos.join("・")) : "すべてのリポジトリ"} ・ 出した ${esc(String(t.created_at).slice(0, 10))}${t.last_used_at ? ` ・ 最後に使った ${esc(String(t.last_used_at).slice(0, 16).replace("T", " "))} UTC` : " ・ まだ使っていない"}</small></div>`).join("") : `<p class="mute">まだ出していません</p>`}</div>
+ <div id="sesBox"></div>
  <form id="tkForm" class="box"><h4>合言葉を出す</h4><label>名前 <input id="tkLabel" maxlength="60" placeholder="例：Claude 作業スレッド" required></label> <label>役割 <select id="tkRole">${Object.entries(d.roles).map(([k, v]) => `<option value="${k}"${k === "worker" ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></label> <label><input type="checkbox" id="tkRepo" checked> このリポジトリ（${esc(REPO)}）だけ</label> <button>出す</button></form>`;
  const cp = document.getElementById("tkCopy"); if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(document.getElementById("tkUrl").textContent); $("#msg").textContent = "写しました"; } catch { $("#msg").textContent = "写せませんでした。長押しで選んでください"; } };
  document.getElementById("tkForm").onsubmit = async (ev) => { ev.preventDefault(); try { const r = await post("/api/tokens", { label: $("#tkLabel").value, role: $("#tkRole").value, repos: $("#tkRepo").checked ? [REPO] : null }); tokens(r); } catch (e) { $("#msg").textContent = e.message; } };
+ sessions();
  el.querySelectorAll("[data-revoke]").forEach((b) => b.onclick = async () => { if (!confirm("この合言葉を取り消しますか？使っているコネクタは入れなくなります")) return; try { await post("/api/tokens/revoke", { id: b.dataset.revoke }); tokens(); $("#msg").textContent = "取り消しました"; } catch (e) { $("#msg").textContent = e.message; } });
 }
 

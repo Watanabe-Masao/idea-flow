@@ -1,6 +1,6 @@
 // 画面の API。合言葉（ADMIN_TOKEN）が要る。書くのは基本コネクタから、画面からは差し込みと答えだけ。
 import type { Env } from './types.ts';
-import { issueToken, listTokens, revokeToken, ROLES } from './auth.ts';
+import { issueToken, listSessions, listTokens, login, logout, revokeSession, revokeToken, ROLES, sessionOf } from './auth.ts';
 import { errorJson, json, safeEqual } from './util.ts';
 import { addComment, answer, AnswerConflict, Blocked, pinProject, TooLong, closeThread, confirmRequest, DEFAULT_REPO, history, holdQuestion, interrupt, listTalkSeen, markTalkSeen, planView, reopenThread, syncGh } from './plan.ts';
 import { proposalStates } from './propose.ts';
@@ -15,12 +15,22 @@ const isAdmin = (req: Request, env: Env) => {
 export async function handleApi(req: Request, env0: Env): Promise<Response> {
   const url = new URL(req.url);
   const p = url.pathname;
-  if (!isAdmin(req, env0)) return errorJson('合言葉が必要です', 401);
-  const env: Env = { ...env0, AUTH: { label: '画面（管理の合言葉）', role: 'main', repos: null } };
+  // 入る・出る（管理の合言葉は入るときに一度だけ送る。あとは端末ごとのセッションの cookie）
+  if (req.method === 'POST' && p === '/api/session') {
+    const b = await req.json().catch(() => ({})) as { token?: unknown };
+    const c = await login(env0, req, String(b.token ?? ''));
+    return c ? new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json', 'set-cookie': c } }) : errorJson('合言葉が違います', 401);
+  }
+  if (req.method === 'POST' && p === '/api/session/logout') return new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json', 'set-cookie': await logout(env0, req) } });
+  const ses = isAdmin(req, env0) ? null : await sessionOf(env0, req);
+  if (!ses && !isAdmin(req, env0)) return errorJson('合言葉が必要です', 401);
+  const env: Env = { ...env0, AUTH: { label: ses ? `画面（${ses.label}）` : '画面（管理の合言葉）', role: 'main', repos: null } };
   const repo = url.searchParams.get('repo') || DEFAULT_REPO;
   if (!REPO_RE.test(repo)) return errorJson('repo は owner/name', 400);
   try {
     // コネクタの合言葉（rel-2）：役割つきで出す・一覧・取り消す。出したときだけ合言葉そのものを返す
+    if (req.method === 'GET' && p === '/api/sessions') return json({ sessions: await listSessions(env), me: ses?.id ?? null });
+    if (req.method === 'POST' && p === '/api/sessions/revoke') { try { return json(await revokeSession(env, String(((await req.json().catch(() => ({}))) as { id?: unknown }).id ?? ''))); } catch (e) { return errorJson((e as Error).message, 400); } }
     if (req.method === 'GET' && p === '/api/tokens') return json({ tokens: await listTokens(env), roles: ROLES, legacy: !!env.MCP_TOKEN });
     if (req.method === 'POST' && p === '/api/tokens') { try { return json(await issueToken(env, '渡辺さん（画面）', await req.json().catch(() => ({})) as never)); } catch (e) { return errorJson((e as Error).message, 400); } }
     if (req.method === 'POST' && p === '/api/tokens/revoke') { try { return json(await revokeToken(env, String(((await req.json().catch(() => ({}))) as { id?: unknown }).id ?? ''))); } catch (e) { return errorJson((e as Error).message, 400); } }
