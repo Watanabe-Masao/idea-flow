@@ -1,6 +1,6 @@
 // 画面の API。合言葉（ADMIN_TOKEN）が要る。書くのは基本コネクタから、画面からは差し込みと答えだけ。
 import type { Env } from './types.ts';
-import { issueToken, listSessions, listTokens, login, logout, revokeSession, revokeToken, ROLES, sessionOf } from './auth.ts';
+import { issueToken, listSessions, listTokens, login, logout, revokeSession, revokeToken, ROLES, sessionOf, updateToken } from './auth.ts';
 import { errorJson, json, safeEqual } from './util.ts';
 import { addComment, answer, AnswerConflict, Blocked, pinProject, TooLong, closeThread, confirmRequest, DEFAULT_REPO, history, holdQuestion, interrupt, listTalkSeen, markTalkSeen, planView, reopenThread, syncGh } from './plan.ts';
 import { proposalStates } from './propose.ts';
@@ -33,6 +33,7 @@ export async function handleApi(req: Request, env0: Env): Promise<Response> {
     if (req.method === 'POST' && p === '/api/sessions/revoke') { try { return json(await revokeSession(env, String(((await req.json().catch(() => ({}))) as { id?: unknown }).id ?? ''))); } catch (e) { return errorJson((e as Error).message, 400); } }
     if (req.method === 'GET' && p === '/api/tokens') return json({ tokens: await listTokens(env), roles: ROLES, legacy: !!env.MCP_TOKEN });
     if (req.method === 'POST' && p === '/api/tokens') { try { return json(await issueToken(env, '渡辺さん（画面）', await req.json().catch(() => ({})) as never)); } catch (e) { return errorJson((e as Error).message, 400); } }
+    if (req.method === 'POST' && p === '/api/tokens/update') { try { const b = await req.json().catch(() => ({})) as { id?: unknown; role?: unknown; repos?: unknown }; return json(await updateToken(env, '渡辺さん（画面）', String(b.id ?? ''), b)); } catch (e) { return errorJson((e as Error).message, 400); } }
     if (req.method === 'POST' && p === '/api/tokens/revoke') { try { return json(await revokeToken(env, String(((await req.json().catch(() => ({}))) as { id?: unknown }).id ?? ''))); } catch (e) { return errorJson((e as Error).message, 400); } }
     if (req.method === 'GET' && p === '/api/repos') return json((await env.DB.prepare('SELECT DISTINCT repo FROM plan_projects ORDER BY repo').all<{ repo: string }>()).results.map(r => r.repo));
     // 研究マップ（段階1）：読む・枝を立てる・根拠と工程へのリンク。書く人は「渡辺さん（画面）」

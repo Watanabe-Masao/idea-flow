@@ -1013,6 +1013,10 @@ for (const k of kinds) {
     const tok = url.split('/mcp/')[1];
     assert.match(await pg.locator('#tkList').innerText(), new RegExp(`作業 ${k}[\\s\\S]*作業スレッド[\\s\\S]*まだ使っていない`));
     assert.ok(!(await pg.locator('#tkList').innerText()).includes(tok), '一覧に合言葉は出ない');
+    // あとから役割を変えられる（合言葉はそのまま）
+    await pg.locator('#tkList .item', { hasText: `作業 ${k}` }).locator('[data-tkrole]').selectOption('read');
+    await pg.waitForFunction((l) => [...document.querySelectorAll('#tkList .item')].some(x => x.textContent!.includes(l) && x.querySelector('.pill')!.textContent === '読むだけ' && x.textContent!.includes('変えた')), `作業 ${k}`);
+    assert.equal(await pg.locator('#tkRepo').isChecked(), false, 'すべてのリポジトリが既定');
     // 画面のログインは端末ごとのセッション（rel-2 の 2 段目）：合言葉はブラウザに残らず、この端末が一覧に出る
     assert.equal(await pg.evaluate(() => localStorage.getItem('idea-flow-token')), null);
     assert.match(await pg.locator('#sesBox').innerText(), /画面に入っている端末[\s\S]*この端末/);
