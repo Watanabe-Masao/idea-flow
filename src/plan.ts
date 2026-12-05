@@ -219,11 +219,23 @@ export function derive<T extends Item & { eff: string }>(ps: Project[], its: T[]
   return { projects, items, candidates: candidates(ps, items, today) };
 }
 
-/** 承認依頼（kind=approve）の答えを GitHub から決める：文に出てくる PR がすべてマージされたら「承認済み」、どれかがマージされずに閉じたら「承認されずに閉じた」。
+/** 承認依頼（kind=approve）の答えを GitHub から決める：prs（マージを承認する PR）がすべてマージされたら「承認済み」、どれかがマージされずに閉じたら「承認されずに閉じた」。
+ *  文（q）に出てくる #番号は拾わない（参照の PR のマージで、マージ以外の承認が閉じたため。12/5 weather-note-cf Q158）。prs の無い承認依頼は人が答える。
  *  マージは人の OK のあとにしかしない決まりなので、マージされた事実を承認の記録にする（チャットで OK をもらっても、書き戻しは要らない） */
+/** 保存した prs（JSON の配列）を番号の並びに */
+const prsOf = (t: string | null | undefined): number[] => { try { const v = JSON.parse(String(t ?? '[]')); return Array.isArray(v) ? v.map(Number).filter(n => Number.isInteger(n) && n > 0) : []; } catch { return []; } };
+/** マージを承認する PR の番号をそろえる（"#798"・798 のどちらでも。重複は除く）。形が違えば断る */
+export function normPrs(v: unknown): number[] {
+  if (v == null) return [];
+  const xs = Array.isArray(v) ? v : [v];
+  const ns = xs.map(x => typeof x === 'number' ? x : Number(String(x).trim().replace(/^#/, '')));
+  if (ns.some(n => !Number.isInteger(n) || n <= 0)) throw new Error('prs は PR の番号の並び（例 [798] や ["#798"]）');
+  return [...new Set(ns)];
+}
+
 export async function settleApprovals(env: Env, repo: string) {
-  const qs = (await env.DB.prepare("SELECT id, q FROM plan_questions WHERE repo = ? AND kind = 'approve' AND answered_at IS NULL AND change IS NULL").bind(repo).all<{ id: number; q: string }>()).results;
-  const ns = qs.map(q => ({ id: q.id, n: numsOf(q.q) })).filter(x => x.n.length);
+  const qs = (await env.DB.prepare("SELECT id, prs FROM plan_questions WHERE repo = ? AND kind = 'approve' AND answered_at IS NULL AND change IS NULL AND prs IS NOT NULL").bind(repo).all<{ id: number; prs: string }>()).results;
+  const ns = qs.map(q => ({ id: q.id, n: prsOf(q.prs) })).filter(x => x.n.length);
   if (!ns.length) return;
   const G = await ghMap(env, repo, [...new Set(ns.flatMap(x => x.n))]);
   const at = nowIso();
@@ -586,7 +598,9 @@ export type Question = { id: number; item: string | null; q: string; options: st
   /** decide＝判断（決める）／approve＝承認（マージなど、進めてよいかの確認）。null は判断 */
   kind?: 'decide' | 'approve' | null;
   /** 工程を変える提案（v3-d）か。applied_at はメインが反映した時刻 */
-  proposal?: boolean; applied_at?: string | null };
+  proposal?: boolean; applied_at?: string | null;
+  /** 承認依頼で、マージを承認する PR（これがすべてマージされたら自動で承認済み）。無ければ人が答える */
+  prs?: number[] };
 
 export type AskCard = { why?: string; notes?: string[]; rec?: string; rec_why?: string; impact?: string; kind?: 'decide' | 'approve' };
 export const APPROVE_OPTIONS = ['承認する', '待つ'];
@@ -605,19 +619,21 @@ export function checkCard(options: string[], c: AskCard) {
   }
   if (miss.length) throw new Error(`質問の形が足りません（目的・選択肢・勧めと根拠・影響をそろえる決まり）：\n- ${miss.join('\n- ')}`);
 }
-export async function ask(env: Env, repo: string, by: string, q: string, opts: { item?: string; options?: string[] } & AskCard = {}) {
+export async function ask(env: Env, repo: string, by: string, q: string, opts: { item?: string; options?: string[]; prs?: unknown } & AskCard = {}) {
   if (!by.trim()) throw new Error('as（聞くスレッドの名前）が要ります');
   if (!q.trim()) throw new Error('q（質問）が要ります');
   if (opts.item && !(await getItem(env, repo, opts.item))) throw new Error(`項目 ${opts.item} はありません`);
   const kind = opts.kind === 'approve' ? 'approve' : 'decide';
+  const prs = normPrs(opts.prs);
+  if (prs.length && kind !== 'approve') throw new Error('prs（マージを承認する PR）は承認依頼（kind="approve"）だけに付ける');
   const options = (opts.options?.length ? opts.options : kind === 'approve' ? APPROVE_OPTIONS : []).slice(0, 4).map(String);
   if (opts.rec && opts.rec !== 'なし' && !options.includes(opts.rec)) throw new Error(`rec は ${options.join('／')} のどれか（または「なし」）`);
   if (opts.notes?.length && opts.notes.length !== options.length) throw new Error('notes は options と同じ数（選択肢ごとの一言）');
   const same = await env.DB.prepare('SELECT id FROM plan_questions WHERE repo = ? AND q = ? AND answered_at IS NULL').bind(repo, q.trim()).first<{ id: number }>();
   if (same) return { id: same.id, dup: true };
   const f = (t: string | undefined, label: string) => t?.trim() ? fit(t.trim(), 'note', label) : null;
-  const ins = await env.DB.prepare('INSERT INTO plan_questions (repo, item, q, options, asked_by, asked_at, why, opt_notes, rec, rec_why, impact, kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').bind(repo, opts.item ?? null, fit(q.trim(), 'question', '質問'), JSON.stringify(options), by, nowIso(),
-    f(opts.why, '判断の目的'), opts.notes?.length ? JSON.stringify(opts.notes.slice(0, 4).map(n => fit(String(n), 'note', '選択肢の一言'))) : null, opts.rec?.trim() || null, f(opts.rec_why, '勧めの根拠'), f(opts.impact, '判断による影響'), kind).run();
+  const ins = await env.DB.prepare('INSERT INTO plan_questions (repo, item, q, options, asked_by, asked_at, why, opt_notes, rec, rec_why, impact, kind, prs) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(repo, opts.item ?? null, fit(q.trim(), 'question', '質問'), JSON.stringify(options), by, nowIso(),
+    f(opts.why, '判断の目的'), opts.notes?.length ? JSON.stringify(opts.notes.slice(0, 4).map(n => fit(String(n), 'note', '選択肢の一言'))) : null, opts.rec?.trim() || null, f(opts.rec_why, '勧めの根拠'), f(opts.impact, '判断による影響'), kind, prs.length ? JSON.stringify(prs) : null).run();
   { const id = opts.item ?? (q.trim().match(/^\[([\w-]+)\]/) ?? [])[1]; const it = id ? await getItem(env, repo, id) : null; if (it) await reopenIfClosed(env, repo, it.project, by, `新しい質問（[${id}]）`); }
   // 自分が入れた質問の番号（MAX(id) は、同時に聞いた別の質問の番号になりうる）
   return { id: Number(ins.meta.last_row_id), dup: false };
@@ -644,7 +660,7 @@ export async function listQuestions(env: Env, repo: string): Promise<Question[]>
   // 30 件の上限は済んだものだけに。承認済みで反映していない提案（反映待ち・再提示・失敗）は、古くても落とさない
   const rows = (await env.DB.prepare("SELECT * FROM plan_questions WHERE repo = ? AND (answered_at IS NULL OR (change IS NOT NULL AND applied_at IS NULL AND answer LIKE '承認%') OR id IN (SELECT id FROM plan_questions WHERE repo = ? AND answered_at IS NOT NULL ORDER BY answered_at DESC LIMIT 30)) ORDER BY id DESC").bind(repo, repo).all<Record<string, unknown>>()).results;
   // 提案（change）の中身は返さない（反映はメインが apply で読む）。提案かどうかと反映した時刻だけ
-  return rows.map(r => { const { change, ...q } = r; return { ...q, proposal: !!change, options: JSON.parse(String(r.options ?? '[]')), opt_notes: r.opt_notes ? JSON.parse(String(r.opt_notes)) : [] }; }) as Question[];
+  return rows.map(r => { const { change, ...q } = r; return { ...q, proposal: !!change, options: JSON.parse(String(r.options ?? '[]')), opt_notes: r.opt_notes ? JSON.parse(String(r.opt_notes)) : [], prs: prsOf(r.prs as string | null) }; }) as Question[];
 }
 
 /** 答えを読んだ（メインが questions を読んだとき） */
