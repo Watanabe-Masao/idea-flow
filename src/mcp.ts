@@ -47,7 +47,7 @@ const ACTIONS: Record<string, string> = {
   import: '工程をまとめて入れ直す（メインだけ。最初の取り込み用。前のものは履歴に残る）。args: as, projects, qa?, layers?, repo?',
   interrupt: '差し込み（作業の合間に入った話）を残す（メインだけ）。args: as, t, note?, kind?, pause?（止めた項目の id。中断にして、何のために止めたかを残す）, repo?',
   resume: '中断した項目を前の状態に戻す（メインだけ）。args: as, id, repo?',
-  ask: '渡辺さんへの質問を残す（同じ質問が答え待ちなら増やさない）。種類 kind：decide（判断。方針・採否を決める。既定）／approve（承認。マージ・公開など、用意したものを進めてよいかの確認。選択肢は「承認する／待つ」、why に確かめたこと（CI など）。カードの形は要らない）。判断の形をそろえる決まり：q（何を決めるか、短く）, why（判断の目的・なぜ今か）, impact（判断による影響）は必ず。options（選択肢、4つまで）が 2 つ以上なら notes?（選択肢ごとの一言、同じ数）, rec（勧め：選択肢のどれか、無ければ「なし」）, rec_why（勧めの根拠）も。args: as, q, kind?, why, impact, options?, notes?, rec?, rec_why?, item?, repo?',
+  ask: '渡辺さんへの質問を残す（同じ質問が答え待ちなら増やさない）。種類 kind：decide（判断。方針・採否を決める。既定）／approve（承認。マージ・公開など、用意したものを進めてよいかの確認。選択肢は「承認する／待つ」、why に確かめたこと（CI など）。カードの形は要らない。PR のマージの承認は prs にその PR の番号（[798]）を書く。prs の PR がすべてマージされたら自動で承認済み。文の #番号は参照として扱い、自動では閉じない）。判断の形をそろえる決まり：q（何を決めるか、短く）, why（判断の目的・なぜ今か）, impact（判断による影響）は必ず。options（選択肢、4つまで）が 2 つ以上なら notes?（選択肢ごとの一言、同じ数）, rec（勧め：選択肢のどれか、無ければ「なし」）, rec_why（勧めの根拠）も。args: as, q, kind?, prs?（承認依頼でマージを承認する PR の番号）, why, impact, options?, notes?, rec?, rec_why?, item?, repo?',
   questions: '質問：答え待ちと、答え（メインが読むと「読んだ」にする）。args: as?, repo?',
   answer: '渡辺さんの答えを書く（メインが会話で聞いた答えを残すとき）。args: as, id, answer, replace?（もう答えがある質問の答えを変えるときだけ true。無ければ、違う答えは断る）, repo?',
   comments: '項目への書き込み（依頼には番号と状態：返事待ち／返事あり・要確認／対応済み）。args: id?（項目の id。省くと返事待ちだけ）, repo?',
@@ -76,7 +76,7 @@ type VItem = View['items'][number];
 const md = (d?: string) => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
 const when = (x: VItem) => x.mile ? md(x.mile) : x.from ? (x.to && x.to !== x.from ? `${md(x.from)}〜${md(x.to)}` : md(x.from)) : x.later ? '来年・未定' : '時期なし';
 const st = (x: VItem) => `${STATES[x.eff] ?? x.eff}${x.eff !== x.s ? `（自動：${x.why}。手の状態は ${STATES[x.s]}）` : ''}`;
-const qline = (q: View['questions'][number]) => `- ${q.kind === 'approve' ? '承認 ' : ''}Q${q.id}${q.item ? ` [${q.item}]` : ''} ${q.q}${q.options.length ? `（${q.options.join('／')}${q.rec ? `・勧め ${q.rec}` : ''}）` : ''}${q.hold_until && !q.answer ? `［保留・再確認 ${q.hold_until}］` : ''}${q.proposal ? (q.applied_at ? '［提案・反映済み］' : q.answer && /^承認/.test(q.answer) ? '［提案・承認済み・未反映 → action="apply"］' : '［提案］') : ''}　聞いた ${q.asked_by}・${q.asked_at.slice(5, 16).replace('T', ' ')} UTC${q.answer ? `\n    答え：${q.answer}（${q.answered_at!.slice(5, 16).replace('T', ' ')} UTC）` : ''}`;
+const qline = (q: View['questions'][number]) => `- ${q.kind === 'approve' ? '承認 ' : ''}Q${q.id}${q.item ? ` [${q.item}]` : ''} ${q.q}${q.options.length ? `（${q.options.join('／')}${q.rec ? `・勧め ${q.rec}` : ''}）` : ''}${q.hold_until && !q.answer ? `［保留・再確認 ${q.hold_until}］` : ''}${q.prs?.length && !q.answer ? `［#${q.prs.join('・#')} のマージで閉じる］` : ''}${q.proposal ? (q.applied_at ? '［提案・反映済み］' : q.answer && /^承認/.test(q.answer) ? '［提案・承認済み・未反映 → action="apply"］' : '［提案］') : ''}　聞いた ${q.asked_by}・${q.asked_at.slice(5, 16).replace('T', ' ')} UTC${q.answer ? `\n    答え：${q.answer}（${q.answered_at!.slice(5, 16).replace('T', ' ')} UTC）` : ''}`;
 const line = (x: VItem) => `- [${x.id}] ${x.t}　${st(x)}・${when(x)}${x.kind ? `・${KINDS[x.kind]}` : ''}${x.owner ? `・担当 ${x.owner}` : ''}${x.ref ? `・${x.ref}` : ''}${x.wait && x.eff !== 'done' ? `\n    待っている：${WAITS[x.wait[0]]}（${x.wait[1]}）` : ''}${x.ask && x.eff !== 'done' ? `\n    お願い：${x.ask}` : ''}${x.merged?.length ? `\n    PR #${x.merged.join('・#')} がマージされた（項目を書いたあと）` : ''}${x.eff === 'plan' && x.actor?.who === 'me' && x.blockers?.length ? `\n    渡辺さんの判断：${x.blockers.filter(b => b.next.who === 'me').map(b => `${b.why} → ${b.next.how}`).join('、')}` : ''}${['plan', 'wait', 'judge'].includes(x.eff) && x.blockers?.some(b => b.kind === 'dep' || b.kind === 'dep_stop') ? `\n    始められない：${x.blockers.filter(b => b.kind === 'dep' || b.kind === 'dep_stop').map(blockerText).join('、')}` : ''}${x.paused ? `\n    中断：${x.paused.why ?? ''}${x.paused.for ? `（[${x.paused.for}]）` : ''}` : ''}`;
 
 function detail(v: View, x: VItem) {
@@ -305,8 +305,10 @@ async function callEntry(env: Env, action: string, a: Record<string, unknown>) {
       const card = { why: a.why != null ? String(a.why) : undefined, notes: Array.isArray(a.notes) ? (a.notes as unknown[]).map(String) : undefined, rec: a.rec != null ? String(a.rec) : undefined, rec_why: a.rec_why != null ? String(a.rec_why) : undefined, impact: a.impact != null ? String(a.impact) : undefined, kind: a.kind === 'approve' ? 'approve' as const : 'decide' as const };
       // AI が質問を書くときの決まり：目的・選択肢・勧めと根拠・影響をそろえる（足りなければ足りない欄を返す）
       checkCard(options, card);
-      const r = await ask(env, repo, as, String(a.q ?? ''), { item: a.item ? String(a.item) : undefined, options, ...card });
-      return text(r.dup ? `同じ質問が答え待ちです（Q${r.id}）。増やしていません。` : `質問を残しました（Q${r.id}）。答えは action="questions" で。`);
+      const r = await ask(env, repo, as, String(a.q ?? ''), { item: a.item ? String(a.item) : undefined, options, prs: a.prs, ...card });
+      // 承認依頼で prs が無く、文に #番号があるとき：マージの承認なら prs に書く（文の番号は参照として扱い、マージでは閉じない）
+      const hint = !r.dup && card.kind === 'approve' && a.prs == null && /#\d/.test(String(a.q ?? '')) ? '\nprs が無いので、PR のマージでは自動で閉じません（文の #番号は参照として扱う）。PR のマージの承認なら、prs に番号を付けて聞き直してください。' : '';
+      return text(r.dup ? `同じ質問が答え待ちです（Q${r.id}）。増やしていません。` : `質問を残しました（Q${r.id}）。答えは action="questions" で。${hint}`);
     }
     case 'questions': {
       const qs = await listQuestions(env, repo);

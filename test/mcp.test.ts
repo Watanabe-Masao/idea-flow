@@ -58,10 +58,14 @@ test('MCP：取り込み → 読む → 自分の担当 → 書く → 履歴', 
     assert.match((await call(env, 'ask', { as: 'メイン', q: 'マージしてよいか', options: ['はい', 'いいえ'], notes: ['すぐ入る', 'あとで見る'], why: 'CI が通った', rec: 'はい', rec_why: '試験が全部通っている', impact: '本番に出る' })).text, /Q1/);
     assert.match((await call(env, 'ask', { as: 'メイン', q: '色は', options: ['緑', '青'], why: 'x', impact: 'y', rec: '赤', rec_why: 'z' })).text, /rec は 緑／青 のどれか/);
     // 承認（マージなど）は判断と分ける：カードの形は要らず、選択肢は「承認する／待つ」
-    const ap = (await call(env, 'ask', { as: 'メイン', q: 'PR #104 をマージしてよいか', kind: 'approve', why: 'CI の test が success' })).text;
-    assert.match(ap, /Q\d+/);
+    const ap = (await call(env, 'ask', { as: 'メイン', q: 'PR #104 をマージしてよいか', kind: 'approve', prs: [104], why: 'CI の test が success' })).text;
+    assert.match(ap, /Q\d+/); assert.doesNotMatch(ap, /prs が無い/);
+    // prs を付けずに #番号を書いたら、マージでは閉じないと知らせる（Q158 の再発防止）
+    const ref = (await call(env, 'ask', { as: 'メイン', q: '評価を流してよいか（PR #104 の結果）', kind: 'approve', why: 'x' })).text;
+    assert.match(ref, /prs が無いので、PR のマージでは自動で閉じません/);
+    await call(env, 'answer', { as: 'メイン', id: Number((ref.match(/Q(\d+)/) ?? [])[1]), answer: '承認する' });
     const qs = (await call(env, 'questions', { as: 'メイン' })).text;
-    assert.match(qs, /承認 Q\d+ PR #104 をマージしてよいか（承認する／待つ）/);
+    assert.match(qs, /承認 Q\d+ PR #104 をマージしてよいか（承認する／待つ）［#104 のマージで閉じる］/);
     await call(env, 'answer', { as: 'メイン', id: Number((ap.match(/Q(\d+)/) ?? [])[1]), answer: '承認する' });
     await call(env, 'questions', { as: 'メイン' }); // 答えを読んだ（あとの「まだ読んでいない」の数に入れない）
     const td = (await call(env, 'today')).text;
