@@ -90,7 +90,8 @@ export function toNums(v: unknown, strict: boolean, label: string): number[] {
 export function shapeItem<T extends { closes?: unknown; ref?: unknown }>(it: T, strict: boolean): T {
   const o = it as Record<string, unknown>;
   if (o.closes != null) { const c = toNums(o.closes, strict, 'closes'); if (c.length) o.closes = c; else delete o.closes; }
-  if (o.ref != null && typeof o.ref !== 'string') { const r = toNums(o.ref, strict, 'ref'); if (r.length) o.ref = r.map(n => '#' + n).join('・'); else delete o.ref; }
+  // ref が番号だけ（"938"・"869,870"・[897, 898]・938）なら "#…" の文に。言葉の入った文（"#900 の続き"）はそのまま
+  if (o.ref != null && (typeof o.ref !== 'string' || /^[\s#\d,、・]+$/.test(o.ref) && /\d/.test(o.ref) && !/#\d/.test(o.ref))) { const r = toNums(o.ref, strict, 'ref'); if (r.length) o.ref = r.map(n => '#' + n).join('・'); else delete o.ref; }
   return it;
 }
 export const numsOf = (t: string | undefined) => [...new Set([...String(t ?? '').matchAll(/(?<![\w/])#(\d{1,5})\b/g)].map(m => Number(m[1])))];
