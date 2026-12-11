@@ -15,6 +15,9 @@ test('番号の並びにそろえる：数・"#938"・"938,939"・並び。番�
   assert.deepEqual(toNums(['abc', 5], false, 'closes'), [5]);
   assert.deepEqual(shapeItem({ ref: [897, 898] }, true), { ref: '#897・#898' }, 'ref の並びは #つきの文に（番号を拾えるように）');
   assert.deepEqual(shapeItem({ ref: '#900 の続き' }, true), { ref: '#900 の続き' }, '文の ref はそのまま');
+  assert.deepEqual(shapeItem({ ref: '938' }, true), { ref: '#938' }, '番号だけの文も #つきに（12/11 wpe-r-20）');
+  assert.deepEqual(shapeItem({ ref: '869,870,871' }, true), { ref: '#869・#870・#871' });
+  assert.deepEqual(shapeItem({ ref: '#897・#898' }, true), { ref: '#897・#898' }, '#つきはそのまま');
   assert.deepEqual(shapeItem({ closes: {} }, false), {}, '読むときは壊れた値を捨てる');
 });
 
