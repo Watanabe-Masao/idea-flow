@@ -73,6 +73,26 @@ export const ITEM_FIELDS = ['t', 's', 'kind', 'owner', 'from', 'to', 'mile', 'pr
 /** ほかのスレッドが書いてよい欄（自分の状態・待っている相手・メモ・渡辺さんへのお願い） */
 export const THREAD_FIELDS = ['s', 'note', 'wait', 'ask', 'proof'];
 
+/** 番号の並びにそろえる：938・"#938"・"938,939"・["#938", 939] のどれでも。番号でないものがあれば strict なら断り、そうでなければ捨てる */
+export function toNums(v: unknown, strict: boolean, label: string): number[] {
+  if (v == null || v === '') return [];
+  const xs = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,、・]+/).filter(Boolean) : [v];
+  const out: number[] = [];
+  for (const x of xs) {
+    const n = typeof x === 'number' ? x : Number(String(x).trim().replace(/^#/, ''));
+    if (Number.isInteger(n) && n > 0) out.push(n);
+    else if (strict) throw new Error(`${label} は PR・issue の番号の並び（例 [938] や ["#938"]）。「${String(x)}」は番号ではありません`);
+  }
+  return [...new Set(out)];
+}
+/** 項目の番号の欄の形をそろえる（12/11：closes に並びでない値が入り、工程全体が読めなくなった）。
+ *  closes は番号の並び、ref は "#897・#898" の文（並び・数で書かれても番号を拾えるように）。読むときは壊れた分を捨て、書くときは断る */
+export function shapeItem<T extends { closes?: unknown; ref?: unknown }>(it: T, strict: boolean): T {
+  const o = it as Record<string, unknown>;
+  if (o.closes != null) { const c = toNums(o.closes, strict, 'closes'); if (c.length) o.closes = c; else delete o.closes; }
+  if (o.ref != null && typeof o.ref !== 'string') { const r = toNums(o.ref, strict, 'ref'); if (r.length) o.ref = r.map(n => '#' + n).join('・'); else delete o.ref; }
+  return it;
+}
 export const numsOf = (t: string | undefined) => [...new Set([...String(t ?? '').matchAll(/(?<![\w/])#(\d{1,5})\b/g)].map(m => Number(m[1])))];
 
 // ---- 読む ----
@@ -82,7 +102,7 @@ export async function loadPlan(env: Env, repo: string) {
   const is = (await env.DB.prepare('SELECT id, project, ord, s, data, updated_at FROM plan_items WHERE repo = ? ORDER BY ord, id').bind(repo).all<{ id: string; project: string; ord: number; s: string; data: string; updated_at: string }>()).results;
   const meta = (await env.DB.prepare('SELECT key, data FROM plan_meta WHERE repo = ?').bind(repo).all<{ key: string; data: string }>()).results;
   const projects: Project[] = ps.map(p => ({ ...JSON.parse(p.data), id: p.id, ord: p.ord }));
-  const items: Item[] = is.map(i => ({ ...JSON.parse(i.data), id: i.id, project: i.project, ord: i.ord, s: i.s, updated_at: i.updated_at }));
+  const items: Item[] = is.map(i => shapeItem({ ...JSON.parse(i.data), id: i.id, project: i.project, ord: i.ord, s: i.s, updated_at: i.updated_at }, false));
   const m = Object.fromEntries(meta.map(x => [x.key, JSON.parse(x.data)]));
   return { projects, items, qa: (m.qa ?? {}) as Record<string, unknown>, layers: (m.layers ?? []) as unknown[] };
 }
@@ -319,6 +339,7 @@ export async function log(env: Env, repo: string, by: string, target: string, be
 const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ''));
 
 export function checkItem(it: Partial<Item>) {
+  shapeItem(it, true);
   if (it.s && !STATES[it.s]) throw new Error(`状態「${it.s}」はありません（${Object.keys(STATES).join('・')}）`);
   if (it.kind && !KINDS[it.kind]) throw new Error(`種類「${it.kind}」はありません（${Object.keys(KINDS).join('・')}）`);
   if (it.wait && (!Array.isArray(it.wait) || !WAITS[it.wait[0]])) throw new Error(`wait は [種類, 相手]。種類は ${Object.keys(WAITS).join('・')}`);
@@ -380,7 +401,7 @@ async function writeItem(env: Env, repo: string, it: Item, by: string) {
 
 export async function getItem(env: Env, repo: string, id: string): Promise<Item | null> {
   const r = await env.DB.prepare('SELECT id, project, ord, s, data FROM plan_items WHERE repo = ? AND id = ?').bind(repo, id).first<{ id: string; project: string; ord: number; s: string; data: string }>();
-  return r ? { ...JSON.parse(r.data), id: r.id, project: r.project, ord: r.ord, s: r.s } : null;
+  return r ? shapeItem({ ...JSON.parse(r.data), id: r.id, project: r.project, ord: r.ord, s: r.s }, false) : null;
 }
 
 /** 項目を書き換える。メイン以外は THREAD_FIELDS だけ。null を渡した欄は消す */
